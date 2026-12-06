@@ -1,0 +1,647 @@
+//! Real-time Wakfu combat turn tracker, multi-client deduplicator, summon owner resolver,
+//! and DoT / effect attributor.
+//! Adapted from TakTik (MIT, Copyright (c) 2026 Utruna) with Elioscope upgrades:
+//! - Attributes delayed DoT damage (`Hemofilia`, poisons, marks) outside ally turns
+//! - Records full enemy roster (`breedId` + count + wave detection) and challenges
+
+use regex::Regex;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::LazyLock;
+
+use super::fight_recap::{parse_tags, FightRecorder};
+use super::log_lang::normalize_line;
+
+const COPY_WINDOW_MS: i64 = 400;
+const CAST_COPY_PROOF_MS: i64 = 150;
+const MAX_RECENT_MESSAGES: usize = 64;
+
+/// Training dummy breed IDs (e.g. Saco de Papas / Sac à patates = 2335) are always targets.
+const TARGET_DUMMY_BREEDS: &[u32] = &[2335];
+
+static LOG_TIME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(\d{2}):(\d{2}):(\d{2}),(\d{3})\b").expect("valid regex"));
+
+static FIGHTER_JOIN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\[_FL_\]\s+fightId=(\d+)\s+(.+?)\s+breed\s*:\s*(\d+)\s+\[[^\]]+\]\s+isControlledByAI=(true|false)")
+        .expect("valid regex")
+});
+
+static FIGHT_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[FIGHT\]\s+End fight\b").expect("valid regex"));
+
+static COMBAT_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[Information\s+\(combat\)\]\s*(.*)$").expect("valid regex"));
+
+static GAME_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[Information\s+\(jeu\)\]\s*(.*)$").expect("valid regex"));
+
+static CAST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?)\s+lance\s+le\s+sort\s+(.+?)(?:\s*\(|$)").expect("valid regex")
+});
+static CRITICAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\(Critiques?\)").expect("valid regex"));
+static DAMAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?):\s+-([0-9][0-9\s.,]*)\s+PV\b(.*)$").expect("valid regex")
+});
+static HEAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?):\s+\+([0-9][0-9\s.,]*)\s+PV\b(.*)$").expect("valid regex")
+});
+static ARMOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?):\s+([0-9][0-9\s.,]*)\s+Armure\b(.*)$").expect("valid regex")
+});
+static INVOKE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?):\s+Invoque(?:\s+un\(e\)\s+(.+?))?\s*$").expect("valid regex")
+});
+static TURN_END: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"secondes?\s+report[ée]es?\s+pour\s+le\s+tour\s+suivant|Passe\s+son\s+tour")
+        .expect("valid regex")
+});
+static COMBAT_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Combat\s+termin[ée]\b").expect("valid regex"));
+static XP_GAINED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"points\s+d'XP\b").expect("valid regex"));
+static XP_EARNER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?)\s*:\s*\+[0-9]").expect("valid regex"));
+static LOOT_PICKED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"Vous\s+avez\s+ramass[ée]\s+([0-9][0-9\s.,]*)\s*x\s+(.+?)\s*\.?$").expect("valid regex"));
+static KAMAS_WON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"Vous\s+avez\s+gagn[ée]\s+([0-9][0-9\s.,]*)\s+kamas?").expect("valid regex"));
+static CHALLENGE_OK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Challenge\s+r[ée]ussi\s*:\s*(.+)$").expect("valid regex"));
+static CHALLENGE_FAIL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Challenge\s+[ée]chou[ée]\s*:\s*(.+)$").expect("valid regex"));
+
+fn parse_amount(raw: &str) -> u64 {
+    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    digits.parse().unwrap_or(0)
+}
+
+pub fn log_time_ms(line: &str) -> Option<i64> {
+    let c = LOG_TIME.captures(line)?;
+    let h: i64 = c[1].parse().ok()?;
+    let m: i64 = c[2].parse().ok()?;
+    let s: i64 = c[3].parse().ok()?;
+    let ms: i64 = c[4].parse().ok()?;
+    Some(((h * 3600 + m * 60 + s) * 1000) + ms)
+}
+
+fn expired(at: i64, now: i64) -> bool {
+    let diff = if now >= at { now - at } else { (86_400_000 - at) + now };
+    diff > COPY_WINDOW_MS
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CastEvent {
+    pub fighter: String,
+    pub caster: String,
+    pub spell: String,
+    pub crit: bool,
+    pub turn_id: u64,
+    pub breed_id: Option<u32>,
+    pub summoning_spell: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Turn {
+    character_name: String,
+    turn_id: u64,
+    total: u64,
+    heal: u64,
+    armor: u64,
+}
+
+#[derive(Debug, Clone)]
+struct Summon {
+    owner: String,
+    spell: Option<String>,
+    breed: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+struct CastGroup {
+    at: i64,
+    count: u32,
+    proven_copies: u32,
+}
+
+pub struct TurnTracker {
+    pub recorder: FightRecorder,
+    fight_id: Option<String>,
+    fight_started_clock: Option<i64>,
+    turn: Option<Turn>,
+    last_turn: Option<Turn>,
+    next_turn_id: u64,
+    allies: HashMap<String, u32>,
+    enemy_breeds: HashSet<u32>,
+    summons: HashMap<String, Summon>,
+    pending_summon: Option<Summon>,
+    last_spell: HashMap<String, String>,
+    fight_totals: HashMap<String, u64>,
+    copies: u32,
+    cast_groups: Vec<(String, CastGroup)>,
+    lone_cast: Option<String>,
+    recent_lines: VecDeque<(String, i64, u32)>,
+}
+
+impl Default for TurnTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TurnTracker {
+    pub fn new() -> Self {
+        Self {
+            recorder: FightRecorder::default(),
+            fight_id: None,
+            fight_started_clock: None,
+            turn: None,
+            last_turn: None,
+            next_turn_id: 1,
+            allies: HashMap::new(),
+            enemy_breeds: TARGET_DUMMY_BREEDS.iter().copied().collect(),
+            summons: HashMap::new(),
+            pending_summon: None,
+            last_spell: HashMap::new(),
+            fight_totals: HashMap::new(),
+            copies: 1,
+            cast_groups: Vec::new(),
+            lone_cast: None,
+            recent_lines: VecDeque::new(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.recorder.reset();
+        self.fight_id = None;
+        self.fight_started_clock = None;
+        self.forget_fighters();
+        self.copies = 1;
+        self.cast_groups.clear();
+        self.lone_cast = None;
+        self.recent_lines.clear();
+    }
+
+    pub fn current_turn_owner(&self) -> Option<(&str, u64, u64)> {
+        self.turn
+            .as_ref()
+            .map(|t| (t.character_name.as_str(), t.turn_id, t.total))
+    }
+
+    pub fn process_raw_line(&mut self, raw_line: &str) -> Option<CastEvent> {
+        let line = normalize_line(raw_line);
+        self.process_canonical_line(&line)
+    }
+
+    fn process_canonical_line(&mut self, line: &str) -> Option<CastEvent> {
+        let clock = log_time_ms(line);
+        self.recorder.set_clock(clock);
+
+        if let Some(join) = FIGHTER_JOIN.captures(line) {
+            let fight_id = join[1].to_string();
+            let name = join[2].trim().to_string();
+            let breed_id: u32 = join[3].parse().unwrap_or(0);
+            let ai_controlled = &join[4] == "true";
+
+            if self.fight_id.as_deref() != Some(fight_id.as_str()) {
+                self.fight_id = Some(fight_id.clone());
+                self.fight_started_clock = clock;
+                self.forget_fighters();
+                self.recorder.start(Some(fight_id));
+            }
+            let pending = self.pending_summon.take();
+            if !ai_controlled {
+                self.allies.insert(name.clone(), breed_id);
+                self.recorder.add_ally(&name, breed_id);
+            } else {
+                let summoned_by_ally = pending
+                    .as_ref()
+                    .is_some_and(|p| self.allies.contains_key(&p.owner));
+                if !summoned_by_ally {
+                    self.enemy_breeds.insert(breed_id);
+                    // Enemies arriving > 6s after fight start (not summoned by allies) signal a new wave!
+                    let is_reinforcement = match (self.fight_started_clock, clock) {
+                        (Some(s), Some(now)) if now > s + 6000 => true,
+                        _ => false,
+                    };
+                    self.recorder.add_enemy(&name, breed_id, is_reinforcement);
+                }
+                if let Some(p) = pending {
+                    self.summons.insert(
+                        name,
+                        Summon {
+                            breed: Some(breed_id),
+                            ..p
+                        },
+                    );
+                }
+            }
+            return None;
+        }
+
+        if FIGHT_END.is_match(line) {
+            self.end_fight();
+            return None;
+        }
+
+        if let Some(game) = GAME_PREFIX.captures(line) {
+            let body = game.get(1).map_or("", |m| m.as_str()).trim();
+            if let Some(loot) = LOOT_PICKED.captures(body) {
+                let qty = parse_amount(&loot[1]);
+                let name = loot[2].trim();
+                if qty > 0 && !name.is_empty() {
+                    self.recorder.loot(Some((name, qty)));
+                }
+                return None;
+            }
+            if let Some(kamas) = KAMAS_WON.captures(body) {
+                let qty = parse_amount(&kamas[1]);
+                if qty > 0 {
+                    self.recorder.kamas(qty);
+                }
+                return None;
+            }
+            if let Some(c) = CHALLENGE_OK.captures(body) {
+                self.recorder.add_challenge(c[1].trim(), true);
+                return None;
+            }
+            if let Some(c) = CHALLENGE_FAIL.captures(body) {
+                self.recorder.add_challenge(c[1].trim(), false);
+                return None;
+            }
+            return None;
+        }
+
+        let Some(combat) = COMBAT_PREFIX.captures(line) else {
+            return None;
+        };
+        let message = combat.get(1).map_or("", |m| m.as_str()).trim();
+        if self.is_extra_copy(message, clock) {
+            return None;
+        }
+        self.pending_summon = None;
+
+        if COMBAT_END.is_match(message) {
+            self.end_fight();
+            return None;
+        }
+        if TURN_END.is_match(message) {
+            self.close_turn();
+            return None;
+        }
+        if XP_GAINED.is_match(message) {
+            let earner = XP_EARNER.captures(message).map(|c| c[1].trim().to_string());
+            self.recorder.victory(earner.as_deref());
+            return None;
+        }
+
+        if let Some(cast) = CAST.captures(message) {
+            let caster = cast[1].trim().to_string();
+            let spell = cast[2].trim().to_string();
+            self.last_spell.insert(caster.clone(), spell.clone());
+            let actor = self.owner_of(&caster).unwrap_or_else(|| caster.clone());
+            if !self.turn.as_ref().is_some_and(|t| t.character_name == actor) {
+                self.close_turn();
+                let carried = self
+                    .last_turn
+                    .take()
+                    .filter(|t| actor != caster && t.character_name == actor);
+                self.turn = Some(match carried {
+                    Some(turn) => turn,
+                    None => {
+                        let turn_id = self.next_turn_id;
+                        self.next_turn_id += 1;
+                        Turn {
+                            character_name: actor.clone(),
+                            turn_id,
+                            total: 0,
+                            heal: 0,
+                            armor: 0,
+                        }
+                    }
+                });
+            }
+            let turn_id = self.turn.as_ref().map_or(0, |t| t.turn_id);
+            let summoning_spell = self.summoning_spell_of(&caster);
+            let crit = CRITICAL.is_match(message);
+            self.recorder
+                .cast(&actor, turn_id, &caster, &spell, crit, summoning_spell.clone());
+            if self.is_ally(&actor) {
+                return Some(CastEvent {
+                    breed_id: self.allies.get(&actor).copied(),
+                    fighter: actor,
+                    caster,
+                    spell,
+                    crit,
+                    turn_id,
+                    summoning_spell,
+                });
+            }
+            return None;
+        }
+
+        if let Some(invoke) = INVOKE.captures(message) {
+            let owner = invoke[1].trim().to_string();
+            let summon = Summon {
+                spell: self.last_spell.get(&owner).cloned(),
+                owner,
+                breed: None,
+            };
+            if let Some(named) = invoke.get(2) {
+                let n = named.as_str().trim().to_string();
+                if !n.is_empty() {
+                    self.summons.insert(n, summon.clone());
+                }
+            }
+            self.pending_summon = Some(summon);
+            return None;
+        }
+
+        if let Some(damage) = DAMAGE.captures(message) {
+            let target = damage[1].trim();
+            let amount = parse_amount(&damage[2]);
+            if amount == 0 {
+                return None;
+            }
+            let tags = parse_tags(&damage[3]);
+            let turn_owner = self.turn.as_ref().map(|t| t.character_name.clone());
+            let owner_is_ally = turn_owner
+                .as_deref()
+                .is_some_and(|owner| self.is_ally(owner));
+            let target_is_ally = self.is_ally(target);
+
+            if target_is_ally && !owner_is_ally {
+                let hurt = self.owner_of(target).unwrap_or_else(|| target.to_string());
+                self.recorder.taken(&hurt, amount);
+            }
+
+            // Upgrade over stock TakTik: credit DoTs / bleeds (like Sram's Hemofilia)
+            // ticking on a foe at start of enemy turn or between turns!
+            if !target_is_ally && !owner_is_ally {
+                let dot_owner = tags
+                    .source
+                    .as_deref()
+                    .and_then(|src| self.recorder.effect_owner(src))
+                    .or_else(|| self.recorder.sole_ally());
+                if let Some(ally) = dot_owner {
+                    self.recorder.hit_outside(&ally, target, amount, tags, true);
+                    *self.fight_totals.entry(ally).or_insert(0) += amount;
+                    return None;
+                }
+            }
+
+            let Some(turn_owner) = turn_owner else {
+                return None;
+            };
+            if owner_is_ally && target_is_ally {
+                return None;
+            }
+            let turn_id = self.turn.as_ref().map_or(0, |t| t.turn_id);
+            self.recorder
+                .hit(&turn_owner, turn_id, target, amount, tags, owner_is_ally);
+            if let Some(turn) = self.turn.as_mut() {
+                turn.total += amount;
+            }
+            *self.fight_totals.entry(turn_owner).or_insert(0) += amount;
+            return None;
+        }
+
+        let ally_turn = self
+            .turn
+            .as_ref()
+            .filter(|t| self.is_ally(&t.character_name))
+            .map(|t| (t.character_name.clone(), t.turn_id));
+        if let Some((owner, _)) = &ally_turn {
+            if let Some(effect) = parse_tags(message).source {
+                self.recorder.observe_effect(&effect, owner);
+            }
+        }
+
+        if let Some(heal) = HEAL.captures(message) {
+            let target = heal[1].trim();
+            if self.is_ally(target) {
+                let healed = self.owner_of(target).unwrap_or_else(|| target.to_string());
+                let turn = ally_turn.as_ref().map(|(o, id)| (o.as_str(), *id));
+                let amount = parse_amount(&heal[2]);
+                if let Some(healer) =
+                    self.recorder
+                        .heal(turn, &healed, target, amount, parse_tags(&heal[3]))
+                {
+                    if let Some(t) = self.turn.as_mut().filter(|t| t.character_name == healer) {
+                        t.heal += amount;
+                    }
+                }
+            }
+            return None;
+        }
+
+        if let Some(armor) = ARMOR.captures(message) {
+            let target = armor[1].trim();
+            if self.is_ally(target) {
+                let gainer = self.owner_of(target).unwrap_or_else(|| target.to_string());
+                let turn = ally_turn.as_ref().map(|(o, id)| (o.as_str(), *id));
+                let amount = parse_amount(&armor[2]);
+                if let Some(giver) =
+                    self.recorder
+                        .armor(turn, &gainer, target, amount, parse_tags(&armor[3]))
+                {
+                    if let Some(t) = self.turn.as_mut().filter(|t| t.character_name == giver) {
+                        t.armor += amount;
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn is_ally(&self, name: &str) -> bool {
+        if self.allies.contains_key(name) {
+            return true;
+        }
+        self.owner_of(name)
+            .is_some_and(|owner| self.allies.contains_key(&owner))
+    }
+
+    fn summon_of(&self, name: &str) -> Option<&Summon> {
+        self.summons
+            .get(name)
+            .filter(|s| s.breed.is_none_or(|b| !self.enemy_breeds.contains(&b)))
+    }
+
+    pub fn owner_of(&self, name: &str) -> Option<String> {
+        let mut owner: Option<&str> = None;
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut current = self.summon_of(name);
+        while let Some(s) = current {
+            if !seen.insert(s.owner.as_str()) {
+                break;
+            }
+            owner = Some(s.owner.as_str());
+            current = self.summon_of(&s.owner);
+        }
+        owner.map(str::to_string)
+    }
+
+    pub fn summoning_spell_of(&self, name: &str) -> Option<String> {
+        self.summon_of(name).and_then(|s| s.spell.clone())
+    }
+
+    fn close_turn(&mut self) {
+        if let Some(turn) = self.turn.take() {
+            self.last_turn = Some(turn);
+        }
+    }
+
+    fn end_fight(&mut self) {
+        self.close_turn();
+        self.recorder.finish();
+        self.fight_id = None;
+        self.fight_started_clock = None;
+        self.forget_fighters();
+    }
+
+    fn forget_fighters(&mut self) {
+        self.turn = None;
+        self.last_turn = None;
+        self.allies.clear();
+        self.enemy_breeds = TARGET_DUMMY_BREEDS.iter().copied().collect();
+        self.summons.clear();
+        self.pending_summon = None;
+        self.last_spell.clear();
+        self.fight_totals.clear();
+    }
+
+    fn is_extra_copy(&mut self, message: &str, now: Option<i64>) -> bool {
+        let Some(now) = now else { return false };
+
+        let mut i = 0;
+        while i < self.cast_groups.len() {
+            if !expired(self.cast_groups[i].1.at, now) {
+                i += 1;
+                continue;
+            }
+            let (key, group) = self.cast_groups.remove(i);
+            if group.count >= self.copies {
+                self.lone_cast = None;
+            } else if self.lone_cast.as_ref().is_some_and(|lone| *lone != key) {
+                self.copies = group.count.max(1);
+                self.lone_cast = None;
+            } else {
+                self.lone_cast = Some(key);
+            }
+        }
+        if CAST.is_match(message) {
+            let index = match self.cast_groups.iter().position(|(key, _)| key == message) {
+                Some(index) => index,
+                None => {
+                    self.cast_groups.push((
+                        message.to_string(),
+                        CastGroup {
+                            at: now,
+                            count: 0,
+                            proven_copies: 0,
+                        },
+                    ));
+                    self.cast_groups.len() - 1
+                }
+            };
+            let group = &mut self.cast_groups[index].1;
+            group.count += 1;
+            if now - group.at <= CAST_COPY_PROOF_MS {
+                group.proven_copies += 1;
+            }
+            self.copies = self.copies.max(group.proven_copies);
+        }
+
+        if self.copies <= 1 {
+            return false;
+        }
+        while self
+            .recent_lines
+            .front()
+            .is_some_and(|(_, at, _)| expired(*at, now))
+        {
+            self.recent_lines.pop_front();
+        }
+        if let Some((_, _, seen)) = self
+            .recent_lines
+            .iter_mut()
+            .rev()
+            .find(|(m, _, _)| m == message)
+        {
+            if *seen < self.copies {
+                *seen += 1;
+                return true;
+            }
+        }
+        if self.recent_lines.len() >= MAX_RECENT_MESSAGES {
+            self.recent_lines.pop_front();
+        }
+        self.recent_lines.push_back((message.to_string(), now, 1));
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TurnTracker;
+    use crate::combat::icons::IconCatalog;
+    use std::path::PathBuf;
+
+    #[test]
+    fn attributes_hemofilia_dot_after_turn_end_and_records_enemy_roster() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 15:23:47,522 - [_FL_] fightId=1600036389 Gorkoko breed : 4641 [-1] isControlledByAI=true obstacleId : -1",
+            " INFO 15:23:47,522 - [_FL_] fightId=1600036389 Kokoko breed : 4642 [-2] isControlledByAI=true obstacleId : -1",
+            " INFO 15:23:47,523 - [_FL_] fightId=1600036389 Gorkoko breed : 4641 [-3] isControlledByAI=true obstacleId : -1",
+            " INFO 15:23:47,527 - [_FL_] fightId=1600036389 Kensra breed : 4 [10363305] isControlledByAI=false obstacleId : -1",
+            " INFO 15:23:55,100 - [Información (combate)] Kensra lanza el hechizo Sangría Mortal. (Crítico)",
+            " INFO 15:23:55,110 - [Información (combate)] Gorkoko: -4.172 PdV (Fuego)",
+            " INFO 15:23:55,120 - [Información (combate)] Gorkoko: +15 Hemofilia (Hemofilia)",
+            " INFO 15:23:58,000 - [Información (combate)] 18 segundos devueltos para el siguiente turno.",
+            " INFO 15:23:59,000 - [Información (combate)] Gorkoko: -8.946 PdV (Luz) (Hemofilia)",
+            " INFO 15:24:10,000 - [Información (juego)] No se ha superado el reto Tsunami.",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fight = &json["fights"][0];
+        assert_eq!(fight["mobCount"], 3);
+        assert_eq!(fight["totalDamage"], 4172 + 8946);
+        assert_eq!(fight["challenges"][0]["name"], "Tsunami");
+        assert_eq!(fight["challenges"][0]["passed"], false);
+        let kensra = fight["fighters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Kensra")
+            .unwrap();
+        assert_eq!(kensra["damage"], 4172 + 8946);
+        assert_eq!(kensra["breedId"], 4);
+    }
+
+    #[test]
+    fn deduplicates_multiclient_identical_combat_lines() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 16:00:00,100 - [_FL_] fightId=99 Kensra breed : 4 [1] isControlledByAI=false",
+            " INFO 16:00:00,100 - [_FL_] fightId=99 Jalató breed : 550 [-1] isControlledByAI=true",
+            " INFO 16:00:01,000 - [Información (combate)] Kensra lanza el hechizo Estafa.",
+            " INFO 16:00:01,010 - [Información (combate)] Kensra lanza el hechizo Estafa.",
+            " INFO 16:00:01,020 - [Información (combate)] Jalató: -1.000 PdV (Aire)",
+            " INFO 16:00:01,030 - [Información (combate)] Jalató: -1.000 PdV (Aire)",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(json["fights"][0]["totalDamage"], 1000);
+    }
+}

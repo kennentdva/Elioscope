@@ -76,12 +76,7 @@ import {
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
-import {
-  analyzeCombatSession,
-  mergeRosterEntries,
-  type CombatSessionRecap,
-  type FighterRosterMap,
-} from './combat-logic';
+import { getTauriBridge, type NativeCombatState } from './combat-native';
 import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
@@ -142,14 +137,7 @@ export default function Builder() {
   const [palette, setPalette] = useState<Palette>('wakfu');
   const [desktop, setDesktop] = useState(false);
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
-  const [liveCombatSession, setLiveCombatSession] = useState<CombatSessionRecap | null>(null);
-  const [liveCombatState, setLiveCombatState] = useState<'idle' | 'waiting' | 'connected' | 'paused'>('idle');
-  const [liveCombatRaw, setLiveCombatRaw] = useState('');
-  const liveChatOffset = useRef(0);
-  const liveTechOffset = useRef(0);
-  const liveCombatBuffer = useRef('');
-  const liveRosterRef = useRef<FighterRosterMap>({});
-  const liveBootstrapped = useRef(false);
+  const [nativeCombat, setNativeCombat] = useState<NativeCombatState | null>(null);
   const [titleDraft, setTitleDraft] = useState(initialWorkspace.title);
   const [titleFocused, setTitleFocused] = useState(false);
   const [pendingLogImport, setPendingLogImport] = useState<{
@@ -179,109 +167,66 @@ export default function Builder() {
   useEffect(() => {
     const isDesktop = Boolean(window.__TAURI__?.core);
     setDesktop(isDesktop);
-    if (isDesktop) setLiveCombatState('waiting');
     try {
       const stored = localStorage.getItem('elioscope-theme');
       if (stored && Object.hasOwn(palettes, stored)) setPalette(stored as Palette);
     } catch { /* The default palette is available without local storage. */ }
   }, []);
 
-  // Automatic background watcher for Wakfu logs in desktop mode (zero clicks required).
+  // Native Rust combat engine subscription (push events + safe fallback sync).
   useEffect(() => {
-    if (!desktop || liveCombatState === 'paused') return;
+    if (!desktop) return;
+    const bridge = getTauriBridge();
+    if (!bridge) return;
     let cancelled = false;
+    let unlistenUpdate: (() => void) | undefined;
+    let unlistenFocus: (() => void) | undefined;
 
-    const recompute = async (text: string, roster: FighterRosterMap) => {
-      const engine = await loadEngine();
-      if (cancelled) return;
-      setLiveCombatRaw(text);
-      setLiveCombatSession(text.trim() ? analyzeCombatSession(engine, text, roster) : null);
-    };
-
-    const runStep = async () => {
-      const bridge = window.__TAURI__;
-      if (!bridge || cancelled) return;
+    const refresh = async () => {
       try {
-        if (!liveBootstrapped.current) {
-          const boot = await bridge.core.invoke('read_live_combat_bootstrap');
-          if (cancelled) return;
-          if (!boot.log_available) {
-            setLiveCombatState('waiting');
-            return;
-          }
-          liveBootstrapped.current = true;
-          liveChatOffset.current = boot.chat_offset;
-          liveTechOffset.current = boot.tech_offset;
-          liveCombatBuffer.current = boot.text;
-          liveRosterRef.current = mergeRosterEntries(liveRosterRef.current, boot.roster);
-          setLiveCombatState('connected');
-          if (boot.text) {
-            await recompute(liveCombatBuffer.current, liveRosterRef.current);
-          }
-          return;
-        }
-
-        const tick = await bridge.core.invoke('read_live_combat_tick', {
-          chatOffset: liveChatOffset.current,
-          techOffset: liveTechOffset.current,
-        });
-        if (cancelled) return;
-        if (!tick.log_available) {
-          setLiveCombatState('waiting');
-          return;
-        }
-        setLiveCombatState('connected');
-        liveChatOffset.current = tick.chat_offset;
-        liveTechOffset.current = tick.tech_offset;
-        const rosterChanged = tick.roster.length > 0;
-        if (rosterChanged) {
-          liveRosterRef.current = mergeRosterEntries(liveRosterRef.current, tick.roster);
-        }
-        if (tick.rotated) {
-          liveCombatBuffer.current = tick.text;
-          await recompute(liveCombatBuffer.current, liveRosterRef.current);
-        } else if (tick.text || rosterChanged) {
-          if (tick.text) liveCombatBuffer.current += tick.text;
-          if (liveCombatBuffer.current) {
-            await recompute(liveCombatBuffer.current, liveRosterRef.current);
-          }
-        }
+        const next = await bridge.core.invoke<NativeCombatState>('combat_get_state');
+        if (!cancelled) setNativeCombat(next);
       } catch {
-        if (!cancelled) setLiveCombatState('waiting');
+        /* wait for backend */
       }
     };
 
-    void runStep();
-    const timer = window.setInterval(() => { void runStep(); }, 1200);
+    void refresh();
+
+    if (bridge.event?.listen) {
+      bridge.event
+        .listen<NativeCombatState>('combat:update', event => {
+          if (!cancelled && event?.payload) setNativeCombat(event.payload);
+        })
+        .then(fn => {
+          if (cancelled) fn();
+          else unlistenUpdate = fn;
+        })
+        .catch(() => { /* fallback timer covers updates */ });
+
+      bridge.event
+        .listen('combat:focus-tab', () => {
+          if (!cancelled) setTab('combat');
+        })
+        .then(fn => {
+          if (cancelled) fn();
+          else unlistenFocus = fn;
+        })
+        .catch(() => {});
+    }
+
+    // Gentle safety poll in case WebView event listeners drop across reloads
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 2500);
+
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      if (unlistenUpdate) unlistenUpdate();
+      if (unlistenFocus) unlistenFocus();
     };
-  }, [desktop, liveCombatState]);
-
-  async function resetLiveCombat() {
-    liveCombatBuffer.current = '';
-    setLiveCombatRaw('');
-    setLiveCombatSession(null);
-    const bridge = window.__TAURI__;
-    if (bridge) {
-      try {
-        const anchor = await bridge.core.invoke('read_combat_log_delta', { offset: null });
-        liveChatOffset.current = anchor.next_offset;
-        liveBootstrapped.current = true;
-      } catch { /* keep current offset */ }
-    }
-    setMessage('Sesión de combate reiniciada. Escuchando nuevos combates de Wakfu.');
-  }
-
-  async function loadManualCombat(text: string) {
-    const engine = await loadEngine();
-    liveCombatBuffer.current = text;
-    setLiveCombatRaw(text);
-    const next = analyzeCombatSession(engine, text, liveRosterRef.current);
-    setLiveCombatSession(next);
-    return next;
-  }
+  }, [desktop]);
 
   async function toggleAlwaysOnTop() {
     const bridge = window.__TAURI__;
@@ -733,8 +678,8 @@ export default function Builder() {
             </button>
             <button type="button" role="tab" aria-selected={tab === 'combat'} className={tab === 'combat' ? 'tab active' : 'tab'} onClick={() => setTab('combat')}>
               <Activity size={14} /> <span>Combate</span>
-              {liveCombatSession && liveCombatSession.fights.length > 0 && (
-                <span className="tab-badge">{liveCombatSession.fights.length}</span>
+              {nativeCombat && nativeCombat.fights.length > 0 && (
+                <span className="tab-badge">{nativeCombat.fights.length}</span>
               )}
             </button>
             <button type="button" role="tab" aria-selected={tab === 'journal'} className={tab === 'journal' ? 'tab active' : 'tab'} onClick={() => setTab('journal')}>
@@ -1136,12 +1081,8 @@ export default function Builder() {
         {tab === 'combat' && (
           <CombatAnalyzer
             desktop={desktop}
-            liveState={liveCombatState}
-            session={liveCombatSession}
-            liveRawLog={liveCombatRaw}
-            onToggleLivePause={() => setLiveCombatState(prev => (prev === 'paused' ? 'waiting' : 'paused'))}
-            onResetSession={resetLiveCombat}
-            onLoadManualLog={loadManualCombat}
+            nativeState={nativeCombat}
+            onNativeStateChange={setNativeCombat}
             onStatus={setMessage}
             onSaveToJournal={addJournalEntry}
           />

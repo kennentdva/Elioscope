@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::{fs::File, io::Read, path::PathBuf};
 
 const MAX_BYTES: u64 = 25_000_000;
+mod combat;
 #[cfg(windows)]
 mod ocr;
 
@@ -259,7 +260,14 @@ fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<bool, Strin
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
+    use tauri::Manager;
+    let builder = tauri::Builder::default()
+        .manage(combat::CombatState::new())
+        .setup(|app| {
+            let state = app.state::<combat::CombatState>();
+            state.start_background(app.handle().clone());
+            Ok(())
+        });
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         preview_market_log,
@@ -268,6 +276,16 @@ fn main() {
         read_live_combat_bootstrap,
         read_live_combat_tick,
         set_always_on_top,
+        combat::combat_get_state,
+        combat::combat_set_paused,
+        combat::combat_reset_session,
+        combat::combat_save_fight,
+        combat::combat_delete_fight,
+        combat::combat_update_settings,
+        combat::combat_apply_hud_preset,
+        combat::combat_download_icon_pack,
+        combat::combat_icon_cache_status,
+        combat::combat_parse_manual_log,
         ocr::review_market_window
     ]);
     #[cfg(not(windows))]
@@ -277,7 +295,17 @@ fn main() {
         read_combat_log_delta,
         read_live_combat_bootstrap,
         read_live_combat_tick,
-        set_always_on_top
+        set_always_on_top,
+        combat::combat_get_state,
+        combat::combat_set_paused,
+        combat::combat_reset_session,
+        combat::combat_save_fight,
+        combat::combat_delete_fight,
+        combat::combat_update_settings,
+        combat::combat_apply_hud_preset,
+        combat::combat_download_icon_pack,
+        combat::combat_icon_cache_status,
+        combat::combat_parse_manual_log
     ]);
     builder
         .run(tauri::generate_context!())

@@ -5,7 +5,7 @@
   "build": { "frontendDist": "../../web/out" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Elioscope", "width": 1240, "height": 800 }]
+    "windows": [{ "label": "main", "title": "Elioscope", "width": 1240, "height": 800 }]
   },
   "bundle": { "active": false }
 }

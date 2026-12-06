@@ -2,7 +2,7 @@
 
 ## TakTik
 
-Formatos de lanzamiento, seguimiento de turnos y resumen de combate adaptados de log_lang.rs, turn_tracker.rs y fight_recap.rs.
+Formatos de lanzamiento, seguimiento de turnos, resumen de combate, persistencia, servidor de overlay y ventana HUD transparente adaptados de log_lang.rs, turn_tracker.rs, fight_recap.rs, saved_fights.rs, overlay_server.rs, ingame_window.rs y tabla de IDs spellIcons.json.
 https://github.com/Utruna/TakTik/tree/2694289a41ecfa7fe27d61ebe3ccdf96db2631a1
 
 MIT License
