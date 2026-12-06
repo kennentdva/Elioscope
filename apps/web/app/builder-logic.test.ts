@@ -8,6 +8,7 @@ import {
   buildSolvePayload,
   createDungeonEntry,
   correctMarketTrade,
+  deleteMarketRecord,
   findShiftedSaleNotices,
   hasMatchingTrade,
   extractLedgerTotals,
@@ -358,4 +359,44 @@ test('findShiftedSaleNotices detects the same sale notice imported with consecut
   assert.equal(findShiftedSaleNotices(dayOne, dayOne).length, 0);
   assert.equal(findShiftedSaleNotices(dayOne, dayTwo).length, 1);
   assert.equal(findShiftedSaleNotices(dayOne, dayFour).length, 0);
+});
+
+test('deleteMarketRecord removes trades cleanly, reverts tracked stock, cleans allocations and guards reconciled notices', async () => {
+  const engine = await loadWasmEngine();
+  const summarize = (records: typeof initialWorkspace.records) =>
+    JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records })));
+
+  const purchase = { kind: 'purchase', id: 'p1', occurred_at: 1, item_id: 9257, quantity: 2, kamas: 8000 } as const;
+  const allocation = { kind: 'set_purchase', id: 'a1', purchase_id: 'p1', set_id: 'current-build', slot: 'Amuleto', quantity: 1 } as const;
+  const notice = { kind: 'sale_notice', id: 'n1', occurred_at: 2, quantity: 1, kamas: 5000 } as const;
+  const sale = { kind: 'sale', id: 's1', occurred_at: 3, item_id: 9257, quantity: 1, kamas: 5000, notice_id: 'n1' } as const;
+
+  let ws = applyMarketTrade(initialWorkspace, purchase, allocation, false);
+  ws = { ...ws, records: [...ws.records, notice] };
+  ws = applyMarketTrade(ws, sale, undefined, true);
+  assert.equal(ws.inventory[9257], 1);
+
+  // Cannot delete a sale_notice while a detailed sale is reconciled to it
+  assert.throws(() => deleteMarketRecord(ws, notice), /ventas detalladas conciliadas/i);
+
+  // Deleting the tracked sale restores 1 unit to inventory and leaves notice unattributed
+  const afterSaleDelete = deleteMarketRecord(ws, sale);
+  assert.equal(afterSaleDelete.inventory[9257], 2);
+  assert.equal(summarize(afterSaleDelete.records).unattributed_sales_kamas, 5000);
+
+  // Now the notice can be deleted cleanly
+  const afterNoticeDelete = deleteMarketRecord(afterSaleDelete, notice);
+  assert.equal(summarize(afterNoticeDelete.records).sales_kamas, 0);
+
+  // Deleting the purchase removes its set_purchase allocation and reverts 2 units from inventory
+  const afterPurchaseDelete = deleteMarketRecord(afterNoticeDelete, purchase);
+  assert.equal(afterPurchaseDelete.inventory[9257], undefined);
+  assert.equal(afterPurchaseDelete.records.length, 0);
+  assert.equal(summarize(afterPurchaseDelete.records).purchase_kamas, 0);
+
+  // Stale record (modified in another tab) is rejected
+  assert.throws(
+    () => deleteMarketRecord(afterNoticeDelete, { ...purchase, kamas: 9999 }),
+    /otra pestaña/i,
+  );
 });

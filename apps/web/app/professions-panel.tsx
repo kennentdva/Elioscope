@@ -3,6 +3,7 @@
 import {
   ArrowRight,
   CheckCircle2,
+  ClipboardCopy,
   ClipboardList,
   Hammer,
   Layers3,
@@ -21,8 +22,10 @@ import { loadEngine, loadProfessionsIndex, type ProfessionsIndex } from './build
 import { fmt, formatCount } from './builder-logic';
 import {
   PROFESSIONS,
+  applyCraftPlanToInventory,
   findInventoryOpportunities,
   findRecipesUsingItem,
+  formatMissingShoppingList,
   parseResourcePaste,
   planCraftWithEngine,
   professionName,
@@ -96,6 +99,7 @@ export function ProfessionsPanel({
   onSetAllJobLevels,
   onSetInventoryItem,
   onMergeInventory,
+  onReplaceInventory,
   onStatus,
 }: {
   jobLevels: Record<number, number>;
@@ -104,6 +108,7 @@ export function ProfessionsPanel({
   onSetAllJobLevels: (levels: Record<number, number>) => void;
   onSetInventoryItem: (itemId: number, quantity: number) => void;
   onMergeInventory: (updates: { itemId: number; quantity: number }[], mode: 'add' | 'replace') => Promise<void>;
+  onReplaceInventory: (nextInventory: Record<number, number>) => Promise<void>;
   onStatus: (message: string) => void;
 }) {
   const [index, setIndex] = useState<ProfessionsIndex | null>(null);
@@ -138,6 +143,7 @@ export function ProfessionsPanel({
   const [planResult, setPlanResult] = useState<CraftPlanOutput | null>(null);
   const [planError, setPlanError] = useState('');
   const [planning, setPlanning] = useState(false);
+  const [applyingCraft, setApplyingCraft] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -963,7 +969,25 @@ export function ProfessionsPanel({
                   )}
 
                   <div className="combat-subsection">
-                    <h3>Faltantes por recolectar o comprar ({fmt(planResult.missing.length)})</h3>
+                    <div className="section-heading">
+                      <h3>Faltantes por recolectar o comprar ({fmt(planResult.missing.length)})</h3>
+                      {planResult.missing.length > 0 && (
+                        <button
+                          type="button"
+                          className="button ghost compact"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(formatMissingShoppingList(planResult));
+                              onStatus('Lista de faltantes copiada al portapapeles.');
+                            } catch {
+                              onStatus('No se pudo acceder al portapapeles en este navegador.');
+                            }
+                          }}
+                        >
+                          <ClipboardCopy size={14} /> Copiar faltantes
+                        </button>
+                      )}
+                    </div>
                     {planResult.missing.length > 0 ? (
                       <div className="item-list compact-list">
                         {planResult.missing.map(item => (
@@ -974,7 +998,31 @@ export function ProfessionsPanel({
                         ))}
                       </div>
                     ) : (
-                      <p className="callout">Tienes el 100% de los materiales en tu stock para completar esta tanda.</p>
+                      <div className="callout">
+                        <p>Tienes el 100% de los materiales en tu stock para completar esta tanda.</p>
+                        {planResult.steps.length > 0 && planItemId !== null && (
+                          <button
+                            type="button"
+                            className="button primary compact"
+                            disabled={applyingCraft}
+                            onClick={async () => {
+                              setApplyingCraft(true);
+                              try {
+                                const qty = Math.trunc(Number(planQuantity));
+                                const nextInv = applyCraftPlanToInventory(planResult, planItemId, qty);
+                                await onReplaceInventory(nextInv);
+                                onStatus(`Crafteo aplicado al stock: materiales descontados y +${fmt(qty)} ${itemMap.get(planItemId)?.name ?? `Objeto ${planItemId}`}.`);
+                              } catch (error) {
+                                onStatus(error instanceof Error ? error.message : String(error));
+                              } finally {
+                                setApplyingCraft(false);
+                              }
+                            }}
+                          >
+                            Aplicar crafteo a mi stock
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 

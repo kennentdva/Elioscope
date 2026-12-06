@@ -3,9 +3,11 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import type { ProfessionsIndex } from './builder-data.ts';
 import {
+  applyCraftPlanToInventory,
   classifyXpBand,
   findInventoryOpportunities,
   findRecipesUsingItem,
+  formatMissingShoppingList,
   parseResourcePaste,
   planCraftWithEngine,
   recommendLevelingRoute,
@@ -119,4 +121,14 @@ test('planCraftWithEngine runs WASM planCraft with shared inventory and buy over
   const buyIntermediate = planCraftWithEngine(engine, fixtureIndex, 31, 1, { 10: 4, 12: 3 }, [20]);
   assert.deepEqual(buyIntermediate.steps.map(s => s.recipe_id), [102]);
   assert.equal(buyIntermediate.missing.some(m => m.item_id === 20 && m.quantity === 2), true);
+  assert.throws(() => applyCraftPlanToInventory(buyIntermediate, 31, 1), /faltan materiales/i);
+  assert.ok(formatMissingShoppingList(buyIntermediate).includes('2 Tabla rudimentaria'));
+
+  // Exact batch + untouched unrelated resource + surplus batch
+  const craftSurplus = planCraftWithEngine(engine, fixtureIndex, 20, 1, { 10: 4, 13: 7 });
+  assert.deepEqual(applyCraftPlanToInventory(craftSurplus, 20, 1), { 13: 7, 20: 2 });
+
+  // Pre-owned target + 1 crafted batch preserves total owned (1 owned + 1 crafted = 2)
+  const craftWithOwned = planCraftWithEngine(engine, fixtureIndex, 30, 2, { 30: 1, 10: 5, 12: 2 });
+  assert.deepEqual(applyCraftPlanToInventory(craftWithOwned, 30, 2), { 30: 2 });
 });

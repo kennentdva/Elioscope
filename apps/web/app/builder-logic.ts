@@ -422,6 +422,59 @@ export function correctMarketTrade(workspace: Workspace, previous: Trade, next: 
   };
 }
 
+export function deleteMarketRecord(
+  workspace: Workspace,
+  target: Extract<Movement, { kind: 'purchase' | 'sale' | 'sale_notice' }>,
+  revertUnknown = false,
+): Workspace {
+  const existing = workspace.records.find(record => record.id === target.id);
+  if (!existing || (existing.kind !== 'purchase' && existing.kind !== 'sale' && existing.kind !== 'sale_notice')) {
+    throw new Error('No se encontró el movimiento en el libro local.');
+  }
+  if (stableStringify(existing) !== stableStringify(target)) {
+    throw new Error('El movimiento cambió en otra pestaña. Recarga el libro y vuelve a revisarlo.');
+  }
+
+  if (existing.kind === 'sale_notice') {
+    const linked = workspace.records.some(record =>
+      (record.kind === 'sale' && record.notice_id === existing.id)
+      || (record.kind === 'reconcile_sale' && record.notice_id === existing.id));
+    if (linked) {
+      throw new Error('Este aviso tiene ventas detalladas conciliadas. Elimina primero esas ventas.');
+    }
+    return {
+      ...workspace,
+      records: workspace.records.filter(record => record.id !== existing.id),
+    };
+  }
+
+  const track = affectsInventory(workspace, existing.id) ?? revertUnknown;
+  const nextInventory = adjustInventory(workspace.inventory, existing, track ? -existing.quantity : 0);
+  if (nextInventory[existing.item_id] === 0) {
+    delete nextInventory[existing.item_id];
+  }
+  const nextInventoryTrades = workspace.inventoryTrades ? { ...workspace.inventoryTrades } : undefined;
+  if (nextInventoryTrades) delete nextInventoryTrades[existing.id];
+
+  const nextRecords = workspace.records.filter(record => {
+    if (record.id === existing.id) return false;
+    if (existing.kind === 'purchase' && record.kind === 'set_purchase' && record.purchase_id === existing.id) {
+      return false;
+    }
+    if (existing.kind === 'sale' && record.kind === 'reconcile_sale' && record.sale_id === existing.id) {
+      return false;
+    }
+    return true;
+  });
+
+  return {
+    ...workspace,
+    inventory: nextInventory,
+    inventoryTrades: nextInventoryTrades,
+    records: nextRecords,
+  };
+}
+
 export function hasMatchingTrade(records: Movement[], trade: Trade): boolean {
   return records.some(record => (record.kind === 'purchase' || record.kind === 'sale')
     && record.kind === trade.kind && record.item_id === trade.item_id

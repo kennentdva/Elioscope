@@ -598,3 +598,26 @@ export function planCraftWithEngine(
       .sort((a, b) => a.item_name.localeCompare(b.item_name, 'es')),
   };
 }
+
+export function applyCraftPlanToInventory(
+  plan: CraftPlanOutput,
+  targetItemId: number,
+  targetQuantity: number,
+): Record<number, number> {
+  if (plan.missing.length > 0) {
+    throw new Error('Faltan materiales para completar esta fabricación.');
+  }
+  if (!Number.isInteger(targetQuantity) || targetQuantity <= 0) {
+    throw new Error('Cantidad objetivo inválida.');
+  }
+  const next: Record<number, number> = {};
+  for (const entry of plan.remaining) {
+    if (entry.quantity > 0) next[entry.item_id] = entry.quantity;
+  }
+  next[targetItemId] = Math.min(4_294_967_295, (next[targetItemId] ?? 0) + targetQuantity);
+  return next;
+}
+
+export function formatMissingShoppingList(plan: CraftPlanOutput): string {
+  return plan.missing.map(item => `${item.quantity} ${item.item_name}`).join('\n');
+}

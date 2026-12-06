@@ -61,6 +61,7 @@ import {
   buildSolvePayload,
   currency,
   correctMarketTrade,
+  deleteMarketRecord,
   extractLedgerTotals,
   fmt,
   formatAdjustment,
@@ -420,6 +421,18 @@ export default function Builder() {
     });
   }
 
+  async function deleteRecord(
+    target: Extract<Movement, { kind: 'purchase' | 'sale' | 'sale_notice' }>,
+    revertUnknown: boolean,
+  ) {
+    const engine = await loadEngine();
+    await persist(current => {
+      const next = deleteMarketRecord(current, target, revertUnknown);
+      engine.summarizeMarketLedger(JSON.stringify({ records: next.records }));
+      return next;
+    });
+  }
+
   async function importLedger(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -544,6 +557,10 @@ export default function Builder() {
       }
       return { ...current, inventory: next };
     });
+  }
+
+  async function replaceInventory(nextInventory: Record<number, number>) {
+    await updateAsync(current => ({ ...current, inventory: nextInventory }));
   }
 
   async function addJournalEntry(entry: DungeonEntry) {
@@ -935,6 +952,7 @@ export default function Builder() {
             onSetAllJobLevels={setAllJobLevels}
             onSetInventoryItem={setInventoryItem}
             onMergeInventory={mergeInventoryResources}
+            onReplaceInventory={replaceInventory}
             onStatus={setMessage}
           />
         )}
@@ -951,6 +969,7 @@ export default function Builder() {
             inventoryTrades={workspace.inventoryTrades}
             onTrade={confirmTrade}
             onCorrectTrade={correctTrade}
+            onDeleteRecord={deleteRecord}
             records={workspace.records}
             itemName={name}
             totals={ledger}

@@ -41,6 +41,7 @@ export function MarketPanel({
   inventoryTrades,
   onTrade,
   onCorrectTrade,
+  onDeleteRecord,
   ranking,
   itemName,
   totals,
@@ -58,6 +59,10 @@ export function MarketPanel({
   marketItems: MarketItem[];
   onTrade: (trade: Trade, slot?: string, deductStock?: boolean, allowDuplicate?: boolean) => Promise<void>;
   onCorrectTrade: (previous: Trade, correction: TradeCorrection, adjustUnknown: boolean) => Promise<void>;
+  onDeleteRecord: (
+    target: Extract<Movement, { kind: 'purchase' | 'sale' | 'sale_notice' }>,
+    revertUnknown: boolean,
+  ) => Promise<void>;
   ledgerScope: { server: string; profile: string } | undefined;
   inventory: Record<number, number>;
   inventoryTrades?: Record<string, boolean>;
@@ -73,6 +78,8 @@ export function MarketPanel({
   onCancelShiftedLogImport: () => void;
 }) {
   const [editing, setEditing] = useState<Trade | null>(null);
+  const [deleting, setDeleting] = useState<Extract<Movement, { kind: 'purchase' | 'sale' | 'sale_notice' }> | null>(null);
+  const [revertUnknown, setRevertUnknown] = useState(false);
   const [correctedKamas, setCorrectedKamas] = useState('');
   const [correctedQuantity, setCorrectedQuantity] = useState('');
   const [adjustUnknown, setAdjustUnknown] = useState(false);
@@ -83,7 +90,25 @@ export function MarketPanel({
   const [itemQuery, setItemQuery] = useState('');
   const inventoryTracked = editing && inventoryTrades && Object.hasOwn(inventoryTrades, editing.id)
     ? inventoryTrades[editing.id] : undefined;
+  const deleteInventoryTracked = deleting && deleting.kind !== 'sale_notice' && inventoryTrades && Object.hasOwn(inventoryTrades, deleting.id)
+    ? inventoryTrades[deleting.id] : undefined;
   const quantityChanged = editing && Number(correctedQuantity) !== editing.quantity;
+
+  async function confirmDelete() {
+    if (!deleting || saving) return;
+    setSaving(true);
+    setCorrectionMessage('');
+    try {
+      await onDeleteRecord(deleting, revertUnknown);
+      setDeleting(null);
+      setRevertUnknown(false);
+      setCorrectionMessage('Movimiento eliminado del libro local.');
+    } catch (error) {
+      setCorrectionMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function saveCorrection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -275,15 +300,48 @@ export function MarketPanel({
                       {record.kind === 'purchase' ? 'Compra' : record.kind === 'sale' ? 'Venta detallada' : 'Aviso agregado'} · {formatCount(record.quantity, 'unidad', 'unidades')} · {dateTime.format(record.occurred_at)}
                     </small>
                   </div>
-                  <span className={record.kind === 'purchase' ? 'tag quote' : 'tag'}>
-                    {record.kind === 'purchase' ? '-' : '+'}{currency(record.kamas)}
-                  </span>
-                  {record.kind !== 'sale_notice' && editing?.id !== record.id &&
-                    <button className="button ghost compact" type="button" disabled={saving || busy}
-                      onClick={() => { setEditing(record); setCorrectedKamas(String(record.kamas)); setCorrectedQuantity(String(record.quantity)); setAdjustUnknown(false); setCorrectionMessage(''); }}>
-                      Corregir movimiento
-                    </button>}
+                  <div className="inline-actions">
+                    <span className={record.kind === 'purchase' ? 'tag quote' : 'tag'}>
+                      {record.kind === 'purchase' ? '-' : '+'}{currency(record.kamas)}
+                    </span>
+                    {record.kind !== 'sale_notice' && editing?.id !== record.id && (
+                      <button className="button ghost compact" type="button" disabled={saving || busy}
+                        onClick={() => { setDeleting(null); setEditing(record); setCorrectedKamas(String(record.kamas)); setCorrectedQuantity(String(record.quantity)); setAdjustUnknown(false); setCorrectionMessage(''); }}>
+                        Corregir
+                      </button>
+                    )}
+                    {deleting?.id !== record.id && (
+                      <button className="button ghost compact" type="button" disabled={saving || busy}
+                        onClick={() => { setEditing(null); setDeleting(record); setRevertUnknown(false); setCorrectionMessage(''); }}>
+                        Eliminar
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {deleting?.id === record.id && (
+                  <div className="callout" role="alert">
+                    <p>
+                      ¿Eliminar este movimiento del libro local?
+                      {record.kind === 'purchase' && ' Si estaba asignado a un conjunto, también se retirará esa asignación.'}
+                      {record.kind !== 'sale_notice' && deleteInventoryTracked === true && ' Se revertirán sus existencias en el inventario.'}
+                      {record.kind !== 'sale_notice' && deleteInventoryTracked === false && ' No alterará tus existencias actuales.'}
+                    </p>
+                    {record.kind !== 'sale_notice' && deleteInventoryTracked === undefined && (
+                      <label className="check-row">
+                        <input type="checkbox" checked={revertUnknown} disabled={saving} onChange={event => setRevertUnknown(event.target.checked)} />
+                        <span>Revertir existencias en el inventario ({record.kind === 'purchase' ? `-${fmt(record.quantity)}` : `+${fmt(record.quantity)}`})</span>
+                      </label>
+                    )}
+                    <div className="ledger-actions">
+                      <button type="button" className="button primary compact" disabled={saving || busy} onClick={() => void confirmDelete()}>
+                        Confirmar eliminación
+                      </button>
+                      <button type="button" className="button ghost compact" disabled={saving} onClick={() => { setDeleting(null); setCorrectionMessage(''); }}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {editing?.id === record.id && <form className="ledger-actions" onSubmit={saveCorrection}>
                   <label className="field">
                     <span>Unidades corregidas</span>
