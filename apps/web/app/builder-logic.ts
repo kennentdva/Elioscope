@@ -1,0 +1,533 @@
+import {
+  initialAptitudes,
+  initialWorkspace,
+  exampleCatalog,
+  legacyBuildId,
+  slotNames,
+  type Aptitudes,
+  type BuildPlan,
+  type BuildResult,
+  type Catalog,
+  type DungeonEntry,
+  type IndexItem,
+  type Movement,
+  type Trade,
+  type TradeCorrection,
+  type Workspace,
+} from './builder-data.ts';
+
+const numberFormat = new Intl.NumberFormat('es-CO');
+const DAY_MS = 86_400_000;
+const MAJOR_LEVELS = [25, 75, 125, 175] as const;
+export const fmt = (value: number) => numberFormat.format(value);
+export const currency = (value: number) => `${fmt(value)} K`;
+
+export function aptitudeLimitWarnings(level: number, aptitudes: Aptitudes): string[] {
+  const warnings: string[] = [];
+  const majorPoints = MAJOR_LEVELS.filter(milestone => level >= milestone).length;
+  const maxAp = Math.min(1, majorPoints);
+  const maxMp = Math.min(1, majorPoints);
+  if (aptitudes.ap > maxAp) {
+    warnings.push(`PA en aptitudes (+${aptitudes.ap}) supera el máximo del nivel ${level} (+${maxAp}).`);
+  }
+  if (aptitudes.mp > maxMp) {
+    warnings.push(`PM en aptitudes (+${aptitudes.mp}) supera el máximo del nivel ${level} (+${maxMp}).`);
+  }
+  if (aptitudes.ap <= 1 && aptitudes.mp <= 1 && aptitudes.ap + aptitudes.mp > majorPoints) {
+    warnings.push(`PA + PM en aptitudes requiere ${aptitudes.ap + aptitudes.mp} puntos mayores y el nivel ${level} dispone de ${majorPoints}.`);
+  }
+  const intPoints = Math.max(0, Math.floor((level + 2) / 4));
+  const maxResistance = Math.min(10, intPoints) * 10;
+  if (aptitudes.resistance > maxResistance) {
+    warnings.push(`Resistencia plana en aptitudes (+${aptitudes.resistance}) supera el máximo del nivel ${level} (+${maxResistance}).`);
+  }
+  const chancePoints = Math.max(0, Math.floor((level - 1) / 4));
+  const maxCritical = Math.min(20, chancePoints);
+  if (aptitudes.critical > maxCritical) {
+    warnings.push(`Crítico en aptitudes (+${aptitudes.critical}%) supera el máximo del nivel ${level} (+${maxCritical}%).`);
+  }
+  return warnings;
+}
+
+export function findShiftedSaleNotices(
+  existing: Movement[],
+  incoming: Movement[],
+  maxDaysApart = 2,
+): {
+  existing: Extract<Movement, { kind: 'sale_notice' }>;
+  incoming: Extract<Movement, { kind: 'sale_notice' }>;
+}[] {
+  const existingNotices = existing.filter(
+    (record): record is Extract<Movement, { kind: 'sale_notice' }> => record.kind === 'sale_notice',
+  );
+  const existingIds = new Set(existingNotices.map(record => record.id));
+  const maxOffset = maxDaysApart * DAY_MS;
+  const matches: {
+    existing: Extract<Movement, { kind: 'sale_notice' }>;
+    incoming: Extract<Movement, { kind: 'sale_notice' }>;
+  }[] = [];
+
+  for (const notice of incoming) {
+    if (notice.kind !== 'sale_notice' || existingIds.has(notice.id)) continue;
+    const conflict = existingNotices.find(saved => {
+      if (saved.quantity !== notice.quantity || saved.kamas !== notice.kamas) return false;
+      const delta = Math.abs(saved.occurred_at - notice.occurred_at);
+      return delta > 0 && delta <= maxOffset && delta % DAY_MS === 0;
+    });
+    if (conflict) matches.push({ existing: conflict, incoming: notice });
+  }
+  return matches;
+}
+
+export function suggestMarketKamas(line: string): string {
+  const markers = [...line.matchAll(/\bkamas?\b|§/gi)];
+  if (markers.length !== 1) return '';
+
+  const prefix = line.slice(0, markers[0].index).trimEnd();
+  const raw = prefix.match(/(?:^|[^\p{L}\p{N}.,+−\-])([+−\-]?\d[\d., \u00a0\u202f]*)$/u)?.[1];
+  if (!raw || !/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)$/.test(raw)) return '';
+  const value = Number(raw.replace(/[. \u00a0\u202f]/g, ''));
+  return Number.isSafeInteger(value) && value > 0 ? String(value) : '';
+}
+
+export function formatCount(count: number, singular: string, plural: string): string {
+  return `${fmt(count)} ${count === 1 ? singular : plural}`;
+}
+
+export function formatAdjustment(assessment: BuildResult['assessments'][number]): string {
+  const from = fmt(assessment.requested_target);
+  const to = fmt(assessment.effective_target);
+  switch (assessment.metric) {
+    case 'ap':
+      return `Meta ajustada de ${from} a ${to} PA.`;
+    case 'mp':
+      return `Meta ajustada de ${from} a ${to} PM.`;
+    case 'critical':
+      return `Meta ajustada de ${from}% a ${to}% de crítico.`;
+    case 'all_resistances':
+      return `Meta ajustada de ${from}% a ${to}% de resistencia.`;
+    default:
+      return `Meta ajustada de ${from} a ${to}.`;
+  }
+}
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function normalizeAptitudes(raw: unknown): Aptitudes {
+  const source = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  return {
+    ap: clampInt(source.ap, initialAptitudes.ap, 0, 10),
+    mp: clampInt(source.mp, initialAptitudes.mp, 0, 10),
+    critical: clampInt(source.critical, initialAptitudes.critical, 0, 100),
+    resistance: clampInt(source.resistance, initialAptitudes.resistance, 0, 500),
+  };
+}
+
+function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
+  const budget = typeof data.budget === 'number' && Number.isInteger(data.budget) && data.budget >= 0
+    ? Math.min(999_999_999_999, data.budget)
+    : null;
+  const pins = data.pins && typeof data.pins === 'object' ? data.pins as Record<number, number> : {};
+  const excluded = Array.isArray(data.excluded)
+    ? data.excluded.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
+    : [];
+  return {
+    title: typeof data.title === 'string' ? data.title.slice(0, 60) : initialWorkspace.title,
+    level: clampInt(data.level, initialWorkspace.level, 1, 999),
+    ap: clampInt(data.ap, initialWorkspace.ap, 0, 99),
+    mp: clampInt(data.mp, initialWorkspace.mp, 0, 99),
+    critical: clampInt(data.critical, initialWorkspace.critical, 0, 100),
+    resistance: clampInt(data.resistance, initialWorkspace.resistance, 0, 90),
+    budget,
+    aptitudes: normalizeAptitudes(data.aptitudes),
+    pins,
+    excluded,
+  };
+}
+
+export function normalizeWorkspace(raw: unknown): Workspace {
+  const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const inventory = data.inventory && typeof data.inventory === 'object' ? data.inventory as Record<number, number> : {};
+  const records = Array.isArray(data.records) ? data.records as Movement[] : [];
+  const journal = Array.isArray(data.journal)
+    ? data.journal.filter((entry): entry is DungeonEntry =>
+      Boolean(entry && typeof entry === 'object'
+        && typeof (entry as DungeonEntry).id === 'string'
+        && typeof (entry as DungeonEntry).dungeon === 'string'
+        && Number.isSafeInteger((entry as DungeonEntry).stasis)))
+    : [];
+  const catalog = data.catalog && typeof data.catalog === 'object' ? data.catalog as Catalog : null;
+  const savedBuilds = data.savedBuilds && typeof data.savedBuilds === 'object'
+    ? Object.fromEntries(Object.entries(data.savedBuilds).filter(([, plan]) => plan && typeof plan === 'object')
+      .map(([id, plan]) => [id, normalizeBuildPlan(plan as Record<string, unknown>)]))
+    : undefined;
+  return {
+    ...normalizeBuildPlan(data),
+    inventoryTrades: data.inventoryTrades && typeof data.inventoryTrades === 'object'
+      ? Object.fromEntries(Object.entries(data.inventoryTrades).filter(([, affectsInventory]) => typeof affectsInventory === 'boolean'))
+      : undefined,
+    activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
+    savedBuilds,
+    ledgerScope: validLedgerScope(data.ledgerScope) ? data.ledgerScope : undefined,
+    inventory,
+    records,
+    journal,
+    catalog,
+  };
+}
+
+export function listBuilds(workspace: Workspace) {
+  const current = workspace.activeBuildId ?? legacyBuildId;
+  const builds = new Map(Object.entries(workspace.savedBuilds ?? {}).map(([id, plan]) => [id, plan.title]));
+  builds.set(current, workspace.title);
+  for (const record of workspace.records) {
+    if (record.kind === 'set_purchase' && !builds.has(record.set_id)) builds.set(record.set_id, record.set_id);
+  }
+  return [...builds].map(([id, title]) => ({ id, title: title.trim() || 'Conjunto sin nombre' }));
+}
+
+export function openBuild(workspace: Workspace, id: string, newTitle?: string): Workspace {
+  const active = workspace.activeBuildId ?? legacyBuildId;
+  if (active === id) return workspace;
+  const savedBuilds = { ...workspace.savedBuilds, [active]: normalizeBuildPlan(workspace) };
+  const plan = Object.hasOwn(savedBuilds, id)
+    ? savedBuilds[id]
+    : normalizeBuildPlan({ title: newTitle ?? id, level: workspace.level });
+  delete savedBuilds[id];
+  const candidates = (workspace.catalog ?? exampleCatalog).candidates;
+  const pins = Object.fromEntries(Object.entries(plan.pins).filter(([slot, item]) =>
+    candidates.some(candidate => candidate.item_id === item && candidate.option.slot === Number(slot))));
+  return {
+    ...workspace,
+    ...plan,
+    pins,
+    activeBuildId: id,
+    savedBuilds,
+  };
+}
+
+export function parseCatalog(text: string): Catalog {
+  if (text.length > 10_000_000) throw new Error('El catálogo supera 10 MB.');
+  const data = JSON.parse(text) as Catalog;
+  if (
+    !data || typeof data !== 'object'
+    || typeof data.version !== 'string'
+    || !/^\d+(?:\.\d+){1,3}$/.test(data.version)
+    || !Array.isArray(data.equipment)
+    || !Array.isArray(data.candidates)
+    || !data.candidates.length
+    || data.equipment.some(item =>
+      !Number.isSafeInteger(item?.item_id)
+      || !item.name
+      || (item.name.es !== undefined && typeof item.name.es !== 'string'))
+    || data.candidates.some(item =>
+      !Number.isSafeInteger(item?.item_id)
+      || !slotNames[item.option?.slot]
+      || !Number.isSafeInteger(item.option.required_level)
+      || !item.option.stats
+      || !Array.isArray(item.option.stats.resistance)
+      || item.option.stats.resistance.length !== 4)
+  ) {
+    throw new Error('Selecciona un catálogo del solver con candidatos revisados.');
+  }
+  return data;
+}
+
+export function buildSolvePayload(workspace: Workspace, catalog: Catalog) {
+  const aptitudes = {
+    ap: workspace.aptitudes.ap,
+    mp: workspace.aptitudes.mp,
+    critical: workspace.aptitudes.critical,
+    resistance: [
+      workspace.aptitudes.resistance,
+      workspace.aptitudes.resistance,
+      workspace.aptitudes.resistance,
+      workspace.aptitudes.resistance,
+    ],
+  };
+  const goals: { metric: string; target: number; mode: 'strict' | 'preferred' }[] = [
+    { metric: 'ap', target: workspace.ap, mode: 'strict' },
+    { metric: 'mp', target: workspace.mp, mode: 'strict' },
+    { metric: 'all_resistances', target: workspace.resistance, mode: 'preferred' },
+  ];
+  if (workspace.critical > 0) {
+    goals.push({ metric: 'critical', target: workspace.critical, mode: 'preferred' });
+  }
+  return {
+    request: {
+      context: {
+        level: workspace.level,
+        kamas_budget: workspace.budget,
+        max_rune_level: 0,
+        allow_standard_sublimations: false,
+        allow_special_sublimations: false,
+        base: { ap: 6, mp: 3, critical: 0, resistance: [0, 0, 0, 0] },
+        aptitude_ceiling: aptitudes,
+      },
+      aptitudes,
+      candidates: catalog.candidates,
+      goals,
+      pinned: Object.entries(workspace.pins).map(([slot, item_id]) => ({ slot: Number(slot), item_id })),
+      banned: workspace.excluded,
+      max_nodes: 25000,
+    },
+    inventory: Object.entries(workspace.inventory)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([item_id, quantity]) => ({ item_id: Number(item_id), quantity })),
+  };
+}
+
+const allowedKinds = new Set(['purchase', 'sale', 'sale_notice', 'set_purchase', 'reconcile_sale']);
+const defaultLedgerScope = { server: 'local', profile: 'principal' };
+
+function validLedgerScope(value: unknown): value is typeof defaultLedgerScope {
+  if (!value || typeof value !== 'object') return false;
+  const { server, profile } = value as Record<string, unknown>;
+  return typeof server === 'string' && /^[\p{L}\p{N}_-]{1,24}$/u.test(server)
+    && typeof profile === 'string' && /^[\p{L}\p{N}_ -]{1,64}$/u.test(profile) && Boolean(profile.trim());
+}
+
+export function parseLedgerImport(text: string): { server: string; profile: string; records: Movement[] } {
+  if (text.length > 5_000_000) throw new Error('El libro de movimientos supera 5 MB.');
+  const raw = JSON.parse(text, (_key, value) => {
+    if (typeof value === 'number' && !Number.isSafeInteger(value)) {
+      throw new Error('Los importes y las cantidades deben ser enteros seguros.');
+    }
+    return value;
+  }) as { server?: unknown; profile?: unknown; records?: unknown };
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.records) || !raw.records.length) {
+    throw new Error('Selecciona un archivo JSON con una lista no vacía en "records".');
+  }
+  for (const record of raw.records) {
+    if (
+      !record || typeof record !== 'object'
+      || typeof (record as { id?: unknown }).id !== 'string'
+      || typeof (record as { kind?: unknown }).kind !== 'string'
+      || !allowedKinds.has((record as { kind: string }).kind)
+    ) {
+      throw new Error('Uno o más movimientos no cumplen el formato del libro local.');
+    }
+  }
+  const scope = {
+    server: typeof raw.server === 'string' && raw.server.trim() ? raw.server.trim().toLowerCase() : 'local',
+    profile: typeof raw.profile === 'string' && raw.profile.trim() ? raw.profile.trim() : 'principal',
+  };
+  if (!validLedgerScope(scope)) throw new Error('Servidor o perfil inválido.');
+  return { ...scope, records: raw.records as Movement[] };
+}
+
+function stableStringify(record: Movement): string {
+  const keys = Object.keys(record).sort();
+  return JSON.stringify(record, keys);
+}
+
+export function mergeLedgerRecords(
+  current: Movement[],
+  incoming: Movement[],
+): { records: Movement[]; added: number } {
+  const byId = new Map<string, { record: Movement; canonical: string }>();
+  for (const record of current) {
+    byId.set(record.id, { record, canonical: stableStringify(record) });
+  }
+  let added = 0;
+  for (const record of incoming) {
+    const canonical = stableStringify(record);
+    const existing = byId.get(record.id);
+    if (existing) {
+      if (existing.canonical !== canonical) {
+        throw new Error(`Conflicto en el movimiento "${record.id}": ya existe con datos distintos.`);
+      }
+      continue;
+    }
+    byId.set(record.id, { record, canonical });
+    added += 1;
+  }
+  return { records: [...byId.values()].map(entry => entry.record), added };
+}
+
+export function buildLedgerExport(
+  workspace: Workspace,
+) {
+  return {
+    ...(workspace.ledgerScope ?? defaultLedgerScope),
+    records: workspace.records,
+  };
+}
+
+export function importScopedLedger(workspace: Workspace, imported: ReturnType<typeof parseLedgerImport>) {
+  const scope = workspace.ledgerScope ?? (workspace.records.length ? defaultLedgerScope : imported);
+  if (scope.server !== imported.server || scope.profile !== imported.profile) {
+    throw new Error(`El libro abierto pertenece a ${scope.server} / ${scope.profile}. El archivo es de ${imported.server} / ${imported.profile}.`);
+  }
+  const { records, added } = mergeLedgerRecords(workspace.records, imported.records);
+  return { workspace: { ...workspace, ledgerScope: { server: scope.server, profile: scope.profile }, records }, added };
+}
+
+export function applyMarketTrade(
+  workspace: Workspace,
+  trade: Trade,
+  allocation: Extract<Movement, { kind: 'set_purchase' }> | undefined,
+  deductStock: boolean,
+) {
+  const affectsInventory = trade.kind === 'purchase' || deductStock;
+  return {
+    ...workspace,
+    inventory: adjustInventory(workspace.inventory, trade, affectsInventory ? trade.quantity : 0),
+    inventoryTrades: { ...workspace.inventoryTrades, [trade.id]: affectsInventory },
+    records: [...workspace.records, trade, ...(allocation ? [allocation] : [])],
+  };
+}
+
+function adjustInventory(inventory: Workspace['inventory'], trade: Trade, delta: number) {
+  if (delta === 0) return inventory;
+  const quantity = (inventory[trade.item_id] ?? 0) + (trade.kind === 'purchase' ? delta : -delta);
+  if (!Number.isInteger(quantity) || quantity < 0 || quantity > 4294967295) {
+    throw new Error('La operación dejaría una cantidad de inventario inválida.');
+  }
+  return { ...inventory, [trade.item_id]: quantity };
+}
+
+export function affectsInventory(workspace: Workspace, id: string): boolean | undefined {
+  const history = workspace.inventoryTrades;
+  return history && Object.hasOwn(history, id) ? history[id] : undefined;
+}
+
+export function correctMarketTrade(workspace: Workspace, previous: Trade, next: TradeCorrection, adjustUnknown = false) {
+  const { quantity, kamas } = next;
+  if (!Number.isSafeInteger(kamas) || kamas <= 0) throw new Error('Indica un importe entero positivo en kamas.');
+  if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 4294967295) throw new Error('Indica una cantidad válida de unidades.');
+  const trade = workspace.records.find(record => record.id === previous.id);
+  if (trade?.kind !== 'purchase' && trade?.kind !== 'sale') {
+    throw new Error('Selecciona una compra o una venta detallada.');
+  }
+  if (stableStringify(trade) !== stableStringify(previous)) {
+    throw new Error('El movimiento cambió en otra pestaña. Recarga el libro y vuelve a revisarlo.');
+  }
+  const track = affectsInventory(workspace, trade.id) ?? adjustUnknown;
+  return {
+    ...workspace,
+    inventory: adjustInventory(workspace.inventory, trade, track ? quantity - trade.quantity : 0),
+    records: workspace.records.map(record => record === trade ? { ...trade, quantity, kamas } : record),
+  };
+}
+
+export function hasMatchingTrade(records: Movement[], trade: Trade): boolean {
+  return records.some(record => (record.kind === 'purchase' || record.kind === 'sale')
+    && record.kind === trade.kind && record.item_id === trade.item_id
+    && record.quantity === trade.quantity && record.kamas === trade.kamas
+    && Math.floor(record.occurred_at / 60000) === Math.floor(trade.occurred_at / 60000));
+}
+
+export const duplicateTradeMessage = 'Ya hay una operación con el mismo tipo, objeto, minuto, cantidad e importe.';
+
+export function extractLedgerTotals(
+  summary: {
+    purchase_kamas?: number;
+    sales_kamas?: number;
+    sale_units?: number;
+    sets?: { set_id: string; paid_kamas: number }[];
+  },
+  setId: string,
+) {
+  return {
+    purchaseKamas: summary.purchase_kamas ?? 0,
+    setSpent: summary.sets?.find(set => set.set_id === setId)?.paid_kamas ?? 0,
+    salesKamas: summary.sales_kamas ?? 0,
+    saleUnits: summary.sale_units ?? 0,
+  };
+}
+
+export function promoteIndexItemToCatalog(
+  current: Catalog | null,
+  version: string,
+  item: IndexItem,
+  kamas: number | null,
+): Catalog {
+  const safeKamas = kamas !== null && Number.isSafeInteger(kamas) && kamas > 0 ? kamas : null;
+  const baseEquipment = current && current.version === version
+    ? current.equipment.filter(entry => entry.item_id !== item.item_id)
+    : [];
+  const baseCandidates = current && current.version === version
+    ? current.candidates.filter(entry => entry.item_id !== item.item_id)
+    : [];
+  const nextCandidates = item.slot_ids.map(slot => ({
+    item_id: item.item_id,
+    rarity: item.rarity,
+    blocked_slots: item.blocked_slots,
+    unique_group: null,
+    criteria: null,
+    option: {
+      slot,
+      required_level: item.level,
+      kamas: safeKamas,
+      shards: 0,
+      rune_level: 0,
+      sublimation: 'none' as const,
+      stats: {
+        ap: item.stats.ap,
+        mp: item.stats.mp,
+        critical: item.stats.critical,
+        resistance: [...item.stats.resistance],
+      },
+    },
+  }));
+  return {
+    version,
+    equipment: [...baseEquipment, { item_id: item.item_id, name: { es: item.name }, ...(item.gfx_id ? { gfx_id: item.gfx_id } : {}) }],
+    candidates: [...baseCandidates, ...nextCandidates],
+  };
+}
+
+export function removeCatalogItem(catalog: Catalog, itemId: number): Catalog | null {
+  const candidates = catalog.candidates.filter(entry => entry.item_id !== itemId);
+  if (!candidates.length) return null;
+  const equipment = catalog.equipment.filter(entry => entry.item_id !== itemId);
+  return { ...catalog, equipment, candidates };
+}
+
+export function localOffsetString(date = new Date()): string {
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const hours = String(Math.floor(abs / 60)).padStart(2, '0');
+  const minutes = String(abs % 60).padStart(2, '0');
+  return `${sign}${hours}:${minutes}`;
+}
+
+export function localMidnightUtcMs(dateIso: string, offset = localOffsetString()): bigint {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)
+    || !(offset === 'Z' || /^[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)$/.test(offset))) {
+    throw new Error('Indica una fecha válida (AAAA-MM-DD) y zona horaria (por ejemplo, -05:00).');
+  }
+  const calendar = new Date(`${dateIso}T00:00:00Z`);
+  const utc = Date.parse(`${dateIso}T00:00:00${offset}`);
+  if (!Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== dateIso || !Number.isSafeInteger(utc) || utc < 0) {
+    throw new Error('Fecha final del log inválida.');
+  }
+  return BigInt(utc);
+}
+
+export function createDungeonEntry(input: {
+  dungeon: string;
+  stasis: number;
+  durationMin: number;
+  outcome: 'victory' | 'defeat';
+  kamasLoot: number;
+  notes: string;
+}): DungeonEntry {
+  const dungeon = input.dungeon.trim().slice(0, 80);
+  if (!dungeon) throw new Error('Indica el nombre de la mazmorra.');
+  return {
+    id: crypto.randomUUID(),
+    occurred_at: Date.now(),
+    dungeon,
+    stasis: clampInt(input.stasis, 1, 1, 10),
+    duration_min: clampInt(input.durationMin, 0, 0, 999),
+    outcome: input.outcome === 'defeat' ? 'defeat' : 'victory',
+    kamas_loot: clampInt(input.kamasLoot, 0, 0, 999_999_999_999),
+    notes: input.notes.trim().slice(0, 240),
+  };
+}

@@ -1,0 +1,22 @@
+{
+  "name": "elioscope",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev:web": "pnpm --filter @elioscope/core build && pnpm --filter @elioscope/web dev",
+    "test": "node --test scripts/*.test.ts apps/web/app/*.test.ts",
+    "sync:ankama": "node scripts/sync-ankama-cdn.ts",
+    "prepare:catalog": "node scripts/prepare-catalog-load.ts",
+    "prepare:solver": "node scripts/prepare-solver-catalog.ts",
+    "ledger": "node scripts/market-ledger.ts",
+    "craft": "node scripts/craft-plan.ts"
+  },
+  "devDependencies": {
+    "turbo": "^2.8.5"
+  }
+}

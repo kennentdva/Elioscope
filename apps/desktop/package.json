@@ -1,0 +1,7 @@
+{
+  "name": "@elioscope/desktop",
+  "private": true,
+  "scripts": {
+    "start": "pnpm --filter @elioscope/web build && cargo run --locked -p elioscope-desktop"
+  }
+}

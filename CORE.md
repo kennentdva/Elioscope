@@ -1,0 +1,103 @@
+# Elioscope
+
+Tactical Builder, Market Analytics & Live Overlay for Wakfu. Objetivo operativo de $0 al mes.
+
+## Estructura
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| `packages/core` | Núcleo Rust nativo y WASM. Aquí vivirán FormulasEngine, BuildSolver, ConstraintRealityEngine, SlotBlueprintEngine, InventoryFirstSolver y LogParser (ES/EN/FR/PT). |
+| `apps/web` | Constructor táctico en Next.js App Router, Tailwind y exportación estática para Cloudflare Pages, con motor WASM, IndexedDB, libro local y paleta Krosmoz Dark Tactical (`#0B0F17`). |
+| `apps/desktop` | Cliente Windows Tauri v2 con la interfaz web empaquetada y lectura nativa bajo demanda del registro de Wakfu. |
+| `scripts` | Ingesta de fuentes públicas y preparación de datos estáticos. |
+| `supabase/migrations` | Migraciones SQL ordenadas. El esquema inicial conserva el histórico de precios y aplaza `ai_response_cache` para limitarse a 15 tablas. |
+
+## Comandos
+
+- `pnpm install --frozen-lockfile` instala las dependencias del workspace con Node.js 24 y pnpm 11.
+- `pnpm test` ejecuta las pruebas de ingesta, catálogo del solver y lógica web/WASM (`scripts/*.test.ts` y `apps/web/app/*.test.ts`, 30 pruebas).
+- `pnpm --filter @elioscope/web dev` levanta la interfaz web local en `http://localhost:3000` (empaquetando antes WASM y el índice `catalog-index.json` desde `apps/web/public/gamedata/`).
+- `pnpm --filter @elioscope/web build` genera la exportación estática en `apps/web/out/`.
+- `pnpm sync:ankama` genera un snapshot en `apps/web/public/gamedata/<version>/` a partir del CDN oficial. Incluye ingredientes y resultados por receta. El directorio de cada versión se publica localmente tras validar todas las descargas. El rollback estático consiste en volver a servir un snapshot anterior.
+- `pnpm prepare:catalog 1.94.3.65` prepara `target/catalog-load/1.94.3.65/catalog.sql` y `report.json` sin conectarse a PostgreSQL. Complementa `items.json` con `jobsItems.json` del mismo parche y da prioridad a los datos de `items.json` cuando coinciden los IDs. El SQL se aplica tras la migración inicial con el rol de servicio o un rol equivalente. La carga actualiza el catálogo y activa el parche en una transacción. Mantiene las filas históricas referenciadas y conserva los metadatos de adquisición ajenos al indicador `craftable`.
+- `pnpm prepare:solver 1.94.3.65 [revisiones.json] [mercado.json]` escribe el equipamiento analizado y los candidatos utilizables en `target/solver-catalog/<version>/catalog.json`. El archivo opcional de revisión contiene `version` e `items`, con `item_id`, `criteria` y `unique_group` por pieza. Usar `null` solo si se verificó que no existe una condición o familia aplicable. El archivo de mercado contiene `server` y `prices`, con `item_id` y `median_price_7d`; las piezas sin mediana quedan sin precio.
+- `pnpm craft 9257 2` pide un plan de fabricación para dos Amuletos de Jalató Real usando la instantánea local y el núcleo WASM. Muestra en JSON los lotes en orden, faltantes por ID y existencias restantes. Admite un archivo opcional de opciones, seguido de la versión si se quiere fijar. Ejemplo de opciones: `{"inventory":{"1846":10},"buy":[],"recipe_choices":{"9257":9434}}`. La simulación no altera el inventario guardado. Tras cambios en el núcleo, recompilar primero con `pnpm --filter @elioscope/core build`.
+- `pnpm ledger import movimientos.json` importa movimientos confirmados a SQLite local, separados por `server` y alias `profile`. `pnpm ledger report pandora principal units` ordena las ventas por unidades. Usar `revenue` para ordenar por kamas y añadir dos fechas ISO UTC para limitar el período (inicio incluido, fin excluido).
+- `pnpm ledger preview-log <ruta> <servidor> <perfil> <AAAA-MM-DD> <zona>` extrae avisos agregados de venta del log en español y muestra los movimientos sin guardar nada. `pnpm ledger import-log` acepta los mismos argumentos y guarda los avisos confirmados en SQLite. La fecha es la de la **última línea** del archivo en la zona del cliente (por ejemplo, `-05:00`). El formato del log solo trae horas, por lo que el importador reconstruye los cruces de medianoche observables. El aviso se contabiliza en el momento en que apareció y no proporciona el momento de cada venta ni los ítems vendidos.
+- `cargo check --workspace --locked` comprueba el crate nativo. En Windows, la compilación con el toolchain MSVC requiere las herramientas de C++ de Visual Studio y el SDK de Windows.
+- `pnpm build` requiere Rust, el target `wasm32-unknown-unknown` y `wasm-pack` disponible en PATH. Usa el perfil release de Rust y omite la pasada opcional de Binaryen (`wasm-opt`) en este arranque. La exportación `coreVersion()` comprueba que JavaScript puede cargar el mismo crate que usa el cliente nativo.
+
+## Configuración
+
+La ingesta funciona sin credenciales ni variables de entorno. Para la futura integración web, reservar `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. `SUPABASE_SERVICE_ROLE_KEY` se usará exclusivamente en procesos de servidor autorizados. El workspace no requiere estos valores para arrancar.
+
+El libro de mercado usa `.elioscope/ledger.sqlite` de forma predeterminada. `ELIOSCOPE_LEDGER_DB` permite elegir otro archivo. Los movimientos son locales y el resumen no publica datos en Supabase.
+
+## Formato de movimientos confirmados
+
+Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at` como fecha UTC en milisegundos. Una venta puede indicar `fee` y `notice_id`; un aviso agregado se registra como `sale_notice` sin `item_id`. Para reconciliar una venta ya cargada, añadir un movimiento `reconcile_sale` con `id`, `sale_id` y `notice_id`.
+
+```json
+{
+  "server": "pandora",
+  "profile": "principal",
+  "records": [
+    {"kind":"purchase","id":"compra-1","occurred_at":1796428800000,"item_id":9257,"quantity":1,"kamas":1400},
+    {"kind":"set_purchase","id":"asignacion-1","purchase_id":"compra-1","set_id":"nivel-20","slot":"amuleto","quantity":1}
+  ]
+}
+```
+
+## Datos y límites
+
+- El diario de mazmorras, los marcadores de mapa y el log bruto quedan en el dispositivo.
+- El overlay usa observación pasiva de logs y captura autorizada por el usuario. Se excluyen lectura de RAM, hooks, inyección y macros.
+- Los logs se procesan como texto UTF-8 no confiable. El texto del juego se renderiza como texto y los eventos se validan antes de afectar datos locales.
+- Crear una instancia de `LogParser` por flujo de `wakfu_chat.log` y llamar a `reset()` cuando se sustituya el archivo o se cambie de sesión. El parser acepta solo registros de combate con cabecera reconocida. En WASM `parseLine()` devuelve JSON para eventos reconocidos o `undefined`. Los daños con origen no demostrado quedan sin atribución. Los comandos solo se interpretan desde entrada local explícita.
+- La telemetría agregada requiere consentimiento explícito y validación del servidor.
+- Supabase conserva el catálogo operativo. El cambio de `game_versions.is_active` no restaura las filas de un catálogo anterior.
+
+## Sprints
+
+- [x] Sprint 1, arranque. Workspace pnpm/Turbo/Cargo, migración inicial e ingesta versionada.
+- [x] Sprint 1, catálogo. Carga transaccional y repetible verificada en PostgreSQL local con el parche 1.94.3.65.
+- [x] Sprint 1, Supabase. Migración remota `20261205045042_initial_schema` y carga inicial del parche `1.94.3.65` (10.628 ítems, 295 estados y 5.460 recetas). En remoto el MCP requirió lotes; el parche se activó después de comprobar todas las referencias y conteos.
+- [x] Sprint 1, LogParser base. Núcleo nativo y WASM con pruebas ES/EN/FR/PT y comprobación de solo lectura en un log real en español.
+- [ ] Ampliar fixtures con logs reales EN/FR/PT y validar atribución indirecta extremo a extremo con combates que incluyan estados, glifos y trampas.
+- [x] Informe de combate. Los cierres explícitos separan el daño por combate y turno. Los golpes sin marca de turno se muestran con turno sin detectar y conservan sus totales. Verificado con una regresión WASM y el registro activo.
+- [x] Lanzamientos explícitos. Adaptación del parser MIT de TakTik, versión fijada en el aviso de terceros. El informe agrupa hechizos por lanzador y cuenta críticos declarados. La lectura WASM reconoció 4.466 lanzamientos en el registro activo y dos rotaciones. En las líneas añadidas desde Moon reconoció 399 lanzamientos y 125 críticos. EN y FR usan formatos documentados por TakTik y comprobados en fixtures locales. PT sigue pendiente para este evento.
+- [x] Análisis de la brecha en escritorio. El informe reconoce curación positiva, armadura y XP por receptor, además de avisos de tiempo devuelto y turnos pasados en español. «Leer combate del registro activo» analiza las líneas completas del canal de combate y deja fuera los canales de chat personal. La prueba de la brecha identificó 114 curaciones positivas, 67 registros de armadura, 31 avisos de tiempo devuelto y 3 turnos pasados en el tramo nuevo. Los avisos no se convierten en rondas numeradas. El registro técnico repite mensajes del chat y sigue como fuente separada hasta verificar la correlación.
+- [x] Sprint 2, FormulasEngine de combate. Resistencia directa e inversa, daño, EHP y parada, voluntad y placaje, verificados en Rust y WASM. El daño se devuelve antes del redondeo de presentación. La inversión de daño solo estima resistencia si las demás mitigaciones se conocen.
+- [x] Sprint 2, ConstraintRealityEngine. Verificación previa de metas de PA, PM, crítico y resistencias en Rust y WASM (`assessBuildGoals`). Recibe variantes de equipo, aportes base y techos de aptitudes. Solo degrada una meta estricta si supera un techo optimista por nivel, ranuras y presupuestos. El solver conjunto decidirá si existe una combinación legal. Los precios desconocidos cuentan como cero únicamente al estimar el techo para evitar falsos descartes.
+- [x] Sprint 2, BuildSolver base. Búsqueda acotada por nodos en Rust y WASM (`solveBuild`), usando variantes normalizadas y una asignación concreta de aptitudes. Aplica ranuras obligatorias, Pin/Ban, presupuestos, bloqueos de ranura, familias únicas y límites de reliquia/épico. Verifica las condiciones contra las estadísticas finales recalculadas y distingue optimización completa, inviabilidad y búsqueda limitada. Prioriza la suma de déficits y desempata por coste y cantidad de piezas.
+- [x] Sprint 2, adaptador de catálogo. Decodifica estadísticas fijas relevantes para el solver y normaliza ranuras y bloqueos. La vista previa del parche 1.94.3.65 contiene 8.028 piezas. La integración WASM se verificó con el Amuleto de Jalató Real y una revisión y precio de prueba.
+- [x] Sprint 2, InventoryFirstSolver base. `solveInventoryBuild` consume un inventario local de copias sin encantamientos, registra el origen de cada pieza y comparte las cantidades por ID entre ranuras. Las compras sin precio quedan pendientes de cotizar y el presupuesto solo se confirma cuando se conocen todos los costes. Probado con cuatro piezas del Jalató Real del CDN y un inventario y revisión de simulación.
+- [ ] Sprint 2, catálogo del solver. Conseguir condiciones de equipo verificadas, cubrir efectos dinámicos y conectar precios por servidor. El snapshot de 1.94.3.65 no expone las condiciones de equipamiento y el resumen de mercado aún no tiene medianas.
+- [ ] Sprint 2, inventario. Conectar persistencia local y planificar crafteo, engarces y copias con encantamientos específicos.
+- [x] Libro de mercado. Importación y consultas locales en SQLite, gasto acumulado por set, rankings por unidades o kamas, y conciliación de ventas agregadas con sus detalles.
+- [x] Libro de mercado, avisos de venta. Vista previa e importación de avisos agregados del log español con IDs estables. Verificado en un log real y en SQLite aislado.
+- [ ] Libro de mercado, captura. Conseguir muestras verificables de compras y ventas detalladas y conectar la revisión de OCR bajo demanda.
+- [x] Sprint 2, constructor web base (funcional). Interfaz estática en `apps/web` conectada al motor WASM (`solveInventoryBuild`, `resistancePercent`, `summarizeMarketLedger`, `parseMarketSaleNotices`, `LogParser`, `Attack`, `effectiveHp`, `flatResistanceForPercent`) con metas de PA/PM/crítico/resistencia, aptitudes fijas, Pin/Ban, copias en inventario, persistencia local en IndexedDB, explorador del catálogo real `1.94.3.65` (6.708 piezas revisables con precios locales y exportación), importación local de avisos de venta desde `wakfu_chat.log`, libro JSON compatible con `pnpm ledger import`, analizador local de combate (ES/EN/FR/PT) con calculadora de daño/resistencia inversa/EHP y diario local de mazmorras. Verificada con 17 pruebas Node/WASM, 30 pruebas Rust, compilación estática y E2E en Chromium.
+- [x] Sprint 2, rediseño del constructor. Armería de 15 ranuras con filtros, iconos de ítems, paletas de Astrub, Brâkmar y Moon guardadas en el navegador, y cargador de jalató original compatible con movimiento reducido. La búsqueda WASM corre en un Web Worker.
+- [ ] Sprint 2. IA en cascada y condiciones verificadas masivas / medianas de mercado por servidor.
+- [x] Sprint 3, primer cliente Windows Tauri v2. `pnpm --filter @elioscope/desktop start` compila la web y abre su versión de escritorio. En el mercado, «Revisar registro activo» lee a petición `%APPDATA%/zaap/gamesLogs/wakfu/logs/wakfu_chat.log` (hasta 25 MB). El núcleo Rust devuelve únicamente avisos reconocidos. Tras revisar fecha, zona, cantidades e importes, el usuario puede incorporarlos al libro local de la ventana (IndexedDB). El intercambio con SQLite sigue disponible mediante JSON.
+- [x] Mercado, revisión de operaciones en Windows. «Leer ventana de Wakfu» solicita una sola imagen del área cliente con PrintWindow y reconoce texto en memoria con Windows.Media.Ocr. El usuario selecciona la línea, revisa objeto del catálogo activo, unidades, total y fecha, y confirma. Una compra suma el lote al inventario y permite imputar una unidad al set. Una venta puede conciliarse con un aviso agregado y aparece en el ranking por unidades. La transcripción manual también funciona en la web.
+- [ ] Validar captura y lectura con el renderizador y el historial de un cliente Wakfu real. El ensayo de extremo a extremo utiliza una ventana sintética.
+- [x] Corrección de importes sugeridos por OCR. La revisión acepta separadores de miles con punto o espacio y deja el importe vacío si la lectura es ambigua.
+- [x] Integridad del libro local. Las escrituras de la interfaz leen y actualizan la última versión dentro de una transacción IndexedDB. El primer libro importado puede fijar servidor y perfil en un espacio vacío. Los libros preexistentes sin esos datos conservan el ámbito local/principal. La venta ofrece un descuento explícito de existencias, con validación dentro de la misma transacción.
+- [x] Conjuntos separados. El constructor guarda el nombre, nivel, metas, presupuesto, aptitudes y restricciones de cada conjunto. El selector está disponible en Constructor y Libro y Logs. Las compras asignadas se imputan al conjunto elegido y el inventario se comparte dentro del espacio local. Los gastos anteriores conservan el identificador del conjunto original. Verificado en Edge con dos conjuntos, dos compras y reapertura.
+- [x] Corrección de importes en el historial confirmado. Las compras y ventas detalladas permiten corregir el total del lote. El motor valida comisión y conciliación antes de escribir y recalcula el gasto asignado y los ingresos. La corrección conserva el identificador para mantener sus referencias. Un JSON anterior con otro importe para el mismo ID se considera un conflicto.
+- [x] Corrección de cantidades y revisión de duplicados. Las operaciones nuevas guardan localmente si afectaron a existencias. Al corregir una cantidad se aplica solo la diferencia en la misma transacción y se validan las asignaciones, el saldo y la conciliación. Para movimientos anteriores o importados, el ajuste de existencias es explícito. El formulario de mercado pide una confirmación separada cuando coincide tipo, objeto, minuto, cantidad e importe. El historial filtra por tipo, nombre o ID.
+- [ ] Sprint 3. SQLite integrado en escritorio, ventanas superpuestas y seguimiento de sesiones.
+- [ ] Sprint 4. Telemetría opt-in, auditoría de privacidad y publicación comunitaria.
+
+Actualizar este archivo conforme se cierre cada módulo.
+
+## Proyectos comunitarios revisados
+
+- El código reutilizable se fija a una revisión, se adapta dentro del repositorio y conserva la atribución y licencia correspondientes. Los proyectos con permisos sin verificar sirven para identificar comportamientos y casos de prueba. Las implementaciones propias se basan en especificaciones, salidas observables y datos autorizados.
+- [Wakfu Professions Overlay](https://github.com/TheProdigy27/Wakfu-Professions-Overlay/tree/49745bc7b59325c07089ae27004971b4b75d7ff2) aporta el recorrido con existencias y sobrantes compartidos y la precedencia de ingredientes. Primera adaptación Rust/WASM disponible por CLI. La receta predeterminada es la de menor nivel e ID entre las variantes que no son mejoras. Las variantes de mejora requieren selección expresa. Hay que completar la interfaz de fabricación y validar los requisitos de oficio y de planos.
+- [TakTik](https://github.com/Utruna/TakTik) aporta formatos de lanzamiento y referencias para seguir rotaciones, detectar fin de combate y correlacionar el log técnico. Los tres archivos `wakfu.log` examinados contenían marcadores `[FIGHT]` y `[_FL_]`. En esa muestra no hubo marcadores `[Trade]`. Un intercambio entre jugadores y una venta del mercadillo requieren evidencia propia.
+- [Wakfu Builder Assistant](https://github.com/gabriel20x/wakfu-builder-assistant) publica un modelo MILP con HiGHS/WASM y pruebas de paridad. Es candidato para comparar soluciones y reglas sobre el mismo parche antes de cambiar el solver.
+- [Wakfu Companion](https://github.com/Nexus-Hub/Wakfu-Companion) documenta el seguimiento del log, la XP y el resumen de sesiones. Queda como referencia funcional mientras no se verifique una licencia de código.
+- [Wakassets](https://github.com/Vertylo/wakassets) se usa para iconos enlazados en la armería. Su repositorio documenta que los recursos son de Ankama.

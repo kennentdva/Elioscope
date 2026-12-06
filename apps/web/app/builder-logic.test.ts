@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import {
+  aptitudeLimitWarnings,
+  buildLedgerExport,
+  applyMarketTrade,
+  buildSolvePayload,
+  createDungeonEntry,
+  correctMarketTrade,
+  findShiftedSaleNotices,
+  hasMatchingTrade,
+  extractLedgerTotals,
+  formatAdjustment,
+  formatCount,
+  importScopedLedger,
+  listBuilds,
+  openBuild,
+  localMidnightUtcMs,
+  mergeLedgerRecords,
+  normalizeWorkspace,
+  parseCatalog,
+  parseLedgerImport,
+  suggestMarketKamas,
+  promoteIndexItemToCatalog,
+  removeCatalogItem,
+} from './builder-logic.ts';
+import { exampleCatalog, initialWorkspace } from './builder-data.ts';
+
+test('OCR suggests a complete, unambiguous integer price', () => {
+  for (const amount of ['12500', '12.500', '12 500', '12\u00a0500', '12\u202f500']) {
+    assert.equal(suggestMarketKamas(`Amuleto · ${amount} kamas`), '12500');
+  }
+  assert.equal(suggestMarketKamas('1 234 567§'), '1234567');
+  for (const line of ['12,50 kamas', '12.50 Kamas', '12 50 kamas', '1.234 567 kamas',
+    '-500 Kamas', '200 kamas y 300 kamas', '500 kamas y precio ilegible §', '9007199254740992 kamas', '0 kamas']) {
+    assert.equal(suggestMarketKamas(line), '', line);
+  }
+});
+
+async function loadWasmEngine() {
+  const mod = await import('../../../packages/core/pkg/elioscope_core.js');
+  const bytes = await readFile(new URL('../../../packages/core/pkg/elioscope_core_bg.wasm', import.meta.url));
+  await mod.default({ module_or_path: bytes });
+  return mod;
+}
+
+test('formatCount handles singular and plural Spanish labels', () => {
+  assert.equal(formatCount(1, 'variante de equipo', 'variantes de equipo'), '1 variante de equipo');
+  assert.equal(formatCount(6, 'variante de equipo', 'variantes de equipo'), '6 variantes de equipo');
+  assert.equal(formatCount(1, 'pieza equipada', 'piezas equipadas'), '1 pieza equipada');
+  assert.equal(formatCount(0, 'pieza equipada', 'piezas equipadas'), '0 piezas equipadas');
+});
+
+test('formatAdjustment renders units and percentages accurately', () => {
+  assert.equal(
+    formatAdjustment({ metric: 'ap', requested_target: 8, effective_target: 7, adjusted: true }),
+    'Meta ajustada de 8 a 7 PA.',
+  );
+  assert.equal(
+    formatAdjustment({ metric: 'mp', requested_target: 5, effective_target: 3, adjusted: true }),
+    'Meta ajustada de 5 a 3 PM.',
+  );
+  assert.equal(
+    formatAdjustment({ metric: 'all_resistances', requested_target: 3, effective_target: 2, adjusted: true }),
+    'Meta ajustada de 3% a 2% de resistencia.',
+  );
+  assert.equal(
+    formatAdjustment({ metric: 'critical', requested_target: 20, effective_target: 6, adjusted: true }),
+    'Meta ajustada de 20% a 6% de crítico.',
+  );
+});
+
+test('normalizeWorkspace migrates legacy IndexedDB snapshots safely', () => {
+  const legacy = {
+    title: 'Mi Set',
+    level: 150,
+    ap: 11,
+    mp: 5,
+    resistance: 60,
+    budget: 500000,
+    inventory: { 9257: 2 },
+    pins: { 6: 9257 },
+    excluded: [9495],
+    records: [],
+    catalog: null,
+  };
+  const migrated = normalizeWorkspace(legacy);
+  assert.equal(migrated.title, 'Mi Set');
+  assert.equal(migrated.level, 150);
+  assert.equal(migrated.critical, 0);
+  assert.deepEqual(migrated.aptitudes, { ap: 0, mp: 0, critical: 0, resistance: 0 });
+  assert.deepEqual(migrated.inventory, { 9257: 2 });
+  assert.deepEqual(migrated.pins, { 6: 9257 });
+  assert.deepEqual(migrated.excluded, [9495]);
+});
+
+test('parseCatalog accepts reviewed catalogs and rejects malformed payloads', () => {
+  const parsed = parseCatalog(JSON.stringify(exampleCatalog));
+  assert.equal(parsed.version, '1.94.3.65');
+  assert.equal(parsed.candidates.length, 6);
+
+  assert.throws(
+    () => parseCatalog(JSON.stringify({ version: '1.94.3.65', equipment: [], candidates: [] })),
+    /candidatos revisados/i,
+  );
+  assert.throws(
+    () => parseCatalog(JSON.stringify({ version: 'bad', equipment: [], candidates: exampleCatalog.candidates })),
+    /candidatos revisados/i,
+  );
+});
+
+test('buildSolvePayload wires aptitudes and optional critical goal to real WASM solver', async () => {
+  const engine = await loadWasmEngine();
+  const workspace = normalizeWorkspace({
+    ...initialWorkspace,
+    ap: 9,
+    mp: 4,
+    critical: 12,
+    resistance: 10,
+    aptitudes: { ap: 1, mp: 1, critical: 10, resistance: 50 },
+  });
+  const payload = buildSolvePayload(workspace, exampleCatalog);
+
+  assert.deepEqual(payload.request.aptitudes, { ap: 1, mp: 1, critical: 10, resistance: [50, 50, 50, 50] });
+  assert.equal(payload.request.goals.some(goal => goal.metric === 'critical' && goal.target === 12), true);
+
+  const result = JSON.parse(engine.solveInventoryBuild(JSON.stringify(payload)));
+  assert.ok(result.build, 'expected a solved build with aptitudes');
+  assert.equal(result.build.stats.ap, 9);
+  assert.equal(result.build.stats.mp, 4);
+  assert.ok(result.build.stats.critical >= 12);
+});
+
+test('ledger import, deduplication, export and WASM summarize round-trip cleanly', async () => {
+  const engine = await loadWasmEngine();
+  const fileText = JSON.stringify({
+    server: 'pandora',
+    profile: 'principal',
+    records: [
+      { kind: 'purchase', id: 'compra-1', occurred_at: 1796428800000, item_id: 9257, quantity: 1, kamas: 1400 },
+      { kind: 'set_purchase', id: 'asig-1', purchase_id: 'compra-1', set_id: 'current-build', slot: 'Amuleto', quantity: 1 },
+    ],
+  });
+
+  const imported = parseLedgerImport(fileText);
+  assert.equal(imported.server, 'pandora');
+  assert.equal(imported.profile, 'principal');
+  assert.equal(imported.records.length, 2);
+
+  // Deduplicating identical records produces no duplicates
+  const merged = mergeLedgerRecords(imported.records, imported.records);
+  assert.equal(merged.records.length, 2);
+  assert.equal(merged.added, 0);
+
+  // Conflicting record with same id is rejected
+  assert.throws(
+    () => mergeLedgerRecords(imported.records, [
+      { kind: 'purchase', id: 'compra-1', occurred_at: 1796428800000, item_id: 9257, quantity: 1, kamas: 9999 },
+    ]),
+    /conflicto/i,
+  );
+
+  const attached = importScopedLedger(initialWorkspace, imported).workspace;
+  const exported = buildLedgerExport(normalizeWorkspace(attached));
+  assert.deepEqual(exported, imported);
+  assert.equal(importScopedLedger(attached, imported).added, 0);
+  assert.throws(() => importScopedLedger(attached, { ...imported, server: 'rubilax' }), /rubilax/);
+  assert.throws(() => importScopedLedger(attached, { ...imported, profile: 'otro' }), /otro/);
+  const legacy = normalizeWorkspace({ ...initialWorkspace, records: imported.records });
+  assert.equal(buildLedgerExport(legacy).server, 'local');
+  assert.throws(() => importScopedLedger(legacy, imported), /local/);
+  const summary = JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records: exported.records })));
+  assert.equal(summary.purchase_kamas, 1400);
+  assert.equal(summary.sets[0].paid_kamas, 1400);
+
+  // Non-integer kamas rejected
+  assert.throws(
+    () => parseLedgerImport(JSON.stringify({
+      server: 'pandora',
+      profile: 'principal',
+      records: [{ kind: 'purchase', id: 'c2', occurred_at: 1, item_id: 9257, quantity: 1, kamas: 12.5 }],
+    })),
+    /enteros seguros/i,
+  );
+});
+
+test('market sale updates stock only when requested and rejects overselling', async () => {
+  const engine = await loadWasmEngine();
+  const purchase = { kind: 'purchase', id: 'p', occurred_at: 1, item_id: 9257, quantity: 2, kamas: 8000 } as const;
+  const allocation = { kind: 'set_purchase', id: 'a', purchase_id: 'p', set_id: 'current-build', slot: 'Amuleto', quantity: 1 } as const;
+  const sale = { kind: 'sale', id: 's', occurred_at: 2, item_id: 9257, quantity: 2, kamas: 9000 } as const;
+  const bought = applyMarketTrade(initialWorkspace, purchase, allocation, false);
+  assert.equal(bought.inventory[9257], 2);
+  assert.equal(applyMarketTrade(bought, sale, undefined, false).inventory[9257], 2);
+  const sold = applyMarketTrade(bought, sale, undefined, true);
+  assert.equal(sold.inventory[9257], 0);
+  assert.throws(() => applyMarketTrade(sold, sale, undefined, true), /inventario/);
+  const summary = JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records: sold.records })));
+  assert.equal(summary.sets[0].paid_kamas, 4000);
+  assert.equal(summary.ranking[0].units, 2);
+});
+
+test('switching sets preserves legacy allocations, independent plans and shared inventory', async () => {
+  const engine = await loadWasmEngine();
+  const legacyPurchase = { kind: 'purchase', id: 'p1', occurred_at: 1, item_id: 9257, quantity: 1, kamas: 4200 } as const;
+  const legacyAllocation = { kind: 'set_purchase', id: 'a1', purchase_id: 'p1', set_id: 'current-build', slot: 'Amuleto', quantity: 1 } as const;
+  const original = applyMarketTrade({ ...initialWorkspace, ap: 11 }, legacyPurchase, legacyAllocation, false);
+  const second = { ...openBuild(original, 'moon', 'Moon 171'), level: 171, ap: 12 };
+  const purchased = applyMarketTrade(second, { ...legacyPurchase, id: 'p2', kamas: 9000 }, { ...legacyAllocation, id: 'a2', purchase_id: 'p2', set_id: 'moon' }, false);
+  const restored = openBuild(normalizeWorkspace(purchased), 'current-build');
+  assert.equal(restored.ap, 11);
+  assert.equal(restored.inventory[9257], 2);
+  assert.deepEqual(listBuilds(restored).map(build => build.title).sort(), ['Jalató Real', 'Moon 171']);
+  assert.equal(openBuild(restored, 'moon').level, 171);
+  const summary = JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records: restored.records })));
+  assert.equal(extractLedgerTotals(summary, 'current-build').setSpent, 4200);
+  assert.equal(extractLedgerTotals(summary, 'moon').setSpent, 9000);
+});
+
+test('trade corrections keep links and recalculate the ledger using WASM', async () => {
+  const engine = await loadWasmEngine();
+  const purchase = { kind: 'purchase', id: 'p', occurred_at: 1, item_id: 9257, quantity: 2, kamas: 8000 } as const;
+  const allocation = { kind: 'set_purchase', id: 'a', purchase_id: 'p', set_id: 'set-a', slot: 'Amuleto', quantity: 1 } as const;
+  const sale = { kind: 'sale', id: 's', occurred_at: 2, item_id: 9257, quantity: 1, kamas: 9000, notice_id: 'n' } as const;
+  const notice = { kind: 'sale_notice', id: 'n', occurred_at: 3, quantity: 1, kamas: 9000 } as const;
+  const bought = applyMarketTrade(initialWorkspace, purchase, allocation, false);
+  const ledger = { ...bought, records: [...bought.records, sale, notice] };
+  const restored = normalizeWorkspace(ledger);
+  const corrected = correctMarketTrade(restored, purchase, { quantity: 3, kamas: 15000 });
+  const summarize = (records: typeof corrected.records) => JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records })));
+  assert.equal(summarize(corrected.records).sets[0].paid_kamas, 5000);
+  assert.equal(corrected.inventory[9257], 3);
+  assert.equal(ledger.inventory[9257], 2);
+  assert.equal(purchase.kamas, 8000);
+  assert.throws(() => correctMarketTrade(corrected, purchase, { quantity: 2, kamas: 11000 }), /otra pestaña/);
+  assert.throws(() => summarize(correctMarketTrade(restored, sale, { quantity: 2, kamas: 9000 }).records), /exceed notice quantity/);
+  assert.throws(() => summarize(correctMarketTrade(restored, sale, { quantity: 1, kamas: 10000 }).records), /exceed notice revenue/);
+  const independent = { ...sale, notice_id: null };
+  const sold = applyMarketTrade(bought, independent, undefined, true);
+  const correctedSale = correctMarketTrade(sold, independent, { quantity: 2, kamas: 7500 });
+  assert.equal(correctedSale.inventory[9257], 0);
+  assert.equal(summarize(correctedSale.records).ranking[0].revenue_kamas, 7500);
+  assert.throws(() => correctMarketTrade(sold, independent, { quantity: 3, kamas: 7500 }), /inventario/);
+  const imported = { ...initialWorkspace, inventory: { 9257: 3 }, records: [independent] };
+  assert.equal(correctMarketTrade(imported, independent, { quantity: 2, kamas: 7500 }).inventory[9257], 3);
+  assert.equal(correctMarketTrade(imported, independent, { quantity: 2, kamas: 7500 }, true).inventory[9257], 2);
+});
+
+test('matches manual trades in the same minute while keeping distinct quantities, prices and dates', () => {
+  const sale = { kind: 'sale', id: 'one', occurred_at: 61000, item_id: 9257, quantity: 1, kamas: 1200 } as const;
+  assert.equal(hasMatchingTrade([sale], { ...sale, id: 'two', occurred_at: 60000 }), true);
+  assert.equal(hasMatchingTrade([sale], { ...sale, occurred_at: 120000 }), false);
+  assert.equal(hasMatchingTrade([sale], { ...sale, kamas: 1400 }), false);
+  assert.equal(hasMatchingTrade([sale], { ...sale, quantity: 2 }), false);
+  assert.equal(hasMatchingTrade([sale], { ...sale, kind: 'purchase' }), false);
+});
+
+test('promoteIndexItemToCatalog builds solver-ready candidates and updates prices cleanly', async () => {
+  const engine = await loadWasmEngine();
+  const ring = {
+    item_id: 5001,
+    name: 'Anillo de prueba',
+    level: 20,
+    rarity: 'epic' as const,
+    slot_ids: [3, 4],
+    blocked_slots: [],
+    stats: { ap: 1, mp: 0, critical: 3, resistance: [15, 15, 15, 15] },
+  };
+  const catalog = promoteIndexItemToCatalog(null, '1.94.3.65', ring, 12000);
+  assert.equal(catalog.equipment.length, 1);
+  assert.equal(catalog.candidates.length, 2);
+  assert.deepEqual(catalog.candidates.map(c => c.option.slot), [3, 4]);
+  assert.equal(catalog.candidates[0].rarity, 'epic');
+  assert.equal(catalog.candidates[0].option.kamas, 12000);
+
+  // Updating price in place keeps single equipment entry and 2 slot candidates
+  const repriced = promoteIndexItemToCatalog(catalog, '1.94.3.65', ring, 9500);
+  assert.equal(repriced.equipment.length, 1);
+  assert.equal(repriced.candidates.length, 2);
+  assert.equal(repriced.candidates[0].option.kamas, 9500);
+
+  // Verifies real WASM solver accepts the promoted catalog
+  const ws = normalizeWorkspace({ ...initialWorkspace, ap: 7, mp: 3, resistance: 0 });
+  const solved = JSON.parse(engine.solveInventoryBuild(JSON.stringify(buildSolvePayload(ws, repriced))));
+  assert.equal(solved.status, 'optimal');
+  assert.equal(solved.build.known_kamas, 9500);
+
+  // Removing the only item returns null
+  assert.equal(removeCatalogItem(repriced, 5001), null);
+});
+
+test('localMidnightUtcMs parses Wakfu Spanish sale notices via real WASM', async () => {
+  const engine = await loadWasmEngine();
+  const anchor = localMidnightUtcMs('2026-12-05', '-05:00');
+  assert.equal(anchor, BigInt(Date.parse('2026-12-05T00:00:00-05:00')));
+  assert.throws(() => localMidnightUtcMs('2026-99-99', '-05:00'), /fecha/i);
+
+  const sampleLog = [
+    '23:55:10,000 - [Información (juego)] Durante tu ausencia, has vendido 2 objetos por un precio total de 12.500 §.',
+    '00:10:00,000 - [Información (juego)] Durante tu ausencia, has vendido 1 objeto por un precio total de 3.000 §.',
+  ].join('\n');
+  const bytes = new TextEncoder().encode(sampleLog);
+  const notices = JSON.parse(engine.parseMarketSaleNotices(bytes, anchor));
+  assert.equal(notices.length, 2);
+  assert.equal(notices[0].kind, 'sale_notice');
+  assert.equal(notices[0].kamas, 12500);
+  assert.equal(notices[1].kamas, 3000);
+
+  const summary = JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records: notices })));
+  assert.equal(summary.unattributed_sales_kamas, 15500);
+  assert.equal(summary.unattributed_sale_units, 3);
+  const totals = extractLedgerTotals(summary, 'current-build');
+  assert.equal(totals.salesKamas, 15500);
+  assert.equal(totals.saleUnits, 3);
+});
+
+test('createDungeonEntry validates inputs and normalizeWorkspace preserves journal entries', () => {
+  const entry = createDungeonEntry({
+    dungeon: 'Jalató Real',
+    stasis: 4,
+    durationMin: 18,
+    outcome: 'victory',
+    kamasLoot: 4500,
+    notes: 'Drop de coraza',
+  });
+  assert.equal(entry.dungeon, 'Jalató Real');
+  assert.equal(entry.stasis, 4);
+  assert.equal(entry.duration_min, 18);
+  assert.equal(entry.kamas_loot, 4500);
+
+  assert.throws(() => createDungeonEntry({ dungeon: '   ', stasis: 1, durationMin: 10, outcome: 'victory', kamasLoot: 0, notes: '' }), /mazmorra/i);
+
+  const restored = normalizeWorkspace({ ...initialWorkspace, journal: [entry] });
+  assert.equal(restored.journal.length, 1);
+  assert.equal(restored.journal[0].dungeon, 'Jalató Real');
+});
+
+test('aptitudeLimitWarnings flags out-of-budget manual aptitudes by character level', () => {
+  const lvl1Impossible = aptitudeLimitWarnings(1, { ap: 10, mp: 10, critical: 50, resistance: 200 });
+  assert.equal(lvl1Impossible.length, 4);
+
+  assert.deepEqual(aptitudeLimitWarnings(25, { ap: 1, mp: 0, critical: 6, resistance: 60 }), []);
+  assert.equal(aptitudeLimitWarnings(25, { ap: 1, mp: 1, critical: 0, resistance: 0 }).length, 1);
+  assert.deepEqual(aptitudeLimitWarnings(75, { ap: 1, mp: 1, critical: 18, resistance: 100 }), []);
+  assert.deepEqual(aptitudeLimitWarnings(200, { ap: 1, mp: 1, critical: 20, resistance: 100 }), []);
+  assert.equal(aptitudeLimitWarnings(200, { ap: 2, mp: 0, critical: 21, resistance: 110 }).length, 3);
+});
+
+test('findShiftedSaleNotices detects the same sale notice imported with consecutive end dates', async () => {
+  const engine = await loadWasmEngine();
+  const sample = '12:10:00,000 - [Información (juego)] Durante tu ausencia, has vendido 1 objeto por un precio total de 8.000 §.';
+  const bytes = new TextEncoder().encode(sample);
+  const dayOne = JSON.parse(engine.parseMarketSaleNotices(bytes, localMidnightUtcMs('2026-12-05', '-05:00')));
+  const dayTwo = JSON.parse(engine.parseMarketSaleNotices(bytes, localMidnightUtcMs('2026-12-06', '-05:00')));
+  const dayFour = JSON.parse(engine.parseMarketSaleNotices(bytes, localMidnightUtcMs('2026-12-09', '-05:00')));
+
+  assert.equal(findShiftedSaleNotices(dayOne, dayOne).length, 0);
+  assert.equal(findShiftedSaleNotices(dayOne, dayTwo).length, 1);
+  assert.equal(findShiftedSaleNotices(dayOne, dayFour).length, 0);
+});

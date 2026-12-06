@@ -1,0 +1,209 @@
+export type Stats = { ap: number; mp: number; critical: number; resistance: number[] };
+export type Aptitudes = { ap: number; mp: number; critical: number; resistance: number };
+export type Candidate = {
+  item_id: number;
+  rarity?: 'ordinary' | 'relic' | 'epic';
+  blocked_slots?: number[];
+  unique_group?: number | null;
+  criteria?: unknown;
+  option: {
+    slot: number;
+    required_level: number;
+    kamas: number | null;
+    shards?: number;
+    rune_level?: number;
+    sublimation?: 'none' | 'standard' | 'special';
+    stats: Stats;
+  };
+};
+export type Catalog = {
+  version: string;
+  candidates: Candidate[];
+  equipment: { item_id: number; name: { es?: string }; gfx_id?: number }[];
+};
+export type Movement =
+  | { kind: 'purchase'; id: string; occurred_at: number; item_id: number; quantity: number; kamas: number }
+  | { kind: 'sale'; id: string; occurred_at: number; item_id: number; quantity: number; kamas: number; fee?: number | null; notice_id?: string | null }
+  | { kind: 'sale_notice'; id: string; occurred_at: number; quantity: number; kamas: number }
+  | { kind: 'set_purchase'; id: string; purchase_id: string; set_id: string; slot: string; quantity: number }
+  | { kind: 'reconcile_sale'; id: string; sale_id: string; notice_id: string };
+export type Trade = Extract<Movement, { kind: 'purchase' | 'sale' }>;
+export type TradeCorrection = Pick<Trade, 'kamas' | 'quantity'>;
+export type IndexItem = {
+  item_id: number;
+  gfx_id?: number;
+  name: string;
+  level: number;
+  rarity: 'ordinary' | 'relic' | 'epic';
+  slot_ids: number[];
+  blocked_slots: number[];
+  stats: Stats;
+};
+export type CatalogIndex = {
+  version: string;
+  items: IndexItem[];
+};
+export type DungeonEntry = {
+  id: string;
+  occurred_at: number;
+  dungeon: string;
+  stasis: number;
+  duration_min: number;
+  outcome: 'victory' | 'defeat';
+  kamas_loot: number;
+  notes: string;
+};
+export type Workspace = {
+  inventoryTrades?: Record<string, boolean>;
+  activeBuildId?: string;
+  savedBuilds?: Record<string, BuildPlan>;
+  ledgerScope?: { server: string; profile: string };
+  title: string;
+  level: number;
+  ap: number;
+  mp: number;
+  critical: number;
+  resistance: number;
+  budget: number | null;
+  aptitudes: Aptitudes;
+  inventory: Record<number, number>;
+  pins: Record<number, number>;
+  excluded: number[];
+  records: Movement[];
+  journal: DungeonEntry[];
+  catalog: Catalog | null;
+};
+
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded'>;
+export const legacyBuildId = 'current-build';
+
+export const slotNames: Record<number, string> = {
+  1: 'Arma principal', 2: 'Mano secundaria', 3: 'Anillo izquierdo', 4: 'Anillo derecho',
+  5: 'Botas', 6: 'Amuleto', 7: 'Capa', 8: 'Cinturón', 9: 'Casco', 10: 'Coraza',
+  11: 'Hombreras', 12: 'Accesorio', 13: 'Mascota', 14: 'Montura', 15: 'Traje',
+};
+
+const sample = [
+  { id: 9257, name: 'Amuleto de Jalató Real', slot: 6, level: 15, ap: 1, critical: 2, res: 0 },
+  { id: 9495, name: 'Capa de Jalató Real', slot: 7, level: 17, ap: 1, critical: 2, res: 5 },
+  { id: 9483, name: 'Casco de Jalató Real', slot: 9, level: 15, ap: 0, critical: 0, res: 5 },
+  { id: 9489, name: 'Botas de Jalató Real', slot: 5, level: 13, ap: 0, critical: 0, res: 5 },
+  { id: 9392, name: 'Hombreras de Jalató Real', slot: 11, level: 13, ap: 0, critical: 2, res: 0 },
+  { id: 9507, name: 'Coraza de Jalató Real', slot: 10, level: 12, ap: 0, critical: 0, res: 0 },
+];
+
+// Statistics from the 1.94.3.65 snapshot. These sample pieces use simulated condition review.
+export const exampleCatalog: Catalog = {
+  version: '1.94.3.65',
+  equipment: sample.map(item => ({ item_id: item.id, name: { es: item.name } })),
+  candidates: sample.map(item => ({
+    item_id: item.id,
+    rarity: 'ordinary', blocked_slots: [], unique_group: null, criteria: null,
+    option: {
+      slot: item.slot, required_level: item.level, kamas: null,
+      shards: 0, rune_level: 0, sublimation: 'none',
+      stats: { ap: item.ap, mp: 0, critical: item.critical, resistance: Array(4).fill(item.res) },
+    },
+  })),
+};
+
+export const initialAptitudes: Aptitudes = { ap: 0, mp: 0, critical: 0, resistance: 0 };
+
+export const initialWorkspace: Workspace = {
+  title: 'Jalató Real', level: 20, ap: 8, mp: 3, critical: 0, resistance: 3, budget: null,
+  aptitudes: { ...initialAptitudes },
+  inventory: {}, pins: {}, excluded: [], records: [], journal: [], catalog: null,
+};
+
+function database(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('elioscope-builder', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('workspace');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function readWorkspace(): Promise<Workspace | undefined> {
+  const db = await database();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction('workspace').objectStore('workspace').get('current');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function changeWorkspace(change: (stored: unknown) => Workspace): Promise<Workspace> {
+  const db = await database();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction('workspace', 'readwrite');
+      const store = transaction.objectStore('workspace');
+      const read = store.get('current');
+      transaction.onabort = () => reject(transaction.error);
+      read.onsuccess = () => {
+        try {
+          const value = change(read.result);
+          store.put(value, 'current');
+          transaction.oncomplete = () => resolve(value);
+        } catch (error) {
+          reject(error);
+          transaction.abort();
+        }
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export type BuildResult = {
+  status: 'optimal' | 'infeasible' | 'limit_reached' | 'pending_quote';
+  build: null | {
+    items: { item_id: number; slot: number; source: 'owned' | 'market' | 'pending_quote' }[];
+    stats: Stats; known_kamas: number; budget_verified: boolean;
+  };
+  assessments: { metric: string; requested_target: number; effective_target: number; adjusted: boolean }[];
+  condition_failure?: { item_id: number } | null;
+};
+
+import type { CombatEngine } from './combat-logic.ts';
+
+type Engine = CombatEngine & {
+  default: () => Promise<unknown>;
+  solveInventoryBuild: (input: string) => string;
+  summarizeMarketLedger: (input: string) => string;
+  parseMarketSaleNotices: (log: Uint8Array, end_day_midnight_utc: bigint) => string;
+};
+
+let engine: Promise<Engine> | undefined;
+export function loadEngine() {
+  engine ??= (async () => {
+    const url = '/engine/elioscope_core.js';
+    const module = await import(/* webpackIgnore: true */ url) as Engine;
+    await module.default();
+    return module;
+  })().catch(error => {
+    engine = undefined;
+    throw error;
+  });
+  return engine;
+}
+
+let catalogIndexPromise: Promise<CatalogIndex> | undefined;
+export function loadCatalogIndex() {
+  catalogIndexPromise ??= fetch('/engine/catalog-index.json')
+    .then(async response => {
+      if (!response.ok) throw new Error('Índice del catálogo local no disponible.');
+      return await response.json() as CatalogIndex;
+    })
+    .catch(error => {
+      catalogIndexPromise = undefined;
+      throw error;
+    });
+  return catalogIndexPromise;
+}
