@@ -56,7 +56,7 @@ impl CombatSettings {
         match preset {
             "simple" => {
                 self.hud_preset = "simple".to_string();
-                self.show_combo = false;
+                self.show_combo = true;
                 self.show_meter = false;
                 self.show_heals = false;
                 self.show_armor = false;

@@ -254,10 +254,23 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .m-fill {
     position: absolute;
     inset: 0 auto 0 0;
-    background: rgba(67, 209, 193, 0.22);
+    display: flex;
+    opacity: 0.34;
     pointer-events: none;
     transition: width 140ms ease;
   }
+  .m-fill span { height: 100%; display: block; }
+  .el-strip {
+    width: 238px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(12, 16, 20, 0.78);
+    overflow: hidden;
+    display: flex;
+    opacity: var(--hud-opacity);
+  }
+  .el-strip[hidden] { display: none; }
+  .el-strip span { height: 100%; display: block; }
   .m-who, .m-val { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; }
   .m-who { min-width: 0; font-weight: 600; color: #eef4f6; }
   .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 115px; }
@@ -309,6 +322,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   </div>
 
   <div id="combo" class="combo-strip" hidden></div>
+  <div id="el-strip" class="el-strip" hidden></div>
   <div id="meter" class="meter-list" hidden></div>
 </div>
 
@@ -330,7 +344,18 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const valArmor = document.getElementById('val-armor');
   const leadIcon = document.getElementById('lead-icon');
   const comboEl = document.getElementById('combo');
+  const elStrip = document.getElementById('el-strip');
   const meterEl = document.getElementById('meter');
+  const EL_COLORS = {
+    fire: '#f0714d',
+    water: '#4cb6f0',
+    earth: '#7ec46b',
+    air: '#b78ef5',
+    light: '#f4d36a',
+    stasis: '#d66bd8',
+    neutral: '#9fb0ba',
+    chromatic: '#43d1c1',
+  };
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
@@ -471,6 +496,22 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       comboEl.hidden = true;
     }
 
+    // Thin elemental damage-type bar (Cómoda / Completa)
+    const els = (fight && Array.isArray(fight.elements)) ? fight.elements : [];
+    const elSum = els.reduce((s, e) => s + (e.amount || 0), 0);
+    if (cfg.hudPreset !== 'simple' && elSum > 0) {
+      elStrip.hidden = false;
+      elStrip.innerHTML = '';
+      for (const e of els) {
+        const seg = document.createElement('span');
+        seg.style.width = ((e.amount / elSum) * 100) + '%';
+        seg.style.background = EL_COLORS[e.element] || '#43d1c1';
+        elStrip.appendChild(seg);
+      }
+    } else {
+      elStrip.hidden = true;
+    }
+
     // Optional compact floating team meter (Completa preset or manual toggle)
     if (cfg.showMeter && sorted.length > 0) {
       meterEl.hidden = false;
@@ -485,6 +526,19 @@ pub const HUD_HTML: &str = r#"<!doctype html>
         const fill = document.createElement('div');
         fill.className = 'm-fill';
         fill.style.width = w + '%';
+        if (Array.isArray(f.elements) && f.elements.length > 0 && f.damage > 0) {
+          for (const seg of f.elements) {
+            const s = document.createElement('span');
+            s.style.width = ((seg.amount / f.damage) * 100) + '%';
+            s.style.background = EL_COLORS[seg.element] || '#43d1c1';
+            fill.appendChild(s);
+          }
+        } else {
+          const s = document.createElement('span');
+          s.style.width = '100%';
+          s.style.background = '#43d1c1';
+          fill.appendChild(s);
+        }
         row.appendChild(fill);
 
         const who = document.createElement('div');
