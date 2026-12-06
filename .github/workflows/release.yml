@@ -16,6 +16,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify tagged application version
+        shell: pwsh
+        run: |
+          $config = Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -cne "v$($config.version)") {
+            throw "Run this release workflow from tag v$($config.version)."
+          }
+
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
@@ -42,42 +50,70 @@ jobs:
       - name: Install web dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build WASM core and stage engine
+      - name: Build WASM core
         shell: pwsh
         run: |
           cargo build -p elioscope-core --target wasm32-unknown-unknown --release --locked
           wasm-bindgen --target web --out-dir packages/core/pkg target/wasm32-unknown-unknown/release/elioscope_core.wasm
-          node apps/web/scripts/stage-engine.mjs
 
-      - name: Run quality gates (JS tests, Rust tests, TypeScript, Next build)
-        shell: pwsh
-        run: |
-          node --test scripts/*.test.ts apps/web/app/*.test.ts
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          cargo test --workspace --locked
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Push-Location apps/web
-          .\node_modules\.bin\tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
-          .\node_modules\.bin\next build
-          $exit = $LASTEXITCODE
-          Pop-Location
-          if ($exit -ne 0) { exit 1 }
+      - name: Run web and WASM tests
+        run: pnpm test
 
-      - name: Build signed Windows installer & publish GitHub Release
+      - name: Build and type-check the web export
+        run: pnpm --filter @elioscope/web build
+
+      - name: Run Rust workspace tests with the web export in place
+        run: cargo test --workspace --locked
+
+      - name: Package the Windows installer and signed update
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
           projectPath: apps/desktop
-          tagName: v__VERSION__
+          tagName: ${{ github.ref_name }}
           releaseName: Elioscope v__VERSION__
           releaseBody: |
-            Actualización automática de **Elioscope** para Wakfu 1.94.
+            ## Instalar en Windows x64
 
-            - Si ya tienes Elioscope instalado, se actualizará automáticamente desde la app.
-            - Si es tu primera instalación, descarga y ejecuta el instalador `Elioscope_*_x64-setup.exe`.
-          releaseDraft: false
+            Descarga **Elioscope-Windows-x64-setup.exe** en la sección de archivos y ejecútalo.
+            Después, abre **Elioscope** desde el menú Inicio.
+
+            Si ya tienes Elioscope instalado, usa **Buscar actualizaciones** dentro de la app.
+            Los archivos de firma y `latest.json` son para el actualizador.
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+
+      - name: Validate update metadata and publish a stable installer link
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $dir = Join-Path $env:RUNNER_TEMP 'elioscope-release'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $manifest = Join-Path $dir 'latest.json'
+          $installer = Join-Path $dir 'Elioscope-Windows-x64-setup.exe'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern 'latest.json' --output $manifest --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $metadata = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+          $platform = $metadata.platforms.'windows-x86_64'
+          if ("v$($metadata.version)" -cne $tag -or !$platform.signature -or !$platform.url) {
+            throw 'The update manifest does not describe the signed Windows x64 installer.'
+          }
+          $assetUrl = [uri] $platform.url
+          $prefix = "/$env:GITHUB_REPOSITORY/releases/download/$tag/"
+          if ($assetUrl.Scheme -ne 'https' -or $assetUrl.Host -ne 'github.com' -or
+              !$assetUrl.AbsolutePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The Windows update must link to the installer attached to this release.'
+          }
+          $asset = [uri]::UnescapeDataString($assetUrl.Segments[-1])
+          if ($asset -notlike '*_x64-setup.exe') { throw "Unexpected Windows installer asset: $asset" }
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $asset --output $installer --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag $installer --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
