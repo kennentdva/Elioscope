@@ -29,6 +29,11 @@ export function professionName(jobId: number): string {
   return professionMap.get(jobId)?.name ?? `Oficio ${jobId}`;
 }
 
+export function formatHarvestSource(harvest?: [number, number]): string | null {
+  if (!harvest) return null;
+  return `${professionName(harvest[0])} Nv. ${harvest[1]}`;
+}
+
 export function normalizeSearch(value: string): string {
   return value
     .normalize('NFD')
@@ -262,6 +267,7 @@ export type MissingIngredient = {
   needed: number;
   owned: number;
   missing: number;
+  harvest?: [number, number];
 };
 
 export type RecipeOpportunity = {
@@ -279,6 +285,8 @@ export type RecipeOpportunity = {
   ingredientCount: number;
   totalUnits: number;
   depth: number;
+  harvestableCount: number;
+  selfHarvestableCount: number;
   comfortScore: number;
 };
 
@@ -288,26 +296,37 @@ function evaluateRecipe(
   inventory: Record<number, number>,
   itemMap: Map<number, ProfessionItem>,
   depths: Map<number, number>,
+  jobLevels: Record<number, number> = {},
 ): RecipeOpportunity {
   const resultItem = itemMap.get(recipe.result_id);
   const ingredientCount = recipe.ingredients.length;
   let craftableBatches = ingredientCount > 0 ? Infinity : 0;
   let totalUnits = 0;
   let coverageSum = 0;
+  let harvestableCount = 0;
+  let selfHarvestableCount = 0;
   const missing: MissingIngredient[] = [];
 
   for (const [ingId, qty] of recipe.ingredients) {
+    const ingMeta = itemMap.get(ingId);
     const owned = Math.max(0, inventory[ingId] ?? 0);
     totalUnits += qty;
     craftableBatches = Math.min(craftableBatches, Math.floor(owned / qty));
     coverageSum += Math.min(1, owned / qty);
+    if (ingMeta?.harvest) {
+      harvestableCount += 1;
+      if ((jobLevels[ingMeta.harvest[0]] ?? 0) >= ingMeta.harvest[1]) {
+        selfHarvestableCount += 1;
+      }
+    }
     if (owned < qty) {
       missing.push({
         itemId: ingId,
-        name: itemMap.get(ingId)?.name ?? `Objeto ${ingId}`,
+        name: ingMeta?.name ?? `Objeto ${ingId}`,
         needed: qty,
         owned,
         missing: qty - owned,
+        ...(ingMeta?.harvest ? { harvest: ingMeta.harvest } : {}),
       });
     }
   }
@@ -318,8 +337,12 @@ function evaluateRecipe(
 
   const stockScore = coverage * 60 + Math.min(craftableBatches, 10) * 4;
   const simplicityScore = Math.max(0, 6 - ingredientCount) * 8 + (depth === 0 ? 18 : Math.max(0, 10 - depth * 6));
+  const harvestScore = ingredientCount > 0
+    ? (selfHarvestableCount / ingredientCount) * 14 + (harvestableCount / ingredientCount) * 6
+    : 0;
+  const blueprintPenalty = recipe.blueprint ? 25 : 0;
   const xpScore = Math.min(25, Math.log10(Math.max(1, recipe.xp)) * 6);
-  const comfortScore = Math.round(stockScore + simplicityScore + xpScore);
+  const comfortScore = Math.round(stockScore + simplicityScore + harvestScore + xpScore - blueprintPenalty);
 
   return {
     recipe,
@@ -336,6 +359,8 @@ function evaluateRecipe(
     ingredientCount,
     totalUnits,
     depth,
+    harvestableCount,
+    selfHarvestableCount,
     comfortScore,
   };
 }
@@ -347,6 +372,7 @@ export function findInventoryOpportunities(
   options: {
     jobId?: number;
     includeUpgrades?: boolean;
+    includeBlueprints?: boolean;
     onlyOptimalXp?: boolean;
     ignoreJobLevels?: boolean;
     limit?: number;
@@ -360,6 +386,7 @@ export function findInventoryOpportunities(
   const {
     jobId = 0,
     includeUpgrades = false,
+    includeBlueprints = true,
     onlyOptimalXp = false,
     ignoreJobLevels = false,
     limit = 30,
@@ -382,6 +409,7 @@ export function findInventoryOpportunities(
   for (const recipe of index.recipes) {
     if (jobId && recipe.job_id !== jobId) continue;
     if (!includeUpgrades && recipe.upgrade) continue;
+    if (!includeBlueprints && recipe.blueprint) continue;
     if (!recipe.ingredients.length) continue;
 
     // Fast skip if player owns zero ingredients of this recipe.
@@ -390,7 +418,7 @@ export function findInventoryOpportunities(
     const jobLevel = ignoreJobLevels ? Math.max(recipe.level, jobLevels[recipe.job_id] ?? recipe.level) : (jobLevels[recipe.job_id] ?? 0);
     if (!ignoreJobLevels && (jobLevel <= 0 || recipe.level > jobLevel)) continue;
 
-    const evaluated = evaluateRecipe(recipe, jobLevel, inventory, itemMap, depths);
+    const evaluated = evaluateRecipe(recipe, jobLevel, inventory, itemMap, depths, jobLevels);
     if (onlyOptimalXp && evaluated.xpBand !== 'optimal') continue;
 
     if (evaluated.craftableBatches >= 1) {
@@ -437,6 +465,8 @@ export function recommendLevelingRoute(
   options: {
     sort?: 'comfort' | 'inventory' | 'xp';
     includeUpgrades?: boolean;
+    includeBlueprints?: boolean;
+    jobLevels?: Record<number, number>;
     bracketSize?: number;
     perBracket?: number;
   } = {},
@@ -444,6 +474,8 @@ export function recommendLevelingRoute(
   const {
     sort = 'comfort',
     includeUpgrades = false,
+    includeBlueprints = false,
+    jobLevels = {},
     bracketSize = 15,
     perBracket = 5,
   } = options;
@@ -459,11 +491,12 @@ export function recommendLevelingRoute(
       recipe.job_id === jobId
       && recipe.ingredients.length > 0
       && (includeUpgrades || !recipe.upgrade)
+      && (includeBlueprints || !recipe.blueprint)
       && recipe.level >= minRecipeLevel
       && recipe.level <= end
       && recipe.xp > 0,
     )
-    .map(recipe => evaluateRecipe(recipe, Math.max(start, recipe.level), inventory, itemMap, depths));
+    .map(recipe => evaluateRecipe(recipe, Math.max(start, recipe.level), inventory, itemMap, depths, jobLevels));
 
   const comparator = (a: RecipeOpportunity, b: RecipeOpportunity) => {
     if (sort === 'inventory') {
@@ -516,7 +549,7 @@ export function findRecipesUsingItem(
     if (!ing) continue;
     const jobLevel = jobLevels[recipe.job_id] ?? 0;
     const unlocked = jobLevel >= recipe.level && jobLevel > 0;
-    const evaluated = evaluateRecipe(recipe, unlocked ? jobLevel : recipe.level, inventory, itemMap, depths);
+    const evaluated = evaluateRecipe(recipe, unlocked ? jobLevel : recipe.level, inventory, itemMap, depths, jobLevels);
     matches.push({
       ...evaluated,
       xpBand: unlocked ? classifyXpBand(jobLevel, recipe.level) : 'locked',
@@ -547,7 +580,7 @@ export type CraftPlanOutput = {
     batches: number;
     produced: number;
   }[];
-  missing: { item_id: number; item_name: string; quantity: number }[];
+  missing: { item_id: number; item_name: string; quantity: number; harvest?: [number, number] }[];
   remaining: { item_id: number; item_name: string; quantity: number }[];
 };
 
@@ -591,7 +624,15 @@ export function planCraftWithEngine(
       job_name: professionName(step.job_id),
     })),
     missing: Object.entries(raw.missing)
-      .map(([id, qty]) => ({ item_id: Number(id), item_name: nameOf(Number(id)), quantity: qty }))
+      .map(([id, qty]) => {
+        const meta = itemMap.get(Number(id));
+        return {
+          item_id: Number(id),
+          item_name: meta?.name ?? `Objeto ${id}`,
+          quantity: qty,
+          ...(meta?.harvest ? { harvest: meta.harvest } : {}),
+        };
+      })
       .sort((a, b) => b.quantity - a.quantity || a.item_name.localeCompare(b.item_name, 'es')),
     remaining: Object.entries(raw.remaining)
       .map(([id, qty]) => ({ item_id: Number(id), item_name: nameOf(Number(id)), quantity: qty }))

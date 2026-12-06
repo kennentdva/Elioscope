@@ -53,20 +53,59 @@ if (latest) {
     'utf8',
   );
 
-  // Stage compact professions/recipes index for the Oficios tab (combining items + jobsItems).
+  // Stage compact professions/recipes index for the Oficios tab (combining items + jobsItems + harvest + blueprints).
   const recipes = await readJson('recipes');
-  let jobsItems = [];
-  for (const candidate of [
-    new URL('jobsItems.json', snap),
-    new URL(`../../../target/ankama-source/${latest}/jobsItems.json`, import.meta.url),
-  ]) {
-    try {
-      jobsItems = JSON.parse(await readFile(candidate, 'utf8'));
-      break;
-    } catch (error) {
-      if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error;
+  const readOptionalSource = async (name) => {
+    for (const candidate of [
+      new URL(`${name}.json`, snap),
+      new URL(`../../../target/ankama-source/${latest}/${name}.json`, import.meta.url),
+    ]) {
+      try {
+        return JSON.parse(await readFile(candidate, 'utf8'));
+      } catch (error) {
+        if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error;
+      }
+    }
+    return [];
+  };
+  const [jobsItems, collectibleResources, harvestLoots, blueprints] = await Promise.all([
+    readOptionalSource('jobsItems'),
+    readOptionalSource('collectibleResources'),
+    readOptionalSource('harvestLoots'),
+    readOptionalSource('blueprints'),
+  ]);
+
+  // Build item_id -> [job_id, min_level] provenance (direct harvest takes precedence over bonus loot).
+  const lootByList = new Map();
+  for (const row of harvestLoots) {
+    if (!Number.isSafeInteger(row.listId) || !Number.isSafeInteger(row.itemId)) continue;
+    const list = lootByList.get(row.listId) ?? [];
+    list.push(row.itemId);
+    lootByList.set(row.listId, list);
+  }
+  const directHarvest = new Map();
+  const bonusHarvest = new Map();
+  const recordHarvest = (map, itemId, jobId, level) => {
+    if (!Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(jobId)) return;
+    const lvl = Number.isSafeInteger(level) && level >= 0 ? level : 0;
+    const prev = map.get(itemId);
+    if (!prev || lvl < prev[1] || (lvl === prev[1] && jobId < prev[0])) {
+      map.set(itemId, [jobId, lvl]);
+    }
+  };
+  for (const row of collectibleResources) {
+    if (row.collectItemId) recordHarvest(directHarvest, row.collectItemId, row.skillId, row.skillLevelRequired);
+    for (const lootItemId of lootByList.get(row.collectLootListId) ?? []) {
+      recordHarvest(bonusHarvest, lootItemId, row.skillId, row.skillLevelRequired);
     }
   }
+  const blueprintRecipeIds = new Set();
+  for (const row of blueprints) {
+    for (const recipeId of row.recipeId ?? []) {
+      if (Number.isSafeInteger(recipeId)) blueprintRecipeIds.add(recipeId);
+    }
+  }
+
   const cleanTitle = (value) => value.replace(/\{\[~1\]\?([^:}]*):([^}]*)\}/g, '$2').trim();
   const itemMeta = new Map();
   for (const entry of jobsItems) {
@@ -108,13 +147,18 @@ if (latest) {
       level: recipe.level,
       xp: recipe.xpRatio ?? 0,
       upgrade: Boolean(recipe.isUpgrade),
+      ...(blueprintRecipeIds.has(recipe.id) ? { blueprint: true } : {}),
       result_id: result.productedItemId,
       result_qty: result.productedItemQuantity,
       ingredients,
     });
   }
   const compactItems = [...referencedIds]
-    .map(id => itemMeta.get(id) ?? { id, name: `Objeto ${id}`, level: 0, rarity: 0 })
+    .map(id => {
+      const base = itemMeta.get(id) ?? { id, name: `Objeto ${id}`, level: 0, rarity: 0 };
+      const harvest = directHarvest.get(id) ?? bonusHarvest.get(id);
+      return harvest ? { ...base, harvest } : base;
+    })
     .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
   await writeFile(
     new URL('professions-index.json', to),

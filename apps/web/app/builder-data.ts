@@ -59,6 +59,7 @@ export type ProfessionItem = {
   gfx_id?: number;
   level: number;
   rarity: number;
+  harvest?: [number, number];
 };
 export type ProfessionRecipe = {
   id: number;
@@ -66,6 +67,7 @@ export type ProfessionRecipe = {
   level: number;
   xp: number;
   upgrade: boolean;
+  blueprint?: boolean;
   result_id: number;
   result_qty: number;
   ingredients: [number, number][];

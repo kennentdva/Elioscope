@@ -25,6 +25,7 @@ import {
   applyCraftPlanToInventory,
   findInventoryOpportunities,
   findRecipesUsingItem,
+  formatHarvestSource,
   formatMissingShoppingList,
   parseResourcePaste,
   planCraftWithEngine,
@@ -125,6 +126,7 @@ export function ProfessionsPanel({
   // Opportunities filters
   const [oppJobId, setOppJobId] = useState(0);
   const [includeUpgrades, setIncludeUpgrades] = useState(false);
+  const [includeBlueprints, setIncludeBlueprints] = useState(false);
   const [onlyOptimalXp, setOnlyOptimalXp] = useState(false);
   const [ignoreLevels, setIgnoreLevels] = useState(false);
 
@@ -202,11 +204,12 @@ export function ProfessionsPanel({
     return findInventoryOpportunities(index, jobLevels, inventory, {
       jobId: oppJobId,
       includeUpgrades,
+      includeBlueprints,
       onlyOptimalXp,
       ignoreJobLevels: effectiveIgnoreLevels,
       limit: 25,
     });
-  }, [index, jobLevels, inventory, oppJobId, includeUpgrades, onlyOptimalXp, effectiveIgnoreLevels]);
+  }, [index, jobLevels, inventory, oppJobId, includeUpgrades, includeBlueprints, onlyOptimalXp, effectiveIgnoreLevels]);
 
   const reverseUses = useMemo(() => {
     if (!index || inspectItemId === null) return [];
@@ -218,10 +221,12 @@ export function ProfessionsPanel({
     return recommendLevelingRoute(index, routeJobId, routeFrom, routeTo, inventory, {
       sort: routeSort,
       includeUpgrades,
+      includeBlueprints,
+      jobLevels,
       bracketSize: 15,
       perBracket: 5,
     });
-  }, [index, routeJobId, routeFrom, routeTo, inventory, routeSort, includeUpgrades]);
+  }, [index, routeJobId, routeFrom, routeTo, inventory, routeSort, includeUpgrades, includeBlueprints, jobLevels]);
 
   const planSearchHits = useMemo(() => {
     if (!planQuery.trim()) return [];
@@ -425,7 +430,11 @@ export function ProfessionsPanel({
                     <div className="result-item" key={item.id}>
                       <div>
                         <strong>{item.name}</strong>
-                        <small>ID {item.id}{current > 0 ? ` · Tienes ${fmt(current)}` : ''}</small>
+                        <small>
+                          ID {item.id}
+                          {item.harvest ? ` · Recolectable: ${formatHarvestSource(item.harvest)}` : ''}
+                          {current > 0 ? ` · Tienes ${fmt(current)}` : ''}
+                        </small>
                       </div>
                       <div className="inline-actions">
                         <button
@@ -601,6 +610,10 @@ export function ProfessionsPanel({
                   <span>Incluir mejoras de rareza</span>
                 </label>
                 <label className="check-row">
+                  <input type="checkbox" checked={includeBlueprints} onChange={event => setIncludeBlueprints(event.target.checked)} />
+                  <span>Incluir recetas con plano</span>
+                </label>
+                <label className="check-row">
                   <input
                     type="checkbox"
                     checked={effectiveIgnoreLevels}
@@ -682,6 +695,7 @@ export function ProfessionsPanel({
                           </small>
                         </div>
                         <div className="inline-actions">
+                          {entry.recipe.blueprint && <span className="tag quote">Requiere plano</span>}
                           <span className={entry.xpBand === 'optimal' ? 'tag' : 'tag quote'}>
                             {xpBandLabels[entry.xpBand]}
                           </span>
@@ -717,10 +731,11 @@ export function ProfessionsPanel({
                             {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(entry.recipe.xp)} XP base
                           </small>
                           <small className="missing-line">
-                            Falta: {entry.missing.map(m => `${fmt(m.missing)} ${m.name}`).join(' · ')}
+                            Falta: {entry.missing.map(m => `${fmt(m.missing)} ${m.name}${m.harvest ? ` (${formatHarvestSource(m.harvest)})` : ''}`).join(' · ')}
                           </small>
                         </div>
                         <div className="inline-actions">
+                          {entry.recipe.blueprint && <span className="tag quote">Plano</span>}
                           <span className="tag quote">{xpBandLabels[entry.xpBand]}</span>
                           <button
                             type="button"
@@ -795,10 +810,16 @@ export function ProfessionsPanel({
                   </select>
                 </label>
               </div>
-              <label className="check-row">
-                <input type="checkbox" checked={includeUpgrades} onChange={event => setIncludeUpgrades(event.target.checked)} />
-                <span>Incluir recetas de mejora de rareza</span>
-              </label>
+              <div className="prof-filters">
+                <label className="check-row">
+                  <input type="checkbox" checked={includeUpgrades} onChange={event => setIncludeUpgrades(event.target.checked)} />
+                  <span>Incluir recetas de mejora de rareza</span>
+                </label>
+                <label className="check-row">
+                  <input type="checkbox" checked={includeBlueprints} onChange={event => setIncludeBlueprints(event.target.checked)} />
+                  <span>Incluir recetas con plano</span>
+                </label>
+              </div>
 
               {levelingRoute.length > 0 ? (
                 levelingRoute.map(bracket => (
@@ -813,9 +834,11 @@ export function ProfessionsPanel({
                               Receta Nv. {entry.recipe.level} · {fmt(entry.recipe.xp)} XP base ·{' '}
                               {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')} ({fmt(entry.totalUnits)} uds.) ·{' '}
                               {entry.depth === 0 ? 'Directa (sin sub-crafts)' : `Cadena nivel ${entry.depth}`}
+                              {entry.harvestableCount > 0 ? ` · ${entry.harvestableCount}/${entry.ingredientCount} recolectables` : ''}
                             </small>
                           </div>
                           <div className="inline-actions">
+                            {entry.recipe.blueprint && <span className="tag quote">Requiere plano</span>}
                             <span className={entry.craftableBatches > 0 ? 'tag' : 'tag quote'}>
                               {entry.craftableBatches > 0
                                 ? `×${fmt(entry.craftableBatches)} ya`
@@ -992,7 +1015,10 @@ export function ProfessionsPanel({
                       <div className="item-list compact-list">
                         {planResult.missing.map(item => (
                           <div className="result-item" key={item.item_id}>
-                            <strong>{item.item_name}</strong>
+                            <div>
+                              <strong>{item.item_name}</strong>
+                              {item.harvest && <small>Recolectable: {formatHarvestSource(item.harvest)}</small>}
+                            </div>
                             <span className="tag quote">Faltan {fmt(item.quantity)}</span>
                           </div>
                         ))}

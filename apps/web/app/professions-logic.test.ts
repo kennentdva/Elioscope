@@ -7,6 +7,7 @@ import {
   classifyXpBand,
   findInventoryOpportunities,
   findRecipesUsingItem,
+  formatHarvestSource,
   formatMissingShoppingList,
   parseResourcePaste,
   planCraftWithEngine,
@@ -17,14 +18,15 @@ import {
 const fixtureIndex: ProfessionsIndex = {
   version: '1.94.3.65',
   items: [
-    { id: 10, name: 'Madera de fresno', level: 1, rarity: 1 },
-    { id: 11, name: 'Madera de ñiamzamo', level: 20, rarity: 1 },
-    { id: 12, name: 'Mineral de hierro', level: 1, rarity: 1 },
-    { id: 13, name: 'Flor de cardo', level: 1, rarity: 1 },
+    { id: 10, name: 'Madera de fresno', level: 1, rarity: 1, harvest: [71, 1] },
+    { id: 11, name: 'Madera de ñiamzamo', level: 20, rarity: 1, harvest: [71, 20] },
+    { id: 12, name: 'Mineral de hierro', level: 1, rarity: 1, harvest: [73, 1] },
+    { id: 13, name: 'Flor de cardo', level: 1, rarity: 1, harvest: [72, 1] },
     { id: 20, name: 'Tabla rudimentaria', level: 21, rarity: 1 },
     { id: 30, name: 'Anillo de madera', level: 25, rarity: 1 },
     { id: 31, name: 'Amuleto complejo', level: 26, rarity: 2 },
     { id: 32, name: 'Anillo mejorado', level: 25, rarity: 3 },
+    { id: 33, name: 'Anillo de plano raro', level: 25, rarity: 2 },
     { id: 40, name: 'Pan de Farle', level: 6, rarity: 1 },
   ],
   recipes: [
@@ -33,6 +35,7 @@ const fixtureIndex: ProfessionsIndex = {
     { id: 102, job_id: 78, level: 26, xp: 4000, upgrade: false, result_id: 31, result_qty: 1, ingredients: [[20, 2], [11, 4], [12, 3], [13, 2]] },
     { id: 103, job_id: 78, level: 25, xp: 5400, upgrade: true, result_id: 32, result_qty: 1, ingredients: [[30, 1], [12, 5]] },
     { id: 104, job_id: 40, level: 6, xp: 300, upgrade: false, result_id: 40, result_qty: 1, ingredients: [[13, 3]] },
+    { id: 105, job_id: 78, level: 25, xp: 9000, upgrade: false, blueprint: true, result_id: 33, result_qty: 1, ingredients: [[10, 2]] },
   ],
 };
 
@@ -81,35 +84,42 @@ test('findInventoryOpportunities surfaces ready-now and almost-ready crafts usin
     fixtureIndex,
     { 71: 25, 78: 30, 40: 10 },
     { 10: 12, 12: 4, 13: 2 },
+    { includeBlueprints: false },
   );
   // Can craft: Anillo de madera (2 batches -> 7200 XP) and Tabla rudimentaria (3 batches -> 1350 XP)
   assert.deepEqual(result.readyNow.map(r => [r.recipe.id, r.craftableBatches]), [[101, 2], [100, 3]]);
-  // Almost ready: Pan de Farle (has 2/3 Flor de cardo -> 66% covered, missing 1)
+  // Almost ready: Pan de Farle (has 2/3 Flor de cardo -> 66% covered, missing 1) with harvest provenance
   assert.equal(result.almostReady[0]?.recipe.id, 104);
   assert.equal(result.almostReady[0]?.missing[0]?.missing, 1);
+  assert.equal(formatHarvestSource(result.almostReady[0]?.missing[0]?.harvest), 'Herbolario Nv. 1');
   // Upgrade recipe 103 excluded by default
   assert.equal(result.readyNow.some(r => r.recipe.upgrade), false);
 });
 
-test('recommendLevelingRoute favors simpler high-stock recipes in comfort mode and supports xp/inventory modes', () => {
-  const comfort = recommendLevelingRoute(fixtureIndex, 78, 25, 35, { 10: 10, 12: 4 }, { sort: 'comfort' });
+test('recommendLevelingRoute hides blueprint recipes by default, favors simpler high-stock recipes and exposes harvestability', () => {
+  const comfort = recommendLevelingRoute(fixtureIndex, 78, 25, 35, { 10: 10, 12: 4 }, {
+    sort: 'comfort',
+    jobLevels: { 71: 25, 73: 25 },
+  });
   assert.equal(comfort.length, 1);
-  assert.equal(comfort[0].recipes[0].recipe.id, 101); // Anillo de madera: 100% stock, depth 0, 2 ingredients
+  assert.equal(comfort[0].recipes.some(r => r.recipe.blueprint), false);
+  assert.equal(comfort[0].recipes[0].recipe.id, 101); // Anillo de madera: 100% stock, depth 0, 2 harvestable ingredients
+  assert.equal(comfort[0].recipes[0].selfHarvestableCount, 2);
   assert.equal(comfort[0].recipes[0].depth, 0);
   assert.equal(comfort[0].recipes[1].recipe.id, 102); // Amuleto complejo: depth 1, 4 ingredients
   assert.equal(comfort[0].recipes[1].depth, 1);
 
-  const byXp = recommendLevelingRoute(fixtureIndex, 78, 25, 35, {}, { sort: 'xp' });
-  assert.equal(byXp[0].recipes[0].recipe.id, 102);
+  const withBp = recommendLevelingRoute(fixtureIndex, 78, 25, 35, {}, { sort: 'xp', includeBlueprints: true });
+  assert.equal(withBp[0].recipes[0].recipe.id, 105);
+  assert.equal(withBp[0].recipes[0].recipe.blueprint, true);
 });
 
 test('findRecipesUsingItem reveals all professions consuming a resource', () => {
   const uses = findRecipesUsingItem(fixtureIndex, 10, { 71: 25, 78: 10 }, { 10: 10, 12: 4 });
-  assert.equal(uses.length, 2);
+  assert.equal(uses.length, 3);
   assert.equal(uses[0].recipe.id, 100); // Unlocked (Leñador 25 >= 21)
   assert.equal(uses[0].unlocked, true);
-  assert.equal(uses[1].recipe.id, 101); // Locked (Joyero 10 < 25)
-  assert.equal(uses[1].unlocked, false);
+  assert.equal(uses.some(u => u.recipe.id === 101 && !u.unlocked), true);
 });
 
 test('planCraftWithEngine runs WASM planCraft with shared inventory and buy overrides', async () => {
