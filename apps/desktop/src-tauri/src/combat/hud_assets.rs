@@ -495,13 +495,15 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const turnActive = Boolean(latestSnapshot && latestSnapshot.turnActive);
 
     // K1 counter (coherent with Turn vs Fight mode, never dropping to ugly 0 during mob turn)
-    const val = !fight
+    const attributed = !fight
       ? 0
       : isTurnMode
         ? (latestSnapshot.turnDamage || (activeFighter ? activeFighter.lastTurnDamage : 0) || 0)
         : (fight.totalDamage || 0);
-    k1Tag.textContent = isTurnMode ? (turnActive ? 'Turno' : 'Últ. turno') : 'Combate';
-    k1Val.textContent = fmt.format(val);
+    const useObserved = !!fight && attributed === 0 && fight.totalDamage === 0 && fight.observedDamage > 0;
+    const val = useObserved ? fight.observedDamage : attributed;
+    k1Tag.textContent = useObserved ? 'Daño observado' : isTurnMode ? (turnActive ? 'Turno' : 'Últ. turno') : 'Combate';
+    k1Val.textContent = fight ? fmt.format(val) : '—';
     counterEl.classList.toggle('stale', isTurnMode && !turnActive && val > 0);
     if (lastTotal >= 0 && val > lastTotal) {
       counterEl.classList.remove('hit');

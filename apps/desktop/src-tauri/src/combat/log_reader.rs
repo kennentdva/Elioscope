@@ -1,99 +1,75 @@
-//! Real-time `wakfu.log` reader with mid-fight startup recovery.
-//!
-//! On startup, reads the tail (up to 4 MB) of `wakfu.log` starting at a complete line
-//! boundary so that launching Elioscope in the middle of a fight recovers the entire
-//! fight from Turn 1 (plus recent fights from the same Wakfu session), and then polls
-//! appended bytes every 250 ms.
+//! Reads complete lines appended to the local Wakfu logs after Elioscope starts.
 
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-const BOOTSTRAP_TAIL_BYTES: u64 = 4 * 1024 * 1024;
 const READ_CHUNK_BYTES: usize = 256 * 1024;
 const HEAD_BYTES: usize = 64;
 
 pub struct LogTail {
-    path: PathBuf,
+    path: Option<PathBuf>,
     offset: u64,
     head: Vec<u8>,
     carry: Vec<u8>,
-    initialized: bool,
+    skip_partial: bool,
 }
 
 impl LogTail {
-    pub fn new(path: PathBuf) -> Self {
-        Self {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        let mut tail = Self {
             path,
             offset: 0,
             head: Vec::new(),
             carry: Vec::new(),
-            initialized: false,
-        }
+            skip_partial: false,
+        };
+        tail.seek_to_end();
+        tail
     }
 
     pub fn exists(&self) -> bool {
-        self.path.is_file()
+        self.path.as_ref().is_some_and(|path| path.is_file())
     }
 
     /// Reads newly appended complete UTF-8 lines.
     /// Returns `(lines, rotated_or_restarted)`.
     pub fn poll_lines(&mut self) -> (Vec<String>, bool) {
-        let Ok(meta) = fs::metadata(&self.path) else {
+        let Some(path) = &self.path else {
+            return (Vec::new(), false);
+        };
+        let Ok(meta) = fs::metadata(path) else {
             return (Vec::new(), false);
         };
         let len = meta.len();
-        let Ok(mut file) = File::open(&self.path) else {
+        let Ok(mut file) = File::open(path) else {
             return (Vec::new(), false);
         };
 
         let mut rotated = false;
         let current_head = read_head(&mut file, len);
 
-        if !self.initialized {
-            self.initialized = true;
-            self.head = current_head;
-
-            // If Wakfu rotated wakfu.log -> wakfu.log.1 during a long fight (e.g. a Breach),
-            // replay wakfu.log.1 first so Turn 1, ally breeds ([_FL_]), and earlier waves are preserved.
-            let mut lines = read_rotated_backup_lines(&self.path);
-
-            if len > BOOTSTRAP_TAIL_BYTES {
-                self.offset = len - BOOTSTRAP_TAIL_BYTES;
-            } else {
-                self.offset = 0;
-            }
-            let drop_first_partial = self.offset > 0;
-            lines.extend(self.read_from_offset(&mut file, len, drop_first_partial));
-            return (lines, false);
-        }
-
-        if len < self.offset || (!self.head.is_empty() && !current_head.is_empty() && current_head != self.head) {
+        if len < self.offset || (!self.head.is_empty() && !current_head.starts_with(&self.head)) {
             self.offset = 0;
             self.carry.clear();
-            self.head = current_head;
+            self.skip_partial = false;
             rotated = true;
         }
+        self.head = current_head;
 
         if len <= self.offset {
             return (Vec::new(), rotated);
         }
 
-        let lines = self.read_from_offset(&mut file, len, false);
+        let lines = self.read_from_offset(&mut file, len);
         (lines, rotated)
     }
 
-    fn read_from_offset(
-        &mut self,
-        file: &mut File,
-        len: u64,
-        drop_first_partial: bool,
-    ) -> Vec<String> {
+    fn read_from_offset(&mut self, file: &mut File, len: u64) -> Vec<String> {
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
             return Vec::new();
         }
         let mut out = Vec::new();
-        let mut skipped_partial = !drop_first_partial;
         let mut buf = vec![0u8; READ_CHUNK_BYTES];
         let mut remaining = len.saturating_sub(self.offset);
 
@@ -111,8 +87,8 @@ impl LogTail {
 
             while let Some(pos) = self.carry.iter().position(|&b| b == b'\n') {
                 let raw: Vec<u8> = self.carry.drain(..=pos).collect();
-                if !skipped_partial {
-                    skipped_partial = true;
+                if self.skip_partial {
+                    self.skip_partial = false;
                     continue;
                 }
                 if let Ok(s) = std::str::from_utf8(&raw) {
@@ -127,55 +103,20 @@ impl LogTail {
     }
 
     pub fn seek_to_end(&mut self) {
-        if let Ok(meta) = fs::metadata(&self.path) {
+        let Some(path) = &self.path else { return };
+        if let Ok(meta) = fs::metadata(path) {
             self.offset = meta.len();
             self.carry.clear();
-            if let Ok(mut file) = File::open(&self.path) {
+            if let Ok(mut file) = File::open(path) {
                 self.head = read_head(&mut file, meta.len());
-            }
-            self.initialized = true;
-        }
-    }
-}
-
-fn read_rotated_backup_lines(main_path: &Path) -> Vec<String> {
-    let mut backup_os = main_path.as_os_str().to_os_string();
-    backup_os.push(".1");
-    let backup = PathBuf::from(backup_os);
-    let Ok(meta) = fs::metadata(&backup) else {
-        return Vec::new();
-    };
-    // Only stitch wakfu.log.1 if it is from the same recent session (within 12 hours).
-    if let Ok(modified) = meta.modified() {
-        if let Ok(age) = std::time::SystemTime::now().duration_since(modified) {
-            if age.as_secs() > 12 * 3600 {
-                return Vec::new();
+                let mut last = [0];
+                self.skip_partial = meta.len() > 0
+                    && file.seek(SeekFrom::End(-1)).is_ok()
+                    && file.read_exact(&mut last).is_ok()
+                    && last[0] != b'\n';
             }
         }
     }
-    let Ok(bytes) = fs::read(&backup) else {
-        return Vec::new();
-    };
-    let slice = if bytes.len() as u64 > BOOTSTRAP_TAIL_BYTES {
-        &bytes[bytes.len() - BOOTSTRAP_TAIL_BYTES as usize..]
-    } else {
-        &bytes[..]
-    };
-    let mut out = Vec::new();
-    let mut skip_first = bytes.len() as u64 > BOOTSTRAP_TAIL_BYTES;
-    for raw in slice.split(|&b| b == b'\n') {
-        if skip_first {
-            skip_first = false;
-            continue;
-        }
-        if let Ok(s) = std::str::from_utf8(raw) {
-            let trimmed = s.trim_end_matches(['\r', '\n']);
-            if !trimmed.is_empty() {
-                out.push(trimmed.to_string());
-            }
-        }
-    }
-    out
 }
 
 fn read_head(file: &mut File, len: u64) -> Vec<u8> {
@@ -192,15 +133,55 @@ fn read_head(file: &mut File, len: u64) -> Vec<u8> {
     }
 }
 
-pub fn default_wakfu_log_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("zaap")
-        .join("gamesLogs")
-        .join("wakfu")
-        .join("logs")
-        .join("wakfu.log")
+pub fn default_wakfu_logs_dir() -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var_os("APPDATA")?);
+    let candidates = [
+        root.join("zaap/gamesLogs/wakfu/logs"),
+        root.join("zaapi/gamesLogs/wakfu/logs"),
+        root.join("zaapi"),
+        root.join("zaap2/repositories/production/wakfu/windows/main/logs/logs"),
+    ];
+    candidates
+        .iter()
+        .filter_map(|path| {
+            ["wakfu_chat.log", "wakfu.log"]
+                .iter()
+                .filter_map(|name| fs::metadata(path.join(name)).ok())
+                .filter(|meta| meta.is_file())
+                .map(|meta| meta.modified().unwrap_or(std::time::UNIX_EPOCH))
+                .max()
+                .map(|mtime| (mtime, path))
+        })
+        .max_by_key(|(mtime, _)| *mtime)
+        .map(|(_, path)| path.clone())
+        .or_else(|| candidates.into_iter().next())
+}
+
+pub fn selected_wakfu_logs_dir(location: &Path) -> Result<PathBuf, String> {
+    if !location.is_absolute() {
+        return Err("Pega una ruta absoluta a la carpeta de Wakfu.".into());
+    }
+    let base = if location.is_file() {
+        if !location
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                ["wakfu.log", "wakfu_chat.log"]
+                    .iter()
+                    .any(|known| name.eq_ignore_ascii_case(known))
+            })
+        {
+            return Err("Selecciona wakfu_chat.log o wakfu.log.".into());
+        }
+        location
+            .parent()
+            .ok_or("El archivo no tiene una carpeta válida.")?
+    } else {
+        location
+    };
+    [base.to_path_buf(), base.join("logs"), base.join("logs/logs"), base.join("gamesLogs/wakfu/logs")]
+        .into_iter().find(|path| path.join("wakfu_chat.log").is_file() || path.join("wakfu.log").is_file())
+        .ok_or_else(|| "No encontré wakfu_chat.log ni wakfu.log en esa ubicación. Abre Wakfu y busca la carpeta de registros.".into())
 }
 
 pub fn elioscope_data_dir() -> PathBuf {
@@ -208,9 +189,4 @@ pub fn elioscope_data_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("Elioscope")
-}
-
-#[allow(dead_code)]
-pub fn is_same_path(a: &Path, b: &Path) -> bool {
-    a == b
 }

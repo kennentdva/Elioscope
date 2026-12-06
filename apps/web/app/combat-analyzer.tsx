@@ -103,6 +103,9 @@ export function CombatAnalyzer({
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   const [showHudDrawer, setShowHudDrawer] = useState(false);
+  const [showLogLocation, setShowLogLocation] = useState(false);
+  const [logLocation, setLogLocation] = useState('');
+  const [logLocationStatus, setLogLocationStatus] = useState('');
   const [showCompare, setShowCompare] = useState(false);
   const [compareId, setCompareId] = useState<string | number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
@@ -223,6 +226,38 @@ export function CombatAnalyzer({
       onNativeStateChange(next);
     } catch (err) {
       onStatus(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function saveLogLocation(location: string | null) {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    setLogLocationStatus('');
+    try {
+      const next = await bridge.core.invoke<NativeCombatState>('combat_set_log_location', { location });
+      onNativeStateChange(next);
+      setShowLogLocation(true);
+      setLogLocation(next.settings.logDirectory ?? '');
+      setLogLocationStatus(next.logAvailable ? 'Registro detectado. El contador seguirá los eventos nuevos.' : 'Búsqueda automática en espera de Wakfu.');
+    } catch (error) {
+      setLogLocationStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function openCompactHud() {
+    const bridge = getTauriBridge();
+    if (!bridge || !settings) return;
+    try {
+      const next = await bridge.core.invoke<NativeCombatState>('combat_update_settings', {
+        next: {
+          ...settings, hudEnabled: true, hudPreset: 'simple', counterMode: 'fight',
+          hudScale: 0.78, showCombo: false, showMeter: false, showHeals: false, showArmor: false,
+        },
+      });
+      onNativeStateChange(next);
+      await bridge.core.invoke('hide_to_tray');
+    } catch (error) {
+      onStatus(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -403,7 +438,7 @@ export function CombatAnalyzer({
                 : nativeState?.paused
                   ? 'Pausado'
                   : nativeState?.logAvailable
-                    ? 'En vivo · wakfu.log'
+                    ? `Escuchando · ${nativeState.logSource ?? 'Wakfu'}`
                     : 'Esperando Wakfu'}
             </span>
           </div>
@@ -544,7 +579,7 @@ export function CombatAnalyzer({
               <>
                 <h1>Combate en vivo</h1>
                 <div className="rc-subtitle">
-                  Lectura automática de <code>wakfu.log</code> con recuperación desde Turno 1.
+                  El contador empieza con los eventos nuevos del registro.
                 </div>
               </>
             )}
@@ -553,6 +588,13 @@ export function CombatAnalyzer({
           <div className="rc-actions">
             {desktop && settings && (
               <>
+                <button type="button" className="rc-btn primary" onClick={openCompactHud}>
+                  <Layers size={14} /> HUD compacto · 1 pantalla
+                </button>
+                <button type="button" className="rc-btn" aria-expanded={showLogLocation}
+                  onClick={() => { setLogLocation(settings.logDirectory ?? ''); setShowLogLocation(value => !value); }}>
+                  Ubicación del registro
+                </button>
                 <button
                   type="button"
                   className={`rc-btn ${settings.hudEnabled ? 'primary' : ''}`}
@@ -611,6 +653,21 @@ export function CombatAnalyzer({
             </button>
           </div>
         </header>
+
+        {desktop && nativeState && (showLogLocation || !nativeState.logAvailable) && (
+          <section className="rc-drawer single" aria-label="Ubicación del registro de Wakfu">
+            <form className="ledger-actions" onSubmit={event => { event.preventDefault(); if (logLocation.trim()) void saveLogLocation(logLocation); }}>
+              <label className="field">
+                <span>Carpeta de Wakfu o ruta a wakfu_chat.log</span>
+                <input value={logLocation} onChange={event => setLogLocation(event.target.value)} placeholder="Pega la ruta desde el Explorador" />
+              </label>
+              <button className="rc-btn primary" type="submit" disabled={!logLocation.trim()}>Usar esta ubicación</button>
+              <button className="rc-btn" type="button" onClick={() => void saveLogLocation(null)}>Volver a detección automática</button>
+            </form>
+            <p className="rc-subtitle">{nativeState.logAvailable ? `Leyendo ${nativeState.logSource} en ${nativeState.logPath ?? 'la carpeta de Wakfu'}` : 'Abre Wakfu. Si el registro no aparece, pega la ruta a la carpeta de registros del juego.'}</p>
+            <p role="status">{logLocationStatus}</p>
+          </section>
+        )}
 
         {/* Collapsible HUD / OBS / Icon Mode Settings Drawer */}
         {showHudDrawer && settings && (
@@ -983,8 +1040,7 @@ export function CombatAnalyzer({
           <div className="rc-empty">
             <strong>Esperando tu próximo combate</strong>
             <span>
-              Elioscope lee <code>wakfu.log</code> en segundo plano. Si ya estás en medio de una pelea, se reconstruye
-              desde el Turno 1 sin hacer clic en nada.
+              Empieza un combate en Wakfu para comprobar la lectura. Para revisar una pelea previa, abre el lector manual.
             </span>
           </div>
         ) : (
@@ -992,8 +1048,8 @@ export function CombatAnalyzer({
             {/* Compact Flat Summary Strip (No bloated glowing KPI cards) */}
             <div className="rc-summary-strip">
               <div className="rc-stat">
-                <span>Daño total</span>
-                <strong>{fmt(activeFight.totalDamage)}</strong>
+                <span>{activeFight.totalDamage > 0 ? 'Daño aliado' : 'Daño observado'}</span>
+                <strong>{fmt(activeFight.totalDamage > 0 ? activeFight.totalDamage : activeFight.observedDamage ?? 0)}</strong>
               </div>
               <div className="rc-stat">
                 <span>Curas</span>

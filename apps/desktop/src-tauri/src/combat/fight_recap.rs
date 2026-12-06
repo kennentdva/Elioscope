@@ -6,7 +6,7 @@
 //! - Hybrid Cloud/Local Ankama spell, class, and item icons
 
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -178,6 +178,7 @@ struct FightRecord {
     started_clock: Option<i64>,
     ended_clock: Option<i64>,
     victory: bool,
+    observed_damage: u64,
     allies: HashMap<String, u32>,
     local: HashSet<String>,
     enemies: Vec<EnemyEntry>,
@@ -234,6 +235,7 @@ impl FightRecorder {
                 started_clock: clock,
                 ended_clock: None,
                 victory: false,
+                observed_damage: 0,
                 allies: HashMap::new(),
                 local: HashSet::new(),
                 enemies: Vec::new(),
@@ -258,6 +260,12 @@ impl FightRecorder {
         self.finish();
         let f = self.fight();
         f.wakfu_fight_id = wakfu_fight_id;
+        self.changed = true;
+    }
+
+    pub fn observe_damage(&mut self, amount: u64) {
+        let fight = self.fight();
+        fight.observed_damage = fight.observed_damage.saturating_add(amount);
         self.changed = true;
     }
 
@@ -590,10 +598,11 @@ impl FightRecorder {
         let Some(mut fight) = self.current.take() else {
             return;
         };
-        if fight
-            .fighters
-            .iter()
-            .all(|(_, f)| f.turns.is_empty() && f.damage_outside.is_empty())
+        if fight.observed_damage == 0
+            && fight
+                .fighters
+                .iter()
+                .all(|(_, f)| f.turns.is_empty() && f.damage_outside.is_empty())
         {
             return;
         }
@@ -671,8 +680,7 @@ fn serialize_fight(
         let is_ally = fight.allies.contains_key(name);
         let breed_id = fight.allies.get(name).copied();
         let class_key = breed_id.and_then(IconCatalog::class_key_of_breed);
-        let class_icon =
-            breed_id.and_then(|id| icons.breed_icon_url(id, prefer_local, local_base));
+        let class_icon = breed_id.and_then(|id| icons.breed_icon_url(id, prefer_local, local_base));
 
         let mut f_damage: u64 = 0;
         let mut f_healing: u64 = 0;
@@ -914,6 +922,7 @@ fn serialize_fight(
         "victory": fight.victory,
         "isNew": unseen.contains(&fight.id),
         "totalDamage": total_damage,
+        "observedDamage": fight.observed_damage,
         "totalHealing": total_healing,
         "totalArmor": total_armor,
         "totalXp": total_xp,

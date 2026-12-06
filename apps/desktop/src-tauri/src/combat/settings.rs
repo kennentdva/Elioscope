@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CombatSettings {
+    pub log_directory: Option<PathBuf>,
     pub hud_enabled: bool,
     pub only_over_wakfu: bool,
     pub auto_hide_out_of_combat: bool,
@@ -33,6 +34,7 @@ pub struct CombatSettings {
 impl Default for CombatSettings {
     fn default() -> Self {
         Self {
+            log_directory: None,
             hud_enabled: false,
             only_over_wakfu: true,
             auto_hide_out_of_combat: true,
@@ -101,7 +103,8 @@ impl SettingsStore {
         self.settings.clone()
     }
 
-    pub fn update(&mut self, next: CombatSettings) -> CombatSettings {
+    pub fn update(&mut self, mut next: CombatSettings) -> CombatSettings {
+        next.log_directory = self.settings.log_directory.clone();
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
@@ -112,25 +115,32 @@ impl SettingsStore {
         if self.settings.counter_mode != "turn" {
             self.settings.counter_mode = "fight".to_string();
         }
-        self.persist();
+        let _ = self.persist();
         self.settings.clone()
+    }
+
+    pub fn set_log_directory(&mut self, directory: Option<PathBuf>) -> Result<(), String> {
+        let previous = std::mem::replace(&mut self.settings.log_directory, directory);
+        if let Err(error) = self.persist() {
+            self.settings.log_directory = previous;
+            return Err(format!("No se pudo guardar la ubicación del registro. {error}"));
+        }
+        Ok(())
     }
 
     pub fn set_position(&mut self, x: i32, y: i32) {
         self.settings.hud_x = Some(x);
         self.settings.hud_y = Some(y);
-        self.persist();
+        let _ = self.persist();
     }
 
-    fn persist(&self) {
+    fn persist(&self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(dir) = self.path.parent() {
-            let _ = fs::create_dir_all(dir);
+            fs::create_dir_all(dir)?;
         }
         let tmp = self.path.with_extension("json.tmp");
-        if let Ok(text) = serde_json::to_string_pretty(&self.settings) {
-            if fs::write(&tmp, text).is_ok() {
-                let _ = fs::rename(&tmp, &self.path);
-            }
-        }
+        fs::write(&tmp, serde_json::to_string_pretty(&self.settings)?)?;
+        fs::rename(&tmp, &self.path)?;
+        Ok(())
     }
 }

@@ -1,5 +1,6 @@
 export interface NativeCombatSettings {
   hudEnabled: boolean;
+  logDirectory?: string | null;
   onlyOverWakfu: boolean;
   autoHideOutOfCombat?: boolean;
   autoHideSeconds?: number;
@@ -104,6 +105,7 @@ export interface NativeFight {
   victory: boolean;
   isNew: boolean;
   totalDamage: number;
+  observedDamage?: number;
   totalHealing: number;
   totalArmor: number;
   totalXp?: number;
@@ -125,6 +127,8 @@ export interface NativeCombatState {
   fights: NativeFight[];
   paused: boolean;
   logAvailable: boolean;
+  logSource?: string;
+  logPath?: string | null;
   turnOwner: string | null;
   turnDamage: number;
   settings: NativeCombatSettings;

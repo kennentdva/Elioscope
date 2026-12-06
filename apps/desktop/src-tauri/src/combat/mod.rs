@@ -1,5 +1,5 @@
 //! Elioscope native Rust Combat Engine (adapted from TakTik MIT, Copyright (c) 2026 Utruna).
-//! Coordinates real-time `wakfu.log` tailing, mid-fight Turn-1 recovery, saved fights,
+//! Coordinates real-time local log tailing, saved fights,
 //! hybrid Cloud/Local icon cache, OBS Browser Source server, and transparent click-through HUD.
 
 pub mod fight_recap;
@@ -13,7 +13,7 @@ pub mod saved_fights;
 pub mod settings;
 pub mod turn_tracker;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,22 +21,105 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use icons::{IconCacheStatus, IconCatalog, PackDownloadProgress};
-use log_reader::{default_wakfu_log_path, elioscope_data_dir, LogTail};
+use log_reader::{LogTail, default_wakfu_logs_dir, elioscope_data_dir, selected_wakfu_logs_dir};
 use overlay_server::{HudRequest, OverlayHub};
 use saved_fights::SavedFights;
 use settings::{CombatSettings, SettingsStore};
-use turn_tracker::TurnTracker;
+use turn_tracker::{TurnTracker, log_time_ms};
 
 const POLL_MS: u64 = 250;
+
+fn select_log_lines(
+    technical: Vec<String>,
+    chat: Vec<String>,
+    chat_available: bool,
+) -> Vec<String> {
+    if !chat_available {
+        return technical;
+    }
+    let mut selected: Vec<_> = technical
+        .into_iter()
+        .filter(|line| line.contains(" - [_FL_] fightId=") || line.contains(" - [FIGHT] End fight"))
+        .chain(chat.into_iter().filter(|line| {
+            elioscope_core::log_parser::is_combat_log_line(line)
+                || line.split_once(" - [").is_some_and(|(_, after)| {
+                    ["Información (juego)] ", "Information (jeu)] ", "Game Log] "]
+                        .iter()
+                        .any(|prefix| after.starts_with(prefix))
+                })
+        }))
+        .collect();
+    let reference = selected
+        .iter()
+        .find_map(|line| log_time_ms(line))
+        .unwrap_or_default();
+    selected.sort_by_key(|line| {
+        log_time_ms(line).map_or(i64::MAX, |clock| {
+            let distance = clock - reference;
+            (distance + 43_200_000).rem_euclid(86_400_000) - 43_200_000
+        })
+    });
+    selected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_damage_is_visible_without_a_roster_and_technical_mirrors_are_excluded() {
+        let hit = "12:05:01,200 - [Información (combate)] Jalató: -120 PdV (Fuego)";
+        let lines = select_log_lines(
+            vec![
+                format!("INFO {hit}"),
+                "INFO 12:05:02,000 - [FIGHT] End fight".into(),
+            ],
+            vec![
+                hit.into(),
+                "12:05:01,500 - [Comercio] Chat de prueba".into(),
+            ],
+            true,
+        );
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], hit);
+        let mut tracker = TurnTracker::new();
+        for line in lines {
+            tracker.process_raw_line(&line);
+        }
+        let icons = IconCatalog::load(std::path::PathBuf::from("unused-icons"));
+        let summary = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(summary["fights"][0]["totalDamage"], 0);
+        assert_eq!(summary["fights"][0]["observedDamage"], 120);
+    }
+}
 
 struct Core {
     tracker: TurnTracker,
     saved: SavedFights,
     settings: SettingsStore,
     tail: LogTail,
+    chat_tail: LogTail,
+    log_directory: Option<std::path::PathBuf>,
     recent_casts: VecDeque<Value>,
     paused: bool,
     log_available: bool,
+    chat_available: bool,
+}
+
+impl Core {
+    fn set_source(&mut self, directory: Option<std::path::PathBuf>) -> bool {
+        if self.log_directory == directory {
+            return false;
+        }
+        self.tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu.log")));
+        self.chat_tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu_chat.log")));
+        self.log_directory = directory;
+        self.chat_available = self.chat_tail.exists();
+        self.log_available = self.chat_available || self.tail.exists();
+        self.tracker.reset();
+        self.recent_casts.clear();
+        true
+    }
 }
 
 pub struct CombatState {
@@ -54,8 +137,11 @@ impl CombatState {
         let icons = Arc::new(IconCatalog::load(data_dir.join("icon-cache")));
         let saved = SavedFights::open(data_dir.join("saved_fights.json"));
         let settings = SettingsStore::open(data_dir.join("combat_settings.json"));
-        let tail = LogTail::new(default_wakfu_log_path());
-        let log_available = tail.exists();
+        let directory = settings.get().log_directory.or_else(default_wakfu_logs_dir);
+        let chat_tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu_chat.log")));
+        let tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu.log")));
+        let chat_available = chat_tail.exists();
+        let log_available = chat_available || tail.exists();
 
         Self {
             core: Mutex::new(Core {
@@ -63,9 +149,12 @@ impl CombatState {
                 saved,
                 settings,
                 tail,
+                chat_tail,
+                log_directory: directory,
                 recent_casts: VecDeque::new(),
                 paused: false,
                 log_available,
+                chat_available,
             }),
             icons,
             pack_progress: Arc::new(PackDownloadProgress::default()),
@@ -133,10 +222,10 @@ impl CombatState {
         let cfg = core.settings.get();
         let prefer_local = cfg.icon_mode == "local";
         let local_base = self.local_base();
-        let mut recap = core
-            .tracker
-            .recorder
-            .to_json(&self.icons, prefer_local, local_base.as_deref());
+        let mut recap =
+            core.tracker
+                .recorder
+                .to_json(&self.icons, prefer_local, local_base.as_deref());
         core.saved.merge_into(&mut recap);
         let port = self.overlay_port();
         let obs_url = if port > 0 {
@@ -152,6 +241,8 @@ impl CombatState {
             "fights": recap["fights"],
             "paused": core.paused,
             "logAvailable": core.log_available,
+            "logSource": if core.chat_available { "wakfu_chat.log" } else { "wakfu.log" },
+            "logPath": core.log_directory,
             "turnOwner": turn_owner,
             "turnDamage": turn_damage,
             "settings": cfg,
@@ -187,13 +278,13 @@ impl CombatState {
             .as_array()
             .and_then(|arr| arr.first())
             .cloned();
-        let (turn_owner, turn_damage, turn_heal, turn_armor, turn_active) =
-            match core.tracker.display_turn_state() {
-                Some((owner, _, dmg, heal, armor, active)) => {
-                    (Some(owner), dmg, heal, armor, active)
-                }
-                None => (None, 0, 0, 0, false),
-            };
+        let (turn_owner, turn_damage, turn_heal, turn_armor, turn_active) = match core
+            .tracker
+            .display_turn_state()
+        {
+            Some((owner, _, dmg, heal, armor, active)) => (Some(owner), dmg, heal, armor, active),
+            None => (None, 0, 0, 0, false),
+        };
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
         drop(core);
 
@@ -277,9 +368,11 @@ impl CombatState {
             }
         });
 
-        // Background log-tailing loop (recovers active fight from Turn 1 on first tick, then polls live)
+        // Follow only lines appended after launch. The technical log supplies
+        // roster markers and the chat file supplies messages when available.
         let app_for_tail = app.clone();
         tauri::async_runtime::spawn(async move {
+            let mut next_detection = std::time::Instant::now();
             loop {
                 let mut should_emit = false;
                 let mut new_casts: Vec<Value> = Vec::new();
@@ -287,10 +380,26 @@ impl CombatState {
                     let state = app_for_tail.state::<CombatState>();
                     let local_base = state.local_base();
                     let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
-                    core.log_available = core.tail.exists();
+                    if std::time::Instant::now() >= next_detection {
+                        next_detection = std::time::Instant::now() + Duration::from_secs(2);
+                        let directory = core
+                            .settings
+                            .get()
+                            .log_directory
+                            .or_else(default_wakfu_logs_dir);
+                        should_emit |= core.set_source(directory);
+                    }
+                    let chat_available = core.chat_tail.exists();
+                    let available = chat_available || core.tail.exists();
+                    should_emit |=
+                        available != core.log_available || chat_available != core.chat_available;
+                    core.log_available = available;
+                    core.chat_available = chat_available;
                     if !core.paused && core.log_available {
                         let prefer_local = core.settings.get().icon_mode == "local";
-                        let (lines, _rotated) = core.tail.poll_lines();
+                        let (technical, _) = core.tail.poll_lines();
+                        let (chat, _) = core.chat_tail.poll_lines();
+                        let lines = select_log_lines(technical, chat, chat_available);
                         for line in &lines {
                             if let Some(cast) = core.tracker.process_raw_line(line) {
                                 let icon_url = state
@@ -352,6 +461,28 @@ pub async fn combat_get_state(state: State<'_, CombatState>) -> Result<Value, St
 }
 
 #[tauri::command]
+pub async fn combat_set_log_location(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+    location: Option<String>,
+) -> Result<Value, String> {
+    let choice = location
+        .as_deref()
+        .map(|input| selected_wakfu_logs_dir(std::path::Path::new(input.trim().trim_matches('"'))))
+        .transpose()?;
+    let directory = choice.clone().or_else(default_wakfu_logs_dir);
+    {
+        let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+        core.settings.set_log_directory(choice)?;
+        core.set_source(directory);
+    }
+    state.push_overlay_snapshot();
+    let snapshot = state.full_state_json();
+    let _ = app.emit("combat:update", snapshot.clone());
+    Ok(snapshot)
+}
+
+#[tauri::command]
 pub async fn combat_set_paused(
     app: AppHandle,
     state: State<'_, CombatState>,
@@ -376,6 +507,7 @@ pub async fn combat_reset_session(
         core.tracker.reset();
         core.recent_casts.clear();
         core.tail.seek_to_end();
+        core.chat_tail.seek_to_end();
     }
     state.hub.clear_casts();
     state.push_overlay_snapshot();
@@ -457,7 +589,12 @@ pub async fn combat_update_settings(
     state.hub.broadcast_config(&updated);
     state.push_overlay_snapshot();
 
-    if updated.hud_enabled && !prev_hud {
+    if updated.hud_enabled
+        && (!prev_hud
+            || app
+                .get_webview_window(ingame_window::INGAME_WINDOW)
+                .is_none())
+    {
         ingame_window::open(&app)?;
     } else if !updated.hud_enabled && prev_hud {
         ingame_window::close(&app);

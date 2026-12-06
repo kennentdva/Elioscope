@@ -4,7 +4,7 @@ use elioscope_core::{
     log_parser::is_combat_or_reward_log_line, market_ledger::Record, market_log::sale_notices,
 };
 use serde::Serialize;
-use std::{fs::File, io::Read, path::PathBuf};
+use std::{fs::File, io::Read};
 
 const MAX_BYTES: u64 = 25_000_000;
 mod combat;
@@ -36,13 +36,11 @@ pub struct LiveCombatSnapshot {
     pub log_available: bool,
 }
 
-fn wakfu_logs_dir() -> Result<PathBuf, String> {
-    let root = std::env::var_os("APPDATA").ok_or("Falta la carpeta de datos de Windows.")?;
-    Ok(PathBuf::from(root).join("zaap/gamesLogs/wakfu/logs"))
-}
-
 fn read_log_file(filename: &str) -> Result<Vec<u8>, String> {
-    let path = wakfu_logs_dir()?.join(filename);
+    let local = combat::log_reader::elioscope_data_dir().join("combat_settings.json");
+    let path = combat::settings::SettingsStore::open(local).get().log_directory
+        .or_else(combat::log_reader::default_wakfu_logs_dir)
+        .ok_or("Falta la carpeta de datos de Windows.")?.join(filename);
     let file = File::open(path)
         .map_err(|_| format!("No se pudo abrir {filename} en la carpeta de Ankama Launcher."))?;
     let mut bytes = Vec::new();
@@ -411,6 +409,7 @@ fn main() {
         updater::updater_check,
         updater::updater_install_and_restart,
         combat::combat_get_state,
+        combat::combat_set_log_location,
         combat::combat_set_paused,
         combat::combat_reset_session,
         combat::combat_save_fight,
@@ -435,6 +434,7 @@ fn main() {
         updater::updater_check,
         updater::updater_install_and_restart,
         combat::combat_get_state,
+        combat::combat_set_log_location,
         combat::combat_set_paused,
         combat::combat_reset_session,
         combat::combat_save_fight,

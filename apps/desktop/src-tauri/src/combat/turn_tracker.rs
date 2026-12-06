@@ -410,6 +410,7 @@ impl TurnTracker {
             if amount == 0 {
                 return None;
             }
+            self.recorder.observe_damage(amount);
             let tags = parse_tags(&damage[3]);
             let turn_owner = self.turn.as_ref().map(|t| t.character_name.clone());
             let owner_is_ally = turn_owner
