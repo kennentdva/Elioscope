@@ -133,7 +133,7 @@ export default function Builder() {
   const [purchaseSlot, setPurchaseSlot] = useState(0);
   const [price, setPrice] = useState('');
   const [recording, setRecording] = useState(false);
-  const [palette, setPalette] = useState<Palette>('astrub');
+  const [palette, setPalette] = useState<Palette>('wakfu');
   const [desktop, setDesktop] = useState(false);
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [titleDraft, setTitleDraft] = useState(initialWorkspace.title);
@@ -165,7 +165,7 @@ export default function Builder() {
   useEffect(() => {
     setDesktop(Boolean(window.__TAURI__?.core));
     try {
-      const stored = localStorage.getItem('elioscope-palette');
+      const stored = localStorage.getItem('elioscope-theme');
       if (stored && Object.hasOwn(palettes, stored)) setPalette(stored as Palette);
     } catch { /* The default palette is available without local storage. */ }
   }, []);
@@ -184,7 +184,7 @@ export default function Builder() {
 
   function changePalette(palette: Palette) {
     setPalette(palette);
-    try { localStorage.setItem('elioscope-palette', palette); } catch { /* Keep the preference for this session. */ }
+    try { localStorage.setItem('elioscope-theme', palette); } catch { /* Keep the preference for this session. */ }
   }
 
   function filterSlot(id: number) {

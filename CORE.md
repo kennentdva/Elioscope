@@ -15,7 +15,7 @@ Tactical Builder, Market Analytics & Live Overlay for Wakfu. Objetivo operativo 
 ## Comandos
 
 - `pnpm install --frozen-lockfile` instala las dependencias del workspace con Node.js 24 y pnpm 11.
-- `pnpm test` ejecuta las pruebas de ingesta, catálogo del solver y lógica web/WASM (`scripts/*.test.ts` y `apps/web/app/*.test.ts`, 40 pruebas).
+- `pnpm test` ejecuta las pruebas de ingesta, catálogo del solver y lógica web/WASM (`scripts/*.test.ts` y `apps/web/app/*.test.ts`, 41 pruebas).
 - `pnpm --filter @elioscope/web dev` levanta la interfaz web local en `http://localhost:3000` (empaquetando antes WASM y el índice `catalog-index.json` desde `apps/web/public/gamedata/`).
 - `pnpm --filter @elioscope/web build` genera la exportación estática en `apps/web/out/`.
 - `pnpm sync:ankama` genera un snapshot en `apps/web/public/gamedata/<version>/` a partir del CDN oficial. Incluye ingredientes y resultados por receta. El directorio de cada versión se publica localmente tras validar todas las descargas. El rollback estático consiste en volver a servir un snapshot anterior.
@@ -93,6 +93,7 @@ Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at`
 - [x] Eliminación segura en historial de mercado y aplicación de crafteo al stock. El historial confirmado permite deshacer compras, ventas detalladas y avisos agregados con confirmación en dos pasos, revirtiendo existencias rastreadas, retirando asignaciones huérfanas y bloqueando borrar avisos con ventas conciliadas (validado por WASM antes de confirmar en IndexedDB). En «Oficios → Plan paso a paso», se añadieron «Copiar faltantes» y «Aplicar crafteo a mi stock» cuando la tanda está cubierta al 100%.
 - [x] Oficios, procedencia de recolección y planos 1.94. `stage-engine.mjs` cruza `collectibleResources.json`, `harvestLoots.json` y `blueprints.json` de 1.94.3.65 (347 recursos recolectables y 221 recetas con plano), marcando origen de recolección en faltantes/buscador, priorizando materiales auto-recolectables en «Ruta más cómoda» y ocultando recetas con plano por defecto.
 - [x] Sprint 3, seguimiento de sesiones en vivo y modo overlay pasivo en escritorio. `read_combat_log_delta` lee solo bytes nuevos de `wakfu_chat.log` con detección de rotación, `CombatAnalyzer` ofrece seguimiento en vivo cada 3 s y guardado en 1 clic hacia el Diario local, y la barra superior en escritorio permite fijar la ventana siempre encima (`set_always_on_top`).
+- [x] Combate v1.0 y tema Krosmoz (Wakfu). Nueva paleta predeterminada **Krosmoz (Wakfu)** (obsidiana, cian Wakfu `#38e4d8`, bronce dorado `#e6c173` y colores elementales oficiales Fuego/Agua/Tierra/Aire/Luz/Stasis). `log_parser.rs` (WASM recompilado) incorpora `timestamp_ms`, `Anticipación/Block`, `Robo de vida`, `Invocaciones` y `Botín/Kamas` de fin de combate en ES/EN/FR. `analyzeCombatSession` agrupa por combate y turno con atribución de invocaciones, desglose por hechizo, línea de turnos y modo **Mini HUD** compacto para overlay.
 - [ ] Sprint 3. SQLite integrado directo en escritorio (además de JSON/CLI) y ventanas independientes.
 - [ ] Sprint 4. Telemetría opt-in, auditoría de privacidad y publicación comunitaria.
 

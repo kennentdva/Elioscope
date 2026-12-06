@@ -1,7 +1,12 @@
 import { Axe, Circle, Footprints, Gem, Heart, Layers3, Link2, Mountain, PawPrint, Shield, Shirt, Sparkles, Swords, Watch, Wind } from 'lucide-react';
 import { slotNames, type BuildResult } from './builder-data';
 
-export const palettes = { astrub: 'Bosque de Astrub', brakmar: 'Forja de Brâkmar', moon: 'Isla de Moon' } as const;
+export const palettes = {
+  wakfu: 'Krosmoz (Wakfu)',
+  moon: 'Isla de Moon',
+  brakmar: 'Forja de Brâkmar',
+  astrub: 'Bosque de Astrub',
+} as const;
 export type Palette = keyof typeof palettes;
 
 const equipmentIcons: Record<number, typeof Shield> = {

@@ -2,7 +2,7 @@
 
 ## TakTik
 
-Formatos de lanzamiento adaptados de log_lang.rs y turn_tracker.rs.
+Formatos de lanzamiento, seguimiento de turnos y resumen de combate adaptados de log_lang.rs, turn_tracker.rs y fight_recap.rs.
 https://github.com/Utruna/TakTik/tree/2694289a41ecfa7fe27d61ebe3ccdf96db2631a1
 
 MIT License

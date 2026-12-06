@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use elioscope_core::{
-    log_parser::is_combat_log_line, market_ledger::Record, market_log::sale_notices,
+    log_parser::is_combat_or_reward_log_line, market_ledger::Record, market_log::sale_notices,
 };
 use serde::Serialize;
 use std::{fs::File, io::Read, path::PathBuf};
@@ -55,7 +55,7 @@ fn extract_combat_lines(bytes: &[u8]) -> String {
         let Ok(text) = std::str::from_utf8(line) else {
             continue;
         };
-        if is_combat_log_line(text.trim_end_matches(['\r', '\n'])) {
+        if is_combat_or_reward_log_line(text.trim_end_matches(['\r', '\n'])) {
             combat.push_str(text);
         }
     }

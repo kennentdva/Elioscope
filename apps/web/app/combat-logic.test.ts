@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
+  analyzeCombatSession,
   analyzeCombatText,
+  buildFightJournalInput,
   buildSessionJournalInput,
   computeAttackMetrics,
   computeSurvivability,
   sampleCombatLog,
+  sampleRichFightLog,
   truncateLogPreview,
 } from './combat-logic.ts';
 
@@ -143,4 +146,40 @@ test('buildSessionJournalInput summarizes combats, damage, casts and XP for Diar
   assert.equal(draft.durationMin, 14);
   assert.ok(draft.notes.includes('1 combates'));
   assert.ok(draft.notes.includes('4 golpes'));
+});
+
+test('analyzeCombatSession attributes direct turn damage, summons, spells, blocks, support, loot and kamas', async () => {
+  const engine = await loadWasmEngine();
+  const session = analyzeCombatSession(engine, sampleRichFightLog);
+
+  assert.equal(session.fights.length, 1);
+  const fight = session.fights[0];
+  assert.equal(fight.ended, true);
+  assert.equal(fight.victory, true);
+  assert.equal(fight.kamas, 2400);
+  assert.deepEqual(fight.loot, [{ item: 'Lana de Jalató Real', quantity: 3 }]);
+  assert.equal(fight.totalBlocks, 1);
+  assert.equal(fight.durationSec, 13);
+
+  // Ada dealt 1480 + 890 + 340 (Conejo summon!) + 1620 = 4330 PdV
+  const ada = fight.fighters.find(f => f.name === 'Ada');
+  assert.ok(ada);
+  assert.equal(ada.damageDealt, 4330);
+  assert.equal(ada.damageTaken, 420);
+  assert.equal(ada.healingGiven, 310); // lifesteal credited to self
+  assert.equal(ada.healingReceived, 830); // 310 lifesteal + 520 from Lia
+  assert.equal(ada.armorReceived, 1600);
+  assert.deepEqual(ada.summons, ['Conejo']);
+  assert.equal(ada.spells.find(s => s.spell === 'Flujo de energía')?.damage, 3100);
+
+  // Lia gave 520 heal + 1600 armor during her turn
+  const lia = fight.fighters.find(f => f.name === 'Lia');
+  assert.ok(lia);
+  assert.equal(lia.healingGiven, 520);
+  assert.equal(lia.armorGiven, 1600);
+
+  const journalDraft = buildFightJournalInput(fight, 'Jalató Real');
+  assert.equal(journalDraft.outcome, 'victory');
+  assert.equal(journalDraft.kamasLoot, 2400);
+  assert.ok(journalDraft.notes.includes('Top DPS: Ada'));
 });

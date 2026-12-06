@@ -1,4 +1,6 @@
 //! Passive parsing for one trusted local Wakfu log stream.
+//! Multilingual combat/reward sentence formats adapted from TakTik (MIT).
+//! Copyright (c) 2026 Utruna. See THIRD_PARTY_NOTICES.md.
 
 use serde::Serialize;
 use std::{collections::HashMap, str::Utf8Error};
@@ -24,6 +26,7 @@ pub enum Element {
     Air,
     Light,
     Stasis,
+    Neutral,
     Chromatic,
 }
 
@@ -39,9 +42,15 @@ pub enum EventKind {
         spell: String,
         critical: bool,
     },
+    Summon {
+        summoner: String,
+        summon: Option<String>,
+    },
     HealingReceived {
         target: String,
         amount: u32,
+        #[serde(default)]
+        lifesteal: bool,
     },
     ArmorRecorded {
         target: String,
@@ -56,6 +65,13 @@ pub enum EventKind {
     },
     TurnSkipped {
         target: String,
+    },
+    LootPicked {
+        item: String,
+        quantity: u32,
+    },
+    KamasWon {
+        amount: u64,
     },
     StateApplied {
         source: Option<String>,
@@ -76,12 +92,17 @@ pub enum EventKind {
         amount: u32,
         element: Option<Element>,
         effect: Option<String>,
+        #[serde(default)]
+        blocked: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tag: Option<String>,
     },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct LogEvent {
     pub language: Language,
+    pub timestamp_ms: u64,
     #[serde(flatten)]
     pub event: EventKind,
 }
@@ -131,7 +152,14 @@ impl LogParser {
     }
 
     pub fn parse_line(&mut self, line: &str) -> Option<LogEvent> {
-        let (channel, body) = combat_body(line)?;
+        let (timestamp_ms, channel, body) = log_record(line)?;
+        if let Some((language, event)) = game_reward_event(channel, body) {
+            return Some(LogEvent {
+                language,
+                timestamp_ms,
+                event,
+            });
+        }
         let language = match channel {
             "Información (combate)" => Language::Es,
             "Informação (combate)" => Language::Pt,
@@ -149,7 +177,9 @@ impl LogParser {
             EventKind::RoundStarted { round }
         } else if let Some(event) = spell_cast(body, language) {
             event
-        } else if let Some(event) = spanish_combat_message(body, language) {
+        } else if let Some(event) = summon_event(body, language) {
+            event
+        } else if let Some(event) = combat_support_or_turn_message(body, language) {
             event
         } else if let Some(event) = self.state_event(body, language) {
             event
@@ -158,7 +188,11 @@ impl LogParser {
         } else {
             self.damage(body, language)?
         };
-        Some(LogEvent { language, event })
+        Some(LogEvent {
+            language,
+            timestamp_ms,
+            event,
+        })
     }
 
     fn state_event(&mut self, body: &str, language: Language) -> Option<EventKind> {
@@ -252,17 +286,24 @@ impl LogParser {
         let mut element = None;
         let mut effect = None;
         let mut source = None;
+        let mut blocked = false;
+        let mut tag = None;
         while !groups.is_empty() {
             let (group, remaining) = groups.strip_prefix('(')?.split_once(')')?;
-            let key = group.to_lowercase();
-            if let Some(found) = parse_element(&key) {
+            let group_trimmed = group.trim();
+            let key = group_trimmed.to_lowercase();
+            if is_block_tag(&key) {
+                blocked = true;
+            } else if let Some(found) = parse_element_tag(&key) {
                 element = element.or(Some(found));
-            } else if effect.is_none() && label(group).is_some() {
+            } else if label(group_trimmed).is_some() {
                 let state_owner = self.states.get(&(target.clone(), key.clone()));
                 let placed_owner = self.placed.get(&key).and_then(Option::as_ref);
-                if state_owner.is_some() || self.placed.contains_key(&key) {
+                if effect.is_none() && (state_owner.is_some() || self.placed.contains_key(&key)) {
                     source = state_owner.or(placed_owner).cloned();
-                    effect = Some(group.to_owned());
+                    effect = Some(group_trimmed.to_owned());
+                } else if tag.is_none() && !is_crit_tag(&key) {
+                    tag = Some(group_trimmed.to_owned());
                 }
             }
             groups = remaining.trim_start();
@@ -273,6 +314,8 @@ impl LogParser {
             amount,
             element,
             effect,
+            blocked,
+            tag,
         })
     }
 }
@@ -288,6 +331,17 @@ fn combat_body(line: &str) -> Option<(&str, &str)> {
 
 pub fn is_combat_log_line(line: &str) -> bool {
     combat_body(line).is_some()
+}
+
+/// True for recognized combat channel lines plus post-fight loot/kamas lines on the game channel.
+pub fn is_combat_or_reward_log_line(line: &str) -> bool {
+    let Some((_, channel, body)) = log_record(line) else {
+        return false;
+    };
+    matches!(
+        channel,
+        "Información (combate)" | "Informação (combate)" | "Information (combat)" | "Fight Log"
+    ) || game_reward_event(channel, body).is_some()
 }
 
 pub(crate) fn log_record(line: &str) -> Option<(u64, &str, &str)> {
@@ -331,6 +385,12 @@ fn is_french(body: &str) -> bool {
         || body.starts_with("Combat terminé")
         || [
             " PV",
+            " Armure",
+            " points d'XP",
+            " reportée",
+            " reportées",
+            "Passe son tour",
+            "Invoque ",
             "l'état",
             "l’état",
             " pose le glyphe ",
@@ -341,13 +401,54 @@ fn is_french(body: &str) -> bool {
         .any(|key| body.contains(key))
 }
 
+fn game_reward_event(channel: &str, body: &str) -> Option<(Language, EventKind)> {
+    let language = match channel {
+        "Información (juego)" => Language::Es,
+        "Game Log" => Language::En,
+        "Information (jeu)" => Language::Fr,
+        _ => return None,
+    };
+    let body = body.trim_end();
+    let loot_prefixes: &[&str] = match language {
+        Language::Es => &["Has recogido "],
+        Language::En => &["You have picked up "],
+        Language::Fr => &["Vous avez ramassé ", "Vous avez ramasse "],
+        Language::Pt => return None,
+    };
+    for prefix in loot_prefixes {
+        if let Some(rest) = body.strip_prefix(prefix) {
+            let (qty_text, item_text) = rest.split_once("x ")?;
+            let quantity = damage_amount(qty_text.trim(), language)?;
+            let item = label(item_text.trim().trim_end_matches('.'))?.to_owned();
+            return Some((language, EventKind::LootPicked { item, quantity }));
+        }
+    }
+    let kamas_prefixes: &[&str] = match language {
+        Language::Es => &["Has ganado "],
+        Language::En => &["You've earned ", "You’ve earned "],
+        Language::Fr => &["Vous avez gagné ", "Vous avez gagne "],
+        Language::Pt => return None,
+    };
+    for prefix in kamas_prefixes {
+        if let Some(rest) = body.strip_prefix(prefix) {
+            let trimmed = rest.trim_end_matches('.');
+            let amount_text = trimmed
+                .strip_suffix(" kamas")
+                .or_else(|| trimmed.strip_suffix(" kama"))?;
+            let amount = grouped_amount(amount_text.trim(), language)?;
+            return Some((language, EventKind::KamasWon { amount }));
+        }
+    }
+    None
+}
+
 // Adapted from TakTik's MIT-licensed log_lang.rs and turn_tracker.rs.
 // Copyright (c) 2026 Utruna. See THIRD_PARTY_NOTICES.md.
 fn spell_cast(body: &str, language: Language) -> Option<EventKind> {
     let (marker, critical_tags) = match language {
         Language::Es => (" lanza el hechizo ", &[" (Crítico)", " (Críticos)"][..]),
         Language::En => (" casts ", &[" (Critical)"][..]),
-        Language::Fr => (" lance le sort ", &[" (Critiques)"][..]),
+        Language::Fr => (" lance le sort ", &[" (Critiques)", " (Critique)"][..]),
         Language::Pt => return None,
     };
     let (caster, spell) = body.split_once(marker)?;
@@ -365,17 +466,55 @@ fn spell_cast(body: &str, language: Language) -> Option<EventKind> {
     })
 }
 
-// Spanish log formats adapted from TakTik's MIT-licensed log_lang.rs and
-// checked against local logs. Copyright (c) 2026 Utruna.
-fn spanish_combat_message(body: &str, language: Language) -> Option<EventKind> {
-    if language != Language::Es {
-        return None;
+fn summon_event(body: &str, language: Language) -> Option<EventKind> {
+    let (summoner, message) = body.trim_end().split_once(": ")?;
+    let summoner = label(summoner)?.to_owned();
+    let (named_prefix, generic_prefix) = match language {
+        Language::Es => ("Invoca un(a) ", "Invoca "),
+        Language::En => ("Summons a(n) ", "Summons "),
+        Language::Fr => ("Invoque un(e) ", "Invoque "),
+        Language::Pt => return None,
+    };
+    if let Some(name) = message.strip_prefix(named_prefix) {
+        let cleaned = label(name.trim_end_matches('.'))?.to_owned();
+        return Some(EventKind::Summon {
+            summoner,
+            summon: Some(cleaned),
+        });
     }
+    if message.starts_with(generic_prefix) {
+        return Some(EventKind::Summon {
+            summoner,
+            summon: None,
+        });
+    }
+    None
+}
+
+fn combat_support_or_turn_message(body: &str, language: Language) -> Option<EventKind> {
     let body = body.trim_end();
-    for suffix in [
-        " segundo devuelto para el siguiente turno.",
-        " segundos devueltos para el siguiente turno.",
-    ] {
+    let carried_suffixes: &[&str] = match language {
+        Language::Es => &[
+            " segundo devuelto para el siguiente turno.",
+            " segundos devueltos para el siguiente turno.",
+            " segundo devuelto para el siguiente turno",
+            " segundos devueltos para el siguiente turno",
+        ],
+        Language::En => &[
+            " second carried over to the next turn.",
+            " seconds carried over to the next turn.",
+            " second carried over to the next turn",
+            " seconds carried over to the next turn",
+        ],
+        Language::Fr => &[
+            " seconde reportée pour le tour suivant.",
+            " secondes reportées pour le tour suivant.",
+            " seconde reportee pour le tour suivant.",
+            " secondes reportees pour le tour suivant.",
+        ],
+        Language::Pt => &[],
+    };
+    for suffix in carried_suffixes {
         if let Some(seconds) = body.strip_suffix(suffix) {
             if !seconds.is_empty() && seconds.bytes().all(|byte| byte.is_ascii_digit()) {
                 return Some(EventKind::TurnTimeCarried {
@@ -387,14 +526,26 @@ fn spanish_combat_message(body: &str, language: Language) -> Option<EventKind> {
     }
     let (target, message) = body.split_once(": ")?;
     let target = label(target)?;
-    if matches!(message, "Pasa su turno" | "Pasa su turno.") {
+    let skipped = match language {
+        Language::Es => matches!(message, "Pasa su turno" | "Pasa su turno."),
+        Language::En => matches!(message, "Misses a turn" | "Misses a turn."),
+        Language::Fr => matches!(message, "Passe son tour" | "Passe son tour."),
+        Language::Pt => false,
+    };
+    if skipped {
         return Some(EventKind::TurnSkipped {
             target: target.to_owned(),
         });
     }
+    let xp_marker = match language {
+        Language::Es => " puntos de XP",
+        Language::En => " XP points",
+        Language::Fr => " points d'XP",
+        Language::Pt => return None,
+    };
     if let Some((amount, tail)) = message
         .strip_prefix('+')
-        .and_then(|value| value.split_once(" puntos de XP"))
+        .and_then(|value| value.split_once(xp_marker))
     {
         if tail.is_empty() || tail.starts_with('.') {
             return Some(EventKind::ExperienceGained {
@@ -404,21 +555,39 @@ fn spanish_combat_message(body: &str, language: Language) -> Option<EventKind> {
         }
         return None;
     }
+    let hp_unit = match language {
+        Language::Es => " PdV",
+        Language::En => " HP",
+        Language::Fr => " PV",
+        Language::Pt => return None,
+    };
     if let Some((amount, tail)) = message
         .strip_prefix('+')
-        .and_then(|value| value.split_once(" PdV"))
+        .and_then(|value| value.split_once(hp_unit))
     {
         if annotated_value(tail) {
+            let lifesteal = is_lifesteal_tail(tail);
             return Some(EventKind::HealingReceived {
                 target: target.to_owned(),
                 amount: damage_amount(amount, language)?,
+                lifesteal,
             });
         }
         return None;
     }
-    let (amount, tail) = message
-        .split_once(" Armadura")
-        .or_else(|| message.split_once(" armadura"))?;
+    let armor_split = match language {
+        Language::Es => message
+            .split_once(" Armadura")
+            .or_else(|| message.split_once(" armadura")),
+        Language::En => message
+            .split_once(" Armor")
+            .or_else(|| message.split_once(" armor")),
+        Language::Fr => message
+            .split_once(" Armure")
+            .or_else(|| message.split_once(" armure")),
+        Language::Pt => None,
+    };
+    let (amount, tail) = armor_split?;
     if !annotated_value(tail) {
         return None;
     }
@@ -426,6 +595,27 @@ fn spanish_combat_message(body: &str, language: Language) -> Option<EventKind> {
         target: target.to_owned(),
         amount: damage_amount(amount, language)?,
     })
+}
+
+fn is_lifesteal_tail(tail: &str) -> bool {
+    let lower = tail.to_lowercase();
+    lower.contains("robo de vida")
+        || lower.contains("health steal")
+        || lower.contains("vol de vie")
+}
+
+fn is_block_tag(lower: &str) -> bool {
+    matches!(
+        lower,
+        "¡anticipación!" | "anticipación" | "block!" | "parade !" | "parade!"
+    )
+}
+
+fn is_crit_tag(lower: &str) -> bool {
+    matches!(
+        lower,
+        "crítico" | "críticos" | "critical" | "critique" | "critiques"
+    )
 }
 
 fn annotated_value(mut tail: &str) -> bool {
@@ -443,14 +633,16 @@ fn annotated_value(mut tail: &str) -> bool {
 
 fn combat_ended(body: &str, language: Language) -> bool {
     let body = body.trim_end();
-    let marker = match language {
-        Language::Es => "Combate terminado",
-        Language::En => "Combat ended",
-        Language::Fr => "Combat terminé",
-        Language::Pt => "Combate terminado",
+    let markers: &[&str] = match language {
+        Language::Es => &["Combate terminado"],
+        Language::En => &["Combat ended", "The fight is over"],
+        Language::Fr => &["Combat terminé"],
+        Language::Pt => &["Combate terminado"],
     };
-    body.strip_prefix(marker)
-        .is_some_and(|tail| matches!(tail, "" | ".") || tail.starts_with(", "))
+    markers.iter().any(|marker| {
+        body.strip_prefix(marker)
+            .is_some_and(|tail| matches!(tail, "" | ".") || tail.starts_with(", "))
+    })
 }
 
 fn round_number(body: &str, language: Language) -> Option<u32> {
@@ -499,14 +691,16 @@ fn grouped_amount(text: &str, language: Language) -> Option<u64> {
     (amount > 0 && amount < (1 << 53)).then_some(amount)
 }
 
-fn parse_element(text: &str) -> Option<Element> {
-    Some(match text {
+fn parse_element_tag(text: &str) -> Option<Element> {
+    let base = text.split(" - ").next().unwrap_or(text).trim();
+    Some(match base {
         "fuego" | "fire" | "feu" | "fogo" => Element::Fire,
         "agua" | "water" | "eau" | "água" => Element::Water,
         "tierra" | "earth" | "terre" | "terra" => Element::Earth,
         "aire" | "air" | "ar" => Element::Air,
         "luz" | "light" | "lumière" => Element::Light,
         "stasis" => Element::Stasis,
+        "neutral" | "neutro" | "neutre" => Element::Neutral,
         "cromático" | "chromatic" | "chromatique" => Element::Chromatic,
         _ => return None,
     })
