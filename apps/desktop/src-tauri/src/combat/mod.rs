@@ -298,27 +298,30 @@ impl CombatState {
 }
 
 #[tauri::command]
-pub fn combat_get_state(state: State<'_, CombatState>) -> Value {
-    state.full_state_json()
+pub async fn combat_get_state(state: State<'_, CombatState>) -> Result<Value, String> {
+    Ok(state.full_state_json())
 }
 
 #[tauri::command]
-pub fn combat_set_paused(
+pub async fn combat_set_paused(
     app: AppHandle,
     state: State<'_, CombatState>,
     paused: bool,
-) -> Value {
+) -> Result<Value, String> {
     {
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
         core.paused = paused;
     }
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
-    snap
+    Ok(snap)
 }
 
 #[tauri::command]
-pub fn combat_reset_session(app: AppHandle, state: State<'_, CombatState>) -> Value {
+pub async fn combat_reset_session(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+) -> Result<Value, String> {
     {
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
         core.tracker.reset();
@@ -329,11 +332,11 @@ pub fn combat_reset_session(app: AppHandle, state: State<'_, CombatState>) -> Va
     state.push_overlay_snapshot();
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
-    snap
+    Ok(snap)
 }
 
 #[tauri::command]
-pub fn combat_save_fight(
+pub async fn combat_save_fight(
     app: AppHandle,
     state: State<'_, CombatState>,
     fight_id: u64,
@@ -362,11 +365,11 @@ pub fn combat_save_fight(
 }
 
 #[tauri::command]
-pub fn combat_delete_fight(
+pub async fn combat_delete_fight(
     app: AppHandle,
     state: State<'_, CombatState>,
     id: String,
-) -> Value {
+) -> Result<Value, String> {
     {
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(rest) = id.strip_prefix("saved-") {
@@ -383,11 +386,12 @@ pub fn combat_delete_fight(
     state.push_overlay_snapshot();
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
-    snap
+    Ok(snap)
 }
 
+// Async: creating a WebviewWindow from a sync Tauri command deadlocks WebView2 on Windows!
 #[tauri::command]
-pub fn combat_update_settings(
+pub async fn combat_update_settings(
     app: AppHandle,
     state: State<'_, CombatState>,
     next: CombatSettings,
@@ -416,11 +420,11 @@ pub fn combat_update_settings(
 }
 
 #[tauri::command]
-pub fn combat_apply_hud_preset(
+pub async fn combat_apply_hud_preset(
     app: AppHandle,
     state: State<'_, CombatState>,
     preset: String,
-) -> Value {
+) -> Result<Value, String> {
     let mut next = state.settings();
     next.apply_preset(&preset);
     let updated = state
@@ -432,11 +436,13 @@ pub fn combat_apply_hud_preset(
     state.hub.broadcast_config(&updated);
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
-    snap
+    Ok(snap)
 }
 
 #[tauri::command]
-pub fn combat_download_icon_pack(state: State<'_, CombatState>) -> Result<IconCacheStatus, String> {
+pub async fn combat_download_icon_pack(
+    state: State<'_, CombatState>,
+) -> Result<IconCacheStatus, String> {
     state
         .icons
         .spawn_download_pack(Arc::clone(&state.pack_progress))?;
@@ -445,21 +451,26 @@ pub fn combat_download_icon_pack(state: State<'_, CombatState>) -> Result<IconCa
 }
 
 #[tauri::command]
-pub fn combat_icon_cache_status(state: State<'_, CombatState>) -> IconCacheStatus {
+pub async fn combat_icon_cache_status(
+    state: State<'_, CombatState>,
+) -> Result<IconCacheStatus, String> {
     let mode = state.settings().icon_mode;
-    state.icons.status(&mode, &state.pack_progress)
+    Ok(state.icons.status(&mode, &state.pack_progress))
 }
 
 #[tauri::command]
-pub fn combat_parse_manual_log(state: State<'_, CombatState>, text: String) -> Value {
+pub async fn combat_parse_manual_log(
+    state: State<'_, CombatState>,
+    text: String,
+) -> Result<Value, String> {
     let mut tracker = TurnTracker::new();
     for line in text.lines() {
         tracker.process_raw_line(line);
     }
     let cfg = state.settings();
-    tracker.recorder.to_json(
+    Ok(tracker.recorder.to_json(
         &state.icons,
         cfg.icon_mode == "local",
         state.local_base().as_deref(),
-    )
+    ))
 }

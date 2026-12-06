@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Allow Elioscope main window to use Tauri core commands, events, and window controls.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

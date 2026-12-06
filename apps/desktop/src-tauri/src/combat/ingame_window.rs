@@ -47,7 +47,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         .parse()
         .map_err(|_| "URL de HUD inválida.")?;
 
-    let mut builder = WebviewWindowBuilder::new(app, INGAME_WINDOW, WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, INGAME_WINDOW, WebviewUrl::External(url))
         .title("Elioscope HUD")
         .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
         .decorations(false)
@@ -57,7 +57,10 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .resizable(false)
         .focused(false)
-        .visible(false);
+        .focusable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .closable(false);
 
     let saved_pos = {
         let s = state.settings();
@@ -67,26 +70,22 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         }
     };
 
-    if let Some((x, y)) = saved_pos {
-        builder = builder.position(f64::from(x), f64::from(y));
-    }
-
     let window = builder
         .build()
         .map_err(|e| format!("No se pudo abrir la ventana HUD: {e}"))?;
 
     let _ = window.set_ignore_cursor_events(true);
 
-    // Default position: right-middle edge (below Turn/Stasis badge, above timeline)
-    if saved_pos.is_none() {
-        if let Ok(Some(mon)) = window.current_monitor() {
-            let area = mon.work_area();
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let w_px = (DEFAULT_WIDTH * scale).round() as i32;
-            let x = area.position.x + area.size.width as i32 - w_px - 18;
-            let y = area.position.y + ((area.size.height as f64) * 0.16).round() as i32;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
-        }
+    if let Some((x, y)) = saved_pos {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    } else if let Ok(Some(mon)) = window.current_monitor() {
+        // Default position: right-middle edge (below Turn/Stasis badge, above timeline)
+        let area = mon.work_area();
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let w_px = (DEFAULT_WIDTH * scale).round() as i32;
+        let x = area.position.x + area.size.width as i32 - w_px - 18;
+        let y = area.position.y + ((area.size.height as f64) * 0.16).round() as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 
     foreground::set_shown(&window, true);
