@@ -52,4 +52,73 @@ if (latest) {
     JSON.stringify({ version, items: reviewable }),
     'utf8',
   );
+
+  // Stage compact professions/recipes index for the Oficios tab (combining items + jobsItems).
+  const recipes = await readJson('recipes');
+  let jobsItems = [];
+  for (const candidate of [
+    new URL('jobsItems.json', snap),
+    new URL(`../../../target/ankama-source/${latest}/jobsItems.json`, import.meta.url),
+  ]) {
+    try {
+      jobsItems = JSON.parse(await readFile(candidate, 'utf8'));
+      break;
+    } catch (error) {
+      if (!error || typeof error !== 'object' || error.code !== 'ENOENT') throw error;
+    }
+  }
+  const cleanTitle = (value) => value.replace(/\{\[~1\]\?([^:}]*):([^}]*)\}/g, '$2').trim();
+  const itemMeta = new Map();
+  for (const entry of jobsItems) {
+    const def = entry.definition ?? entry;
+    const rawName = entry.title?.es ?? entry.title?.en ?? entry.title?.fr ?? entry.name?.es ?? entry.name?.en;
+    if (!Number.isSafeInteger(def.id)) continue;
+    itemMeta.set(def.id, {
+      id: def.id,
+      name: rawName ? cleanTitle(rawName) : `Objeto ${def.id}`,
+      ...(def.graphicParameters?.gfxId ? { gfx_id: def.graphicParameters.gfxId } : {}),
+      level: Number.isSafeInteger(def.level) ? def.level : 0,
+      rarity: Number.isSafeInteger(def.rarity) ? def.rarity : 0,
+    });
+  }
+  for (const entry of items) {
+    const rawName = entry.name?.es ?? entry.name?.en ?? entry.name?.fr;
+    itemMeta.set(entry.id, {
+      id: entry.id,
+      name: rawName ? cleanTitle(rawName) : `Objeto ${entry.id}`,
+      ...(entry.gfxId ? { gfx_id: entry.gfxId } : {}),
+      level: Number.isSafeInteger(entry.level) ? entry.level : 0,
+      rarity: Number.isSafeInteger(entry.baseParameters?.rarity) ? entry.baseParameters.rarity : 0,
+    });
+  }
+  const referencedIds = new Set();
+  const compactRecipes = [];
+  for (const recipe of recipes) {
+    if (!Array.isArray(recipe.results) || recipe.results.length !== 1) continue;
+    const [result] = recipe.results;
+    const ingredients = (recipe.ingredients ?? [])
+      .slice()
+      .sort((a, b) => (a.ingredientOrder ?? 0) - (b.ingredientOrder ?? 0))
+      .map(ing => [ing.itemId, ing.quantity]);
+    referencedIds.add(result.productedItemId);
+    for (const [ingId] of ingredients) referencedIds.add(ingId);
+    compactRecipes.push({
+      id: recipe.id,
+      job_id: recipe.categoryId,
+      level: recipe.level,
+      xp: recipe.xpRatio ?? 0,
+      upgrade: Boolean(recipe.isUpgrade),
+      result_id: result.productedItemId,
+      result_qty: result.productedItemQuantity,
+      ingredients,
+    });
+  }
+  const compactItems = [...referencedIds]
+    .map(id => itemMeta.get(id) ?? { id, name: `Objeto ${id}`, level: 0, rarity: 0 })
+    .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
+  await writeFile(
+    new URL('professions-index.json', to),
+    JSON.stringify({ version, items: compactItems, recipes: compactRecipes }),
+    'utf8',
+  );
 }

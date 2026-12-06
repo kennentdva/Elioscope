@@ -1,0 +1,600 @@
+import type { ProfessionItem, ProfessionRecipe, ProfessionsIndex } from './builder-data.ts';
+
+export type ProfessionInfo = {
+  id: number;
+  name: string;
+  kind: 'harvest' | 'craft';
+};
+
+export const PROFESSIONS: readonly ProfessionInfo[] = [
+  { id: 64, name: 'Campesino', kind: 'harvest' },
+  { id: 71, name: 'Leñador', kind: 'harvest' },
+  { id: 72, name: 'Herbolario', kind: 'harvest' },
+  { id: 73, name: 'Minero', kind: 'harvest' },
+  { id: 74, name: 'Peletero', kind: 'harvest' },
+  { id: 75, name: 'Pescador', kind: 'harvest' },
+  { id: 40, name: 'Panadero', kind: 'craft' },
+  { id: 76, name: 'Cocinero', kind: 'craft' },
+  { id: 77, name: 'Armero', kind: 'craft' },
+  { id: 78, name: 'Joyero', kind: 'craft' },
+  { id: 79, name: 'Sastre', kind: 'craft' },
+  { id: 80, name: 'Marroquinero', kind: 'craft' },
+  { id: 81, name: 'Ebanista', kind: 'craft' },
+  { id: 83, name: 'Maestro de armas', kind: 'craft' },
+];
+
+const professionMap = new Map(PROFESSIONS.map(job => [job.id, job]));
+
+export function professionName(jobId: number): string {
+  return professionMap.get(jobId)?.name ?? `Oficio ${jobId}`;
+}
+
+export function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function searchProfessionItems(
+  items: ProfessionItem[],
+  query: string,
+  limit = 25,
+): ProfessionItem[] {
+  const needle = normalizeSearch(query);
+  if (!needle) return items.slice(0, limit);
+  const numeric = /^\d+$/.test(needle) ? Number(needle) : null;
+  const exact: ProfessionItem[] = [];
+  const prefix: ProfessionItem[] = [];
+  const partial: ProfessionItem[] = [];
+
+  for (const item of items) {
+    if (numeric !== null && item.id === numeric) {
+      exact.push(item);
+      continue;
+    }
+    const normalized = normalizeSearch(item.name);
+    if (normalized === needle) exact.push(item);
+    else if (normalized.startsWith(needle)) prefix.push(item);
+    else if (normalized.includes(needle)) partial.push(item);
+  }
+  return [...exact, ...prefix, ...partial].slice(0, limit);
+}
+
+export type ParsedResourceMatch = {
+  itemId: number;
+  name: string;
+  quantity: number;
+};
+
+export function parseResourcePaste(
+  text: string,
+  items: ProfessionItem[],
+): { matched: ParsedResourceMatch[]; unmatched: string[] } {
+  const trimmed = text.trim();
+  if (!trimmed) return { matched: [], unmatched: [] };
+
+  const byId = new Map(items.map(item => [item.id, item]));
+  const byName = new Map<string, ProfessionItem>();
+  for (const item of items) {
+    const key = normalizeSearch(item.name);
+    const prev = byName.get(key);
+    if (!prev || item.rarity < prev.rarity || (item.rarity === prev.rarity && item.id < prev.id)) {
+      byName.set(key, item);
+    }
+  }
+
+  const totals = new Map<number, number>();
+  const unmatched: string[] = [];
+
+  const addQty = (item: ProfessionItem, qty: number) => {
+    if (!Number.isInteger(qty) || qty <= 0) return false;
+    const next = Math.min(999_999_999, (totals.get(item.id) ?? 0) + qty);
+    totals.set(item.id, next);
+    return true;
+  };
+
+  const resolveToken = (rawName: string): ProfessionItem | undefined => {
+    const cleaned = rawName.trim();
+    if (/^\d+$/.test(cleaned)) return byId.get(Number(cleaned));
+    return byName.get(normalizeSearch(cleaned));
+  };
+
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (!entry || typeof entry !== 'object') {
+            unmatched.push(String(entry));
+            continue;
+          }
+          const rec = entry as Record<string, unknown>;
+          const qty = Number(rec.quantity ?? rec.qty ?? rec.count ?? 0);
+          const item = typeof rec.item_id === 'number'
+            ? byId.get(rec.item_id)
+            : typeof rec.id === 'number'
+              ? byId.get(rec.id)
+              : typeof rec.name === 'string'
+                ? resolveToken(rec.name)
+                : undefined;
+          if (!item || !addQty(item, qty)) unmatched.push(JSON.stringify(entry));
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+          const qty = Number(value);
+          const item = resolveToken(key);
+          if (!item || !addQty(item, qty)) unmatched.push(`${key}: ${String(value)}`);
+        }
+      }
+      return {
+        matched: [...totals.entries()].map(([itemId, quantity]) => ({
+          itemId,
+          name: byId.get(itemId)?.name ?? `Objeto ${itemId}`,
+          quantity,
+        })),
+        unmatched,
+      };
+    } catch {
+      // Fall through to line-by-line parsing if not valid JSON.
+    }
+  }
+
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+
+    let itemToken = '';
+    let qtyText = '';
+
+    const leadingQty = line.match(/^(\d+)\s*(?:x|×)?\s+(.+)$/i);
+    const trailingQty = line.match(/^(.+?)\s*(?:[:;\t,|]|[-–—]|x|×)\s*(\d+)$/i);
+    const idAndQty = line.match(/^(\d+)\s*[:;\t,|\s]\s*(\d+)$/);
+
+    if (idAndQty && byId.has(Number(idAndQty[1]))) {
+      itemToken = idAndQty[1];
+      qtyText = idAndQty[2];
+    } else if (trailingQty && resolveToken(trailingQty[1])) {
+      itemToken = trailingQty[1];
+      qtyText = trailingQty[2];
+    } else if (leadingQty && resolveToken(leadingQty[2])) {
+      itemToken = leadingQty[2];
+      qtyText = leadingQty[1];
+    } else if (trailingQty) {
+      itemToken = trailingQty[1];
+      qtyText = trailingQty[2];
+    } else if (leadingQty) {
+      itemToken = leadingQty[2];
+      qtyText = leadingQty[1];
+    }
+
+    const item = itemToken ? resolveToken(itemToken) : undefined;
+    const qty = Number(qtyText);
+    if (!item || !addQty(item, qty)) {
+      unmatched.push(line);
+    }
+  }
+
+  return {
+    matched: [...totals.entries()]
+      .map(([itemId, quantity]) => ({
+        itemId,
+        name: byId.get(itemId)?.name ?? `Objeto ${itemId}`,
+        quantity,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    unmatched,
+  };
+}
+
+export type XpBand = 'optimal' | 'reduced' | 'low' | 'locked';
+
+export function classifyXpBand(jobLevel: number, recipeLevel: number): XpBand {
+  const diff = jobLevel - recipeLevel;
+  if (diff < 0) return 'locked';
+  if (diff <= 10) return 'optimal';
+  if (diff <= 20) return 'reduced';
+  return 'low';
+}
+
+export const xpBandLabels: Record<XpBand, string> = {
+  optimal: 'XP óptima',
+  reduced: 'XP reducida',
+  low: 'XP mínima',
+  locked: 'Bloqueada',
+};
+
+const xpBandRank: Record<XpBand, number> = {
+  optimal: 3,
+  reduced: 2,
+  low: 1,
+  locked: 0,
+};
+
+export function computeRecipeDepths(recipes: ProfessionRecipe[]): Map<number, number> {
+  const defaultByResult = new Map<number, ProfessionRecipe>();
+  for (const recipe of recipes) {
+    if (recipe.upgrade) continue;
+    const prev = defaultByResult.get(recipe.result_id);
+    if (!prev || recipe.level < prev.level || (recipe.level === prev.level && recipe.id < prev.id)) {
+      defaultByResult.set(recipe.result_id, recipe);
+    }
+  }
+
+  const itemDepth = new Map<number, number>();
+  const visiting = new Set<number>();
+
+  const depthOfItem = (itemId: number): number => {
+    const cached = itemDepth.get(itemId);
+    if (cached !== undefined) return cached;
+    const recipe = defaultByResult.get(itemId);
+    if (!recipe || visiting.has(itemId)) return 0;
+    visiting.add(itemId);
+    let maxSub = 0;
+    for (const [ingId] of recipe.ingredients) {
+      if (defaultByResult.has(ingId)) {
+        maxSub = Math.max(maxSub, 1 + depthOfItem(ingId));
+      }
+    }
+    visiting.delete(itemId);
+    itemDepth.set(itemId, maxSub);
+    return maxSub;
+  };
+
+  const recipeDepth = new Map<number, number>();
+  for (const recipe of recipes) {
+    let maxSub = 0;
+    for (const [ingId] of recipe.ingredients) {
+      if (defaultByResult.has(ingId)) {
+        maxSub = Math.max(maxSub, 1 + depthOfItem(ingId));
+      }
+    }
+    recipeDepth.set(recipe.id, maxSub);
+  }
+  return recipeDepth;
+}
+
+export type MissingIngredient = {
+  itemId: number;
+  name: string;
+  needed: number;
+  owned: number;
+  missing: number;
+};
+
+export type RecipeOpportunity = {
+  recipe: ProfessionRecipe;
+  resultName: string;
+  resultGfxId?: number;
+  jobName: string;
+  jobLevel: number;
+  xpBand: XpBand;
+  craftableBatches: number;
+  potentialXpNow: number;
+  coverage: number;
+  missingTypes: number;
+  missing: MissingIngredient[];
+  ingredientCount: number;
+  totalUnits: number;
+  depth: number;
+  comfortScore: number;
+};
+
+function evaluateRecipe(
+  recipe: ProfessionRecipe,
+  jobLevel: number,
+  inventory: Record<number, number>,
+  itemMap: Map<number, ProfessionItem>,
+  depths: Map<number, number>,
+): RecipeOpportunity {
+  const resultItem = itemMap.get(recipe.result_id);
+  const ingredientCount = recipe.ingredients.length;
+  let craftableBatches = ingredientCount > 0 ? Infinity : 0;
+  let totalUnits = 0;
+  let coverageSum = 0;
+  const missing: MissingIngredient[] = [];
+
+  for (const [ingId, qty] of recipe.ingredients) {
+    const owned = Math.max(0, inventory[ingId] ?? 0);
+    totalUnits += qty;
+    craftableBatches = Math.min(craftableBatches, Math.floor(owned / qty));
+    coverageSum += Math.min(1, owned / qty);
+    if (owned < qty) {
+      missing.push({
+        itemId: ingId,
+        name: itemMap.get(ingId)?.name ?? `Objeto ${ingId}`,
+        needed: qty,
+        owned,
+        missing: qty - owned,
+      });
+    }
+  }
+  if (!Number.isFinite(craftableBatches)) craftableBatches = 0;
+  const coverage = ingredientCount > 0 ? coverageSum / ingredientCount : 0;
+  const depth = depths.get(recipe.id) ?? 0;
+  const xpBand = classifyXpBand(jobLevel, recipe.level);
+
+  const stockScore = coverage * 60 + Math.min(craftableBatches, 10) * 4;
+  const simplicityScore = Math.max(0, 6 - ingredientCount) * 8 + (depth === 0 ? 18 : Math.max(0, 10 - depth * 6));
+  const xpScore = Math.min(25, Math.log10(Math.max(1, recipe.xp)) * 6);
+  const comfortScore = Math.round(stockScore + simplicityScore + xpScore);
+
+  return {
+    recipe,
+    resultName: resultItem?.name ?? `Objeto ${recipe.result_id}`,
+    resultGfxId: resultItem?.gfx_id,
+    jobName: professionName(recipe.job_id),
+    jobLevel,
+    xpBand,
+    craftableBatches,
+    potentialXpNow: craftableBatches * recipe.xp,
+    coverage,
+    missingTypes: missing.length,
+    missing,
+    ingredientCount,
+    totalUnits,
+    depth,
+    comfortScore,
+  };
+}
+
+export function findInventoryOpportunities(
+  index: ProfessionsIndex,
+  jobLevels: Record<number, number>,
+  inventory: Record<number, number>,
+  options: {
+    jobId?: number;
+    includeUpgrades?: boolean;
+    onlyOptimalXp?: boolean;
+    ignoreJobLevels?: boolean;
+    limit?: number;
+  } = {},
+): {
+  readyNow: RecipeOpportunity[];
+  almostReady: RecipeOpportunity[];
+  totalReady: number;
+  totalAlmostReady: number;
+} {
+  const {
+    jobId = 0,
+    includeUpgrades = false,
+    onlyOptimalXp = false,
+    ignoreJobLevels = false,
+    limit = 30,
+  } = options;
+
+  const ownedSet = new Set(
+    Object.entries(inventory)
+      .filter(([, qty]) => qty > 0)
+      .map(([id]) => Number(id)),
+  );
+  if (ownedSet.size === 0) {
+    return { readyNow: [], almostReady: [], totalReady: 0, totalAlmostReady: 0 };
+  }
+
+  const itemMap = new Map(index.items.map(item => [item.id, item]));
+  const depths = computeRecipeDepths(index.recipes);
+  const ready: RecipeOpportunity[] = [];
+  const almost: RecipeOpportunity[] = [];
+
+  for (const recipe of index.recipes) {
+    if (jobId && recipe.job_id !== jobId) continue;
+    if (!includeUpgrades && recipe.upgrade) continue;
+    if (!recipe.ingredients.length) continue;
+
+    // Fast skip if player owns zero ingredients of this recipe.
+    if (!recipe.ingredients.some(([ingId]) => ownedSet.has(ingId))) continue;
+
+    const jobLevel = ignoreJobLevels ? Math.max(recipe.level, jobLevels[recipe.job_id] ?? recipe.level) : (jobLevels[recipe.job_id] ?? 0);
+    if (!ignoreJobLevels && (jobLevel <= 0 || recipe.level > jobLevel)) continue;
+
+    const evaluated = evaluateRecipe(recipe, jobLevel, inventory, itemMap, depths);
+    if (onlyOptimalXp && evaluated.xpBand !== 'optimal') continue;
+
+    if (evaluated.craftableBatches >= 1) {
+      ready.push(evaluated);
+    } else if (evaluated.coverage >= 0.4 && evaluated.missingTypes <= 2) {
+      almost.push(evaluated);
+    }
+  }
+
+  ready.sort((a, b) =>
+    xpBandRank[b.xpBand] - xpBandRank[a.xpBand]
+    || b.potentialXpNow - a.potentialXpNow
+    || b.recipe.level - a.recipe.level
+    || a.ingredientCount - b.ingredientCount
+    || a.resultName.localeCompare(b.resultName, 'es'));
+
+  almost.sort((a, b) =>
+    xpBandRank[b.xpBand] - xpBandRank[a.xpBand]
+    || b.coverage - a.coverage
+    || a.missingTypes - b.missingTypes
+    || b.recipe.xp - a.recipe.xp
+    || a.resultName.localeCompare(b.resultName, 'es'));
+
+  return {
+    readyNow: ready.slice(0, limit),
+    almostReady: almost.slice(0, limit),
+    totalReady: ready.length,
+    totalAlmostReady: almost.length,
+  };
+}
+
+export type LevelingBracket = {
+  fromLevel: number;
+  toLevel: number;
+  recipes: RecipeOpportunity[];
+};
+
+export function recommendLevelingRoute(
+  index: ProfessionsIndex,
+  jobId: number,
+  currentLevel: number,
+  targetLevel: number,
+  inventory: Record<number, number>,
+  options: {
+    sort?: 'comfort' | 'inventory' | 'xp';
+    includeUpgrades?: boolean;
+    bracketSize?: number;
+    perBracket?: number;
+  } = {},
+): LevelingBracket[] {
+  const {
+    sort = 'comfort',
+    includeUpgrades = false,
+    bracketSize = 15,
+    perBracket = 5,
+  } = options;
+
+  const start = Math.max(1, Math.min(245, Math.floor(currentLevel)));
+  const end = Math.max(start, Math.min(245, Math.floor(targetLevel)));
+  const minRecipeLevel = Math.max(1, start - 10);
+
+  const itemMap = new Map(index.items.map(item => [item.id, item]));
+  const depths = computeRecipeDepths(index.recipes);
+  const candidates = index.recipes
+    .filter(recipe =>
+      recipe.job_id === jobId
+      && recipe.ingredients.length > 0
+      && (includeUpgrades || !recipe.upgrade)
+      && recipe.level >= minRecipeLevel
+      && recipe.level <= end
+      && recipe.xp > 0,
+    )
+    .map(recipe => evaluateRecipe(recipe, Math.max(start, recipe.level), inventory, itemMap, depths));
+
+  const comparator = (a: RecipeOpportunity, b: RecipeOpportunity) => {
+    if (sort === 'inventory') {
+      return b.craftableBatches - a.craftableBatches
+        || b.coverage - a.coverage
+        || b.comfortScore - a.comfortScore
+        || b.recipe.xp - a.recipe.xp;
+    }
+    if (sort === 'xp') {
+      return b.recipe.xp - a.recipe.xp
+        || b.comfortScore - a.comfortScore
+        || a.ingredientCount - b.ingredientCount;
+    }
+    return b.comfortScore - a.comfortScore
+      || b.coverage - a.coverage
+      || a.ingredientCount - b.ingredientCount
+      || b.recipe.xp - a.recipe.xp;
+  };
+
+  const brackets: LevelingBracket[] = [];
+  for (let from = start; from <= end; from += bracketSize) {
+    const to = Math.min(end, from + bracketSize - 1);
+    const windowLow = Math.max(1, from - 10);
+    const inBracket = candidates
+      .filter(entry => entry.recipe.level >= windowLow && entry.recipe.level <= to)
+      .sort(comparator)
+      .slice(0, perBracket);
+    if (inBracket.length > 0) {
+      brackets.push({ fromLevel: from, toLevel: to, recipes: inBracket });
+    }
+  }
+  return brackets;
+}
+
+export function findRecipesUsingItem(
+  index: ProfessionsIndex,
+  itemId: number,
+  jobLevels: Record<number, number>,
+  inventory: Record<number, number>,
+  includeUpgrades = false,
+  limit = 40,
+): (RecipeOpportunity & { usedQuantity: number; unlocked: boolean })[] {
+  const itemMap = new Map(index.items.map(item => [item.id, item]));
+  const depths = computeRecipeDepths(index.recipes);
+  const matches: (RecipeOpportunity & { usedQuantity: number; unlocked: boolean })[] = [];
+
+  for (const recipe of index.recipes) {
+    if (!includeUpgrades && recipe.upgrade) continue;
+    const ing = recipe.ingredients.find(([id]) => id === itemId);
+    if (!ing) continue;
+    const jobLevel = jobLevels[recipe.job_id] ?? 0;
+    const unlocked = jobLevel >= recipe.level && jobLevel > 0;
+    const evaluated = evaluateRecipe(recipe, unlocked ? jobLevel : recipe.level, inventory, itemMap, depths);
+    matches.push({
+      ...evaluated,
+      xpBand: unlocked ? classifyXpBand(jobLevel, recipe.level) : 'locked',
+      usedQuantity: ing[1],
+      unlocked,
+    });
+  }
+
+  matches.sort((a, b) =>
+    Number(b.unlocked) - Number(a.unlocked)
+    || xpBandRank[b.xpBand] - xpBandRank[a.xpBand]
+    || b.craftableBatches - a.craftableBatches
+    || b.coverage - a.coverage
+    || b.recipe.xp - a.recipe.xp
+    || a.resultName.localeCompare(b.resultName, 'es'));
+
+  return matches.slice(0, limit);
+}
+
+export type CraftPlanOutput = {
+  steps: {
+    recipe_id: number;
+    item_id: number;
+    item_name: string;
+    job_id: number;
+    job_name: string;
+    level: number;
+    batches: number;
+    produced: number;
+  }[];
+  missing: { item_id: number; item_name: string; quantity: number }[];
+  remaining: { item_id: number; item_name: string; quantity: number }[];
+};
+
+export function planCraftWithEngine(
+  engine: { planCraft: (json: string) => string },
+  index: ProfessionsIndex,
+  targetItemId: number,
+  quantity: number,
+  inventory: Record<number, number>,
+  buyIds: number[] = [],
+  recipeChoices: Record<number, number> = {},
+): CraftPlanOutput {
+  const itemMap = new Map(index.items.map(item => [item.id, item]));
+  const positiveInventory = Object.fromEntries(
+    Object.entries(inventory).filter(([, qty]) => Number.isInteger(qty) && qty > 0),
+  );
+  const payload = {
+    recipes: index.recipes.map(recipe => ({
+      id: recipe.id,
+      product: { item_id: recipe.result_id, quantity: recipe.result_qty },
+      job_id: recipe.job_id,
+      level: recipe.level,
+      upgrade: recipe.upgrade,
+      ingredients: recipe.ingredients.map(([item_id, qty]) => ({ item_id, quantity: qty })),
+    })),
+    targets: [{ item_id: targetItemId, quantity }],
+    inventory: positiveInventory,
+    buy: buyIds,
+    recipe_choices: recipeChoices,
+  };
+  const raw = JSON.parse(engine.planCraft(JSON.stringify(payload))) as {
+    steps: { recipe_id: number; item_id: number; job_id: number; level: number; batches: number; produced: number }[];
+    missing: Record<string, number>;
+    remaining: Record<string, number>;
+  };
+  const nameOf = (id: number) => itemMap.get(id)?.name ?? `Objeto ${id}`;
+  return {
+    steps: raw.steps.map(step => ({
+      ...step,
+      item_name: nameOf(step.item_id),
+      job_name: professionName(step.job_id),
+    })),
+    missing: Object.entries(raw.missing)
+      .map(([id, qty]) => ({ item_id: Number(id), item_name: nameOf(Number(id)), quantity: qty }))
+      .sort((a, b) => b.quantity - a.quantity || a.item_name.localeCompare(b.item_name, 'es')),
+    remaining: Object.entries(raw.remaining)
+      .map(([id, qty]) => ({ item_id: Number(id), item_name: nameOf(Number(id)), quantity: qty }))
+      .sort((a, b) => a.item_name.localeCompare(b.item_name, 'es')),
+  };
+}

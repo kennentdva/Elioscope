@@ -53,8 +53,31 @@ export type DungeonEntry = {
   kamas_loot: number;
   notes: string;
 };
+export type ProfessionItem = {
+  id: number;
+  name: string;
+  gfx_id?: number;
+  level: number;
+  rarity: number;
+};
+export type ProfessionRecipe = {
+  id: number;
+  job_id: number;
+  level: number;
+  xp: number;
+  upgrade: boolean;
+  result_id: number;
+  result_qty: number;
+  ingredients: [number, number][];
+};
+export type ProfessionsIndex = {
+  version: string;
+  items: ProfessionItem[];
+  recipes: ProfessionRecipe[];
+};
 export type Workspace = {
   inventoryTrades?: Record<string, boolean>;
+  jobLevels?: Record<number, number>;
   activeBuildId?: string;
   savedBuilds?: Record<string, BuildPlan>;
   ledgerScope?: { server: string; profile: string };
@@ -178,6 +201,7 @@ type Engine = CombatEngine & {
   solveInventoryBuild: (input: string) => string;
   summarizeMarketLedger: (input: string) => string;
   parseMarketSaleNotices: (log: Uint8Array, end_day_midnight_utc: bigint) => string;
+  planCraft: (input: string) => string;
 };
 
 let engine: Promise<Engine> | undefined;
@@ -206,4 +230,18 @@ export function loadCatalogIndex() {
       throw error;
     });
   return catalogIndexPromise;
+}
+
+let professionsIndexPromise: Promise<ProfessionsIndex> | undefined;
+export function loadProfessionsIndex() {
+  professionsIndexPromise ??= fetch('/engine/professions-index.json')
+    .then(async response => {
+      if (!response.ok) throw new Error('Índice local de oficios y recetas no disponible.');
+      return await response.json() as ProfessionsIndex;
+    })
+    .catch(error => {
+      professionsIndexPromise = undefined;
+      throw error;
+    });
+  return professionsIndexPromise;
 }

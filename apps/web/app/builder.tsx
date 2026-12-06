@@ -13,6 +13,7 @@ import {
   Crosshair,
   Flame,
   Footprints,
+  Hammer,
   Layers3,
   Palette as PaletteIcon,
   Pin,
@@ -74,6 +75,7 @@ import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
 import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
+import { ProfessionsPanel } from './professions-panel';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -95,7 +97,7 @@ function solveInWorker(payload: ReturnType<typeof buildSolvePayload>): Promise<B
   });
 }
 
-type Tab = 'builder' | 'catalog' | 'market' | 'combat' | 'journal';
+type Tab = 'builder' | 'catalog' | 'professions' | 'market' | 'combat' | 'journal';
 type LedgerTotals = { purchaseKamas: number; setSpent: number; salesKamas: number; saleUnits: number };
 
 function downloadJson(filename: string, payload: unknown) {
@@ -498,6 +500,38 @@ export default function Builder() {
     }
   }
 
+  function setJobLevel(jobId: number, level: number) {
+    update(current => ({
+      ...current,
+      jobLevels: { ...current.jobLevels, [jobId]: Math.max(0, Math.min(245, level)) },
+    }));
+  }
+
+  function setAllJobLevels(levels: Record<number, number>) {
+    update(current => ({ ...current, jobLevels: levels }));
+  }
+
+  function setInventoryItem(itemId: number, quantity: number) {
+    update(current => {
+      const next = { ...current.inventory };
+      if (quantity <= 0) delete next[itemId];
+      else next[itemId] = Math.min(4_294_967_295, Math.trunc(quantity));
+      return { ...current, inventory: next };
+    });
+  }
+
+  async function mergeInventoryResources(updates: { itemId: number; quantity: number }[], mode: 'add' | 'replace') {
+    await updateAsync(current => {
+      const next = { ...current.inventory };
+      for (const { itemId, quantity } of updates) {
+        const base = mode === 'add' ? (next[itemId] ?? 0) : 0;
+        const total = Math.min(4_294_967_295, base + Math.max(0, Math.trunc(quantity)));
+        if (total > 0) next[itemId] = total;
+      }
+      return { ...current, inventory: next };
+    });
+  }
+
   async function addJournalEntry(entry: DungeonEntry) {
     await persist(current => ({ ...current, journal: [entry, ...current.journal] }));
     setMessage(`Carrera en ${entry.dungeon} guardada en el diario local.`);
@@ -530,6 +564,9 @@ export default function Builder() {
             <button type="button" role="tab" aria-selected={tab === 'catalog'} className={tab === 'catalog' ? 'tab active' : 'tab'} onClick={() => setTab('catalog')}>
               <Compass size={14} /> <span>Catálogo 1.94</span>
               {reviewedCount > 0 && <span className="tab-badge">{reviewedCount}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'professions'} className={tab === 'professions' ? 'tab active' : 'tab'} onClick={() => setTab('professions')}>
+              <Hammer size={14} /> <span>Oficios</span>
             </button>
             <button type="button" role="tab" aria-selected={tab === 'market'} className={tab === 'market' ? 'tab active' : 'tab'} onClick={() => setTab('market')}>
               <Receipt size={14} /> <span>Libro y Logs</span>
@@ -873,6 +910,18 @@ export default function Builder() {
             onPromote={promoteExplorerItem}
             onRemove={removeExplorerItem}
             onExportCatalog={exportCatalog}
+          />
+        )}
+
+        {tab === 'professions' && (
+          <ProfessionsPanel
+            jobLevels={workspace.jobLevels ?? {}}
+            inventory={workspace.inventory}
+            onSetJobLevel={setJobLevel}
+            onSetAllJobLevels={setAllJobLevels}
+            onSetInventoryItem={setInventoryItem}
+            onMergeInventory={mergeInventoryResources}
+            onStatus={setMessage}
           />
         )}
 

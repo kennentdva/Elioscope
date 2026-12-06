@@ -164,11 +164,19 @@ export function normalizeWorkspace(raw: unknown): Workspace {
     ? Object.fromEntries(Object.entries(data.savedBuilds).filter(([, plan]) => plan && typeof plan === 'object')
       .map(([id, plan]) => [id, normalizeBuildPlan(plan as Record<string, unknown>)]))
     : undefined;
+  const jobLevels = data.jobLevels && typeof data.jobLevels === 'object'
+    ? Object.fromEntries(
+      Object.entries(data.jobLevels)
+        .filter(([id, level]) => /^\d+$/.test(id) && typeof level === 'number' && Number.isInteger(level) && level >= 0)
+        .map(([id, level]) => [Number(id), Math.min(245, level as number)]),
+    )
+    : undefined;
   return {
     ...normalizeBuildPlan(data),
     inventoryTrades: data.inventoryTrades && typeof data.inventoryTrades === 'object'
       ? Object.fromEntries(Object.entries(data.inventoryTrades).filter(([, affectsInventory]) => typeof affectsInventory === 'boolean'))
       : undefined,
+    jobLevels,
     activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
     savedBuilds,
     ledgerScope: validLedgerScope(data.ledgerScope) ? data.ledgerScope : undefined,

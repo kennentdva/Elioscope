@@ -15,7 +15,7 @@ Tactical Builder, Market Analytics & Live Overlay for Wakfu. Objetivo operativo 
 ## Comandos
 
 - `pnpm install --frozen-lockfile` instala las dependencias del workspace con Node.js 24 y pnpm 11.
-- `pnpm test` ejecuta las pruebas de ingesta, catálogo del solver y lógica web/WASM (`scripts/*.test.ts` y `apps/web/app/*.test.ts`, 30 pruebas).
+- `pnpm test` ejecuta las pruebas de ingesta, catálogo del solver y lógica web/WASM (`scripts/*.test.ts` y `apps/web/app/*.test.ts`, 35 pruebas).
 - `pnpm --filter @elioscope/web dev` levanta la interfaz web local en `http://localhost:3000` (empaquetando antes WASM y el índice `catalog-index.json` desde `apps/web/public/gamedata/`).
 - `pnpm --filter @elioscope/web build` genera la exportación estática en `apps/web/out/`.
 - `pnpm sync:ankama` genera un snapshot en `apps/web/public/gamedata/<version>/` a partir del CDN oficial. Incluye ingredientes y resultados por receta. El directorio de cada versión se publica localmente tras validar todas las descargas. El rollback estático consiste en volver a servir un snapshot anterior.
@@ -88,6 +88,7 @@ Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at`
 - [x] Conjuntos separados. El constructor guarda el nombre, nivel, metas, presupuesto, aptitudes y restricciones de cada conjunto. El selector está disponible en Constructor y Libro y Logs. Las compras asignadas se imputan al conjunto elegido y el inventario se comparte dentro del espacio local. Los gastos anteriores conservan el identificador del conjunto original. Verificado en Edge con dos conjuntos, dos compras y reapertura.
 - [x] Corrección de importes en el historial confirmado. Las compras y ventas detalladas permiten corregir el total del lote. El motor valida comisión y conciliación antes de escribir y recalcula el gasto asignado y los ingresos. La corrección conserva el identificador para mantener sus referencias. Un JSON anterior con otro importe para el mismo ID se considera un conflicto.
 - [x] Corrección de cantidades y revisión de duplicados. Las operaciones nuevas guardan localmente si afectaron a existencias. Al corregir una cantidad se aplica solo la diferencia en la misma transacción y se validan las asignaciones, el saldo y la conciliación. Para movimientos anteriores o importados, el ajuste de existencias es explícito. El formulario de mercado pide una confirmación separada cuando coincide tipo, objeto, minuto, cantidad e importe. El historial filtra por tipo, nombre o ID.
+- [x] Oficios y rutas de fabricación (UI web). Pestaña «Oficios» respaldada por `professions-index.json` (8.216 materiales/productos y 5.460 recetas de 1.94.3.65, cruzando `items.json` y `jobsItems.json`). Guarda niveles de los 14 oficios y stock compartido de recursos en IndexedDB (buscador sin acentos y pegado de lista/JSON). Ofrece tres vistas conectadas: «Aprovechar mi stock» (recetas listas al 100%, casi completas e inspección inversa «¿Dónde se usa?»), «Ruta más cómoda» por tramos de nivel (stock, simplicidad, profundidad de sub-crafts y `xpRatio`) y «Plan paso a paso» en vivo sobre WASM `planCraft` con exclusión de intermedios para compra.
 - [ ] Sprint 3. SQLite integrado en escritorio, ventanas superpuestas y seguimiento de sesiones.
 - [ ] Sprint 4. Telemetría opt-in, auditoría de privacidad y publicación comunitaria.
 

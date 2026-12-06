@@ -1,0 +1,1007 @@
+'use client';
+
+import {
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
+  Hammer,
+  Layers3,
+  Package,
+  Plus,
+  Route,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { RunningJalato } from './armory';
+import { OwnedInput, Stat } from './builder-controls';
+import { loadEngine, loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
+import { fmt, formatCount } from './builder-logic';
+import {
+  PROFESSIONS,
+  findInventoryOpportunities,
+  findRecipesUsingItem,
+  parseResourcePaste,
+  planCraftWithEngine,
+  professionName,
+  recommendLevelingRoute,
+  searchProfessionItems,
+  xpBandLabels,
+  type CraftPlanOutput,
+  type RecipeOpportunity,
+} from './professions-logic';
+
+type SubView = 'opportunities' | 'route' | 'plan';
+
+function JobLevelInput({
+  name,
+  level,
+  active,
+  onChange,
+  onSelect,
+}: {
+  name: string;
+  level: number;
+  active: boolean;
+  onChange: (level: number) => void;
+  onSelect: () => void;
+}) {
+  const [draft, setDraft] = useState(String(level));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(level));
+  }, [focused, level]);
+
+  return (
+    <div className={active ? 'job-level-row active' : 'job-level-row'}>
+      <button type="button" className="job-name-btn" onClick={onSelect} title={`Ver ruta para ${name}`}>
+        {name}
+      </button>
+      <input
+        type="number"
+        aria-label={`Nivel de ${name}`}
+        min={0}
+        max={245}
+        value={draft}
+        onFocus={() => setFocused(true)}
+        onChange={event => {
+          const raw = event.target.value;
+          setDraft(raw);
+          const parsed = Number(raw);
+          if (raw.trim() !== '' && Number.isInteger(parsed)) {
+            onChange(Math.max(0, Math.min(245, parsed)));
+          }
+        }}
+        onBlur={() => {
+          setFocused(false);
+          const parsed = Number(draft);
+          const next = draft.trim() !== '' && Number.isFinite(parsed)
+            ? Math.max(0, Math.min(245, Math.trunc(parsed)))
+            : 0;
+          onChange(next);
+          setDraft(String(next));
+        }}
+      />
+    </div>
+  );
+}
+
+export function ProfessionsPanel({
+  jobLevels,
+  inventory,
+  onSetJobLevel,
+  onSetAllJobLevels,
+  onSetInventoryItem,
+  onMergeInventory,
+  onStatus,
+}: {
+  jobLevels: Record<number, number>;
+  inventory: Record<number, number>;
+  onSetJobLevel: (jobId: number, level: number) => void;
+  onSetAllJobLevels: (levels: Record<number, number>) => void;
+  onSetInventoryItem: (itemId: number, quantity: number) => void;
+  onMergeInventory: (updates: { itemId: number; quantity: number }[], mode: 'add' | 'replace') => Promise<void>;
+  onStatus: (message: string) => void;
+}) {
+  const [index, setIndex] = useState<ProfessionsIndex | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [view, setView] = useState<SubView>('opportunities');
+
+  // Stock search & paste
+  const [resourceQuery, setResourceQuery] = useState('');
+  const [addQty, setAddQty] = useState('10');
+  const [pasteText, setPasteText] = useState('');
+  const [pasting, setPasting] = useState(false);
+  const [inspectItemId, setInspectItemId] = useState<number | null>(null);
+
+  // Opportunities filters
+  const [oppJobId, setOppJobId] = useState(0);
+  const [includeUpgrades, setIncludeUpgrades] = useState(false);
+  const [onlyOptimalXp, setOnlyOptimalXp] = useState(false);
+  const [ignoreLevels, setIgnoreLevels] = useState(false);
+
+  // Route controls
+  const [routeJobId, setRouteJobId] = useState(78); // Joyero default
+  const [routeFrom, setRouteFrom] = useState(1);
+  const [routeTo, setRouteTo] = useState(35);
+  const [routeSort, setRouteSort] = useState<'comfort' | 'inventory' | 'xp'>('comfort');
+
+  // WASM craft plan controls
+  const [planQuery, setPlanQuery] = useState('');
+  const [planItemId, setPlanItemId] = useState<number | null>(null);
+  const [planRecipeId, setPlanRecipeId] = useState<number | null>(null);
+  const [planQuantity, setPlanQuantity] = useState('1');
+  const [buyOverrides, setBuyOverrides] = useState<number[]>([]);
+  const [planResult, setPlanResult] = useState<CraftPlanOutput | null>(null);
+  const [planError, setPlanError] = useState('');
+  const [planning, setPlanning] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    loadProfessionsIndex()
+      .then(data => { if (active) setIndex(data); })
+      .catch(error => {
+        if (active) setLoadError(error instanceof Error ? error.message : 'No se pudo cargar el índice de oficios.');
+      });
+    return () => { active = false; };
+  }, []);
+
+  const itemMap = useMemo(
+    () => new Map((index?.items ?? []).map(item => [item.id, item])),
+    [index],
+  );
+
+  const craftableItems = useMemo(() => {
+    if (!index) return [];
+    const ids = new Set(index.recipes.map(recipe => recipe.result_id));
+    return index.items.filter(item => ids.has(item.id));
+  }, [index]);
+
+  const configuredJobsCount = useMemo(
+    () => PROFESSIONS.filter(job => (jobLevels[job.id] ?? 0) > 0).length,
+    [jobLevels],
+  );
+
+  const ownedResources = useMemo(() => {
+    if (!index) return [];
+    return Object.entries(inventory)
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({
+        id: Number(id),
+        qty,
+        name: itemMap.get(Number(id))?.name ?? `Objeto ${id}`,
+        inRecipes: itemMap.has(Number(id)),
+      }))
+      .filter(entry => entry.inRecipes)
+      .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'es'));
+  }, [index, inventory, itemMap]);
+
+  const searchHits = useMemo(() => {
+    if (!index || !resourceQuery.trim()) return [];
+    return searchProfessionItems(index.items, resourceQuery, 12);
+  }, [index, resourceQuery]);
+
+  const pastePreview = useMemo(() => {
+    if (!index || !pasteText.trim()) return null;
+    return parseResourcePaste(pasteText, index.items);
+  }, [index, pasteText]);
+
+  const effectiveIgnoreLevels = ignoreLevels || configuredJobsCount === 0;
+
+  const opportunities = useMemo(() => {
+    if (!index) return { readyNow: [], almostReady: [], totalReady: 0, totalAlmostReady: 0 };
+    return findInventoryOpportunities(index, jobLevels, inventory, {
+      jobId: oppJobId,
+      includeUpgrades,
+      onlyOptimalXp,
+      ignoreJobLevels: effectiveIgnoreLevels,
+      limit: 25,
+    });
+  }, [index, jobLevels, inventory, oppJobId, includeUpgrades, onlyOptimalXp, effectiveIgnoreLevels]);
+
+  const reverseUses = useMemo(() => {
+    if (!index || inspectItemId === null) return [];
+    return findRecipesUsingItem(index, inspectItemId, jobLevels, inventory, includeUpgrades, 30);
+  }, [index, inspectItemId, jobLevels, inventory, includeUpgrades]);
+
+  const levelingRoute = useMemo(() => {
+    if (!index) return [];
+    return recommendLevelingRoute(index, routeJobId, routeFrom, routeTo, inventory, {
+      sort: routeSort,
+      includeUpgrades,
+      bracketSize: 15,
+      perBracket: 5,
+    });
+  }, [index, routeJobId, routeFrom, routeTo, inventory, routeSort, includeUpgrades]);
+
+  const planSearchHits = useMemo(() => {
+    if (!planQuery.trim()) return [];
+    return searchProfessionItems(craftableItems, planQuery, 10);
+  }, [craftableItems, planQuery]);
+
+  const planVariants = useMemo(() => {
+    if (!index || planItemId === null) return [];
+    return index.recipes
+      .filter(recipe => recipe.result_id === planItemId)
+      .sort((a, b) => Number(a.upgrade) - Number(b.upgrade) || a.level - b.level || a.id - b.id);
+  }, [index, planItemId]);
+
+  useEffect(() => {
+    if (!index || planItemId === null) {
+      setPlanResult(null);
+      setPlanError('');
+      return;
+    }
+    const qty = Number(planQuantity);
+    if (!Number.isInteger(qty) || qty < 1) {
+      setPlanResult(null);
+      setPlanError('Indica una cantidad entera positiva.');
+      return;
+    }
+    let active = true;
+    setPlanning(true);
+    setPlanError('');
+    loadEngine()
+      .then(engine => {
+        if (!active) return;
+        const choices = planRecipeId ? { [planItemId]: planRecipeId } : {};
+        const output = planCraftWithEngine(engine, index, planItemId, qty, inventory, buyOverrides, choices);
+        setPlanResult(output);
+      })
+      .catch(error => {
+        if (active) {
+          setPlanResult(null);
+          setPlanError(error instanceof Error ? error.message : String(error));
+        }
+      })
+      .finally(() => {
+        if (active) setPlanning(false);
+      });
+    return () => { active = false; };
+  }, [index, planItemId, planRecipeId, planQuantity, inventory, buyOverrides]);
+
+  function openPlanFor(entry: RecipeOpportunity, defaultBatches = 1) {
+    setPlanItemId(entry.recipe.result_id);
+    setPlanRecipeId(entry.recipe.id);
+    setPlanQuantity(String(Math.max(1, defaultBatches * entry.recipe.result_qty)));
+    setBuyOverrides([]);
+    setView('plan');
+  }
+
+  function focusJobRoute(jobId: number) {
+    const savedLevel = Math.max(1, jobLevels[jobId] ?? 1);
+    setRouteJobId(jobId);
+    setRouteFrom(savedLevel);
+    setRouteTo(Math.min(245, savedLevel + 30));
+    setView('route');
+  }
+
+  async function applyPaste(mode: 'add' | 'replace') {
+    if (!pastePreview?.matched.length || pasting) return;
+    setPasting(true);
+    try {
+      await onMergeInventory(
+        pastePreview.matched.map(entry => ({ itemId: entry.itemId, quantity: entry.quantity })),
+        mode,
+      );
+      setPasteText('');
+      onStatus(
+        `${formatCount(pastePreview.matched.length, 'recurso actualizado', 'recursos actualizados')} en tu stock local.`,
+      );
+    } finally {
+      setPasting(false);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <section className="panel">
+        <h2><Hammer size={19} /> Oficios y rutas de fabricación</h2>
+        <p className="callout" role="alert">{loadError}</p>
+      </section>
+    );
+  }
+
+  if (!index) {
+    return (
+      <section className="panel catalog-loading" aria-busy="true">
+        <RunningJalato />
+        <span>Cargando 5.460 recetas y recursos de Wakfu 1.94…</span>
+      </section>
+    );
+  }
+
+  return (
+    <div className="section-stack">
+      <div className="stats-grid market-stats">
+        <Stat
+          icon={<Hammer size={15} />}
+          label="Oficios activos"
+          value={`${configuredJobsCount} / ${PROFESSIONS.length}`}
+          detail={`Parche ${index.version}`}
+        />
+        <Stat
+          icon={<Package size={15} />}
+          label="Recursos en stock"
+          value={fmt(ownedResources.length)}
+          detail={`De ${fmt(index.items.length)} materiales`}
+        />
+        <Stat
+          icon={<CheckCircle2 size={15} />}
+          label="Fabricables YA"
+          value={fmt(opportunities.totalReady)}
+          detail={effectiveIgnoreLevels ? 'Sin filtrar por nivel' : 'Según tus niveles'}
+        />
+        <Stat
+          icon={<Sparkles size={15} />}
+          label="Casi completas"
+          value={fmt(opportunities.totalAlmostReady)}
+          detail="Faltan 1–2 recursos"
+        />
+      </div>
+
+      <div className="columns professions-columns">
+        <div className="professions-sidebar">
+          <section className="panel">
+            <div className="section-heading">
+              <div>
+                <h2><Hammer size={19} /> Mis niveles de oficio</h2>
+                <p>Pulsa un oficio para ver su ruta de leveo.</p>
+              </div>
+              {configuredJobsCount === 0 && (
+                <button
+                  type="button"
+                  className="button ghost compact"
+                  onClick={() => {
+                    const starter: Record<number, number> = {};
+                    for (const job of PROFESSIONS) starter[job.id] = 1;
+                    onSetAllJobLevels(starter);
+                  }}
+                >
+                  Todos a Nv. 1
+                </button>
+              )}
+            </div>
+            <div className="job-levels-grid">
+              {PROFESSIONS.map(job => (
+                <JobLevelInput
+                  key={job.id}
+                  name={job.name}
+                  level={jobLevels[job.id] ?? 0}
+                  active={view === 'route' && routeJobId === job.id}
+                  onChange={level => onSetJobLevel(job.id, level)}
+                  onSelect={() => focusJobRoute(job.id)}
+                />
+              ))}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="section-heading">
+              <div>
+                <h2><Package size={19} /> Mi stock de recursos</h2>
+                <p>Compartido con tu inventario local en IndexedDB.</p>
+              </div>
+            </div>
+            <div className="resource-add-row">
+              <label className="search">
+                <Search size={16} />
+                <input
+                  type="search"
+                  aria-label="Buscar recurso para añadir al stock"
+                  placeholder="Ej. Madera de fresno, Trigo, Hierro…"
+                  value={resourceQuery}
+                  onChange={event => setResourceQuery(event.target.value)}
+                />
+              </label>
+              <label className="field inline-qty">
+                <span>Uds.</span>
+                <input
+                  type="number"
+                  aria-label="Cantidad a añadir"
+                  min={1}
+                  max={999999}
+                  value={addQty}
+                  onChange={event => setAddQty(event.target.value)}
+                />
+              </label>
+            </div>
+
+            {searchHits.length > 0 && (
+              <div className="item-list compact-list">
+                {searchHits.map(item => {
+                  const qty = Math.max(1, Math.trunc(Number(addQty) || 1));
+                  const current = inventory[item.id] ?? 0;
+                  return (
+                    <div className="result-item" key={item.id}>
+                      <div>
+                        <strong>{item.name}</strong>
+                        <small>ID {item.id}{current > 0 ? ` · Tienes ${fmt(current)}` : ''}</small>
+                      </div>
+                      <div className="inline-actions">
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={() => {
+                            onSetInventoryItem(item.id, current + qty);
+                            setResourceQuery('');
+                            onStatus(`+${fmt(qty)} ${item.name} añadido a tu stock.`);
+                          }}
+                        >
+                          <Plus size={14} /> +{fmt(qty)}
+                        </button>
+                        <button
+                          type="button"
+                          className="button ghost compact"
+                          onClick={() => {
+                            setInspectItemId(item.id);
+                            setView('opportunities');
+                          }}
+                        >
+                          Usos
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <details className="aptitudes paste-details">
+              <summary>
+                <span className="aptitudes-title"><ClipboardList size={14} /> Pegar lista o JSON de recursos</span>
+                <span className="aptitudes-summary">Ej. «50 Madera de fresno» o «Trigo x120»</span>
+              </summary>
+              <div className="paste-body">
+                <textarea
+                  rows={4}
+                  className="log-textarea"
+                  aria-label="Lista de recursos o JSON"
+                  placeholder={'50 Madera de fresno\nTrigo x120\nMineral de hierro: 40\n{"1846": 25}'}
+                  value={pasteText}
+                  onChange={event => setPasteText(event.target.value)}
+                />
+                {pastePreview && (
+                  <p className="paste-feedback">
+                    {formatCount(pastePreview.matched.length, 'recurso reconocido', 'recursos reconocidos')}
+                    {pastePreview.unmatched.length > 0
+                      ? ` · ${formatCount(pastePreview.unmatched.length, 'línea sin coincidencia', 'líneas sin coincidencia')}: ${pastePreview.unmatched.slice(0, 3).join(', ')}`
+                      : ''}
+                  </p>
+                )}
+                <div className="ledger-actions">
+                  <button
+                    type="button"
+                    className="button primary compact"
+                    disabled={pasting || !pastePreview?.matched.length}
+                    onClick={() => void applyPaste('add')}
+                  >
+                    Sumar al stock
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    disabled={pasting || !pastePreview?.matched.length}
+                    onClick={() => void applyPaste('replace')}
+                  >
+                    Fijar cantidades
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            {ownedResources.length > 0 ? (
+              <div className="item-list owned-resources-list">
+                {ownedResources.slice(0, 60).map(entry => (
+                  <div className="result-item" key={entry.id}>
+                    <div>
+                      <strong>{entry.name}</strong>
+                      <small>ID {entry.id}</small>
+                    </div>
+                    <div className="inline-actions">
+                      <OwnedInput
+                        label={`Stock de ${entry.name}`}
+                        value={entry.qty}
+                        max={999999}
+                        change={next => onSetInventoryItem(entry.id, next)}
+                      />
+                      <button
+                        type="button"
+                        className="button ghost compact"
+                        title="Ver en qué recetas y oficios sirve este recurso"
+                        onClick={() => {
+                          setInspectItemId(entry.id);
+                          setView('opportunities');
+                        }}
+                      >
+                        ¿Usos?
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`Quitar ${entry.name} del stock`}
+                        onClick={() => onSetInventoryItem(entry.id, 0)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {ownedResources.length > 60 && (
+                  <p className="empty">Mostrando los 60 recursos con mayor cantidad. Usa el buscador superior para editar otros.</p>
+                )}
+              </div>
+            ) : (
+              <p className="empty">Añade arriba los recursos que tienes en bolsa o cofre para descubrir qué oficios puedes subir ya.</p>
+            )}
+          </section>
+        </div>
+
+        <section className="panel professions-main">
+          <div className="subtabs" role="tablist" aria-label="Vistas de oficios">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'opportunities'}
+              className={view === 'opportunities' ? 'tab active' : 'tab'}
+              onClick={() => setView('opportunities')}
+            >
+              <Sparkles size={14} /> <span>Aprovechar mi stock</span>
+              {opportunities.totalReady > 0 && <span className="tab-badge">{opportunities.totalReady}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'route'}
+              className={view === 'route' ? 'tab active' : 'tab'}
+              onClick={() => setView('route')}
+            >
+              <Route size={14} /> <span>Ruta más cómoda</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'plan'}
+              className={view === 'plan' ? 'tab active' : 'tab'}
+              onClick={() => setView('plan')}
+            >
+              <Layers3 size={14} /> <span>Plan paso a paso</span>
+            </button>
+          </div>
+
+          {view === 'opportunities' && (
+            <div className="section-stack">
+              <div className="prof-filters">
+                <label className="field">
+                  <span>Oficio</span>
+                  <select value={oppJobId} onChange={event => setOppJobId(Number(event.target.value))}>
+                    <option value={0}>Todos los oficios</option>
+                    {PROFESSIONS.map(job => (
+                      <option key={job.id} value={job.id}>
+                        {job.name}{jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="check-row">
+                  <input type="checkbox" checked={onlyOptimalXp} onChange={event => setOnlyOptimalXp(event.target.checked)} />
+                  <span>Solo XP óptima (Δ ≤ 10 nv.)</span>
+                </label>
+                <label className="check-row">
+                  <input type="checkbox" checked={includeUpgrades} onChange={event => setIncludeUpgrades(event.target.checked)} />
+                  <span>Incluir mejoras de rareza</span>
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={effectiveIgnoreLevels}
+                    disabled={configuredJobsCount === 0}
+                    onChange={event => setIgnoreLevels(event.target.checked)}
+                  />
+                  <span>Mostrar todos los niveles</span>
+                </label>
+              </div>
+
+              {configuredJobsCount === 0 && (
+                <p className="callout">
+                  Aún no indicaste tus niveles de oficio a la izquierda; estamos mostrando coincidencias sin filtrar por nivel. Registra tus niveles para ver la franja de XP óptima.
+                </p>
+              )}
+
+              {inspectItemId !== null && (
+                <div className="combat-subsection reverse-box">
+                  <div className="section-heading">
+                    <div>
+                      <h3>¿Dónde aprovechar «{itemMap.get(inspectItemId)?.name ?? `Objeto ${inspectItemId}`}»?</h3>
+                      <p>
+                        {formatCount(reverseUses.length, 'receta encontrada', 'recetas encontradas')}
+                        {inventory[inspectItemId] ? ` · Tienes ${fmt(inventory[inspectItemId])} uds.` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Cerrar inspección de recurso"
+                      onClick={() => setInspectItemId(null)}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                  {reverseUses.length > 0 ? (
+                    <div className="item-list compact-list">
+                      {reverseUses.slice(0, 15).map(entry => (
+                        <div className="result-item" key={entry.recipe.id}>
+                          <div>
+                            <strong>{entry.resultName}</strong>
+                            <small>
+                              {entry.jobName} Nv. {entry.recipe.level} · Usa {fmt(entry.usedQuantity)} ud. · {fmt(entry.recipe.xp)} XP base
+                              {' · '}{Math.round(entry.coverage * 100)}% stock
+                            </small>
+                          </div>
+                          <div className="inline-actions">
+                            <span className={entry.xpBand === 'optimal' ? 'tag' : 'tag quote'}>
+                              {entry.unlocked ? xpBandLabels[entry.xpBand] : `Req. Nv. ${entry.recipe.level}`}
+                            </span>
+                            <button
+                              type="button"
+                              className="button ghost compact"
+                              onClick={() => openPlanFor(entry, Math.max(1, entry.craftableBatches))}
+                            >
+                              Planificar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="empty">Ninguna receta base usa este recurso (prueba activar «Incluir mejoras»).</p>
+                  )}
+                </div>
+              )}
+
+              <div className="combat-subsection">
+                <h3>Puedes fabricar YA ({fmt(opportunities.totalReady)})</h3>
+                {opportunities.readyNow.length > 0 ? (
+                  <div className="item-list">
+                    {opportunities.readyNow.map(entry => (
+                      <div className="result-item" key={entry.recipe.id}>
+                        <div>
+                          <strong>{entry.resultName}</strong>
+                          <small>
+                            {entry.jobName} · Nv. {entry.recipe.level} · {formatCount(entry.craftableBatches, 'tanda lista', 'tandas listas')} ·{' '}
+                            +{fmt(entry.potentialXpNow)} XP base ({fmt(entry.recipe.xp)}/craft) · {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')}
+                          </small>
+                        </div>
+                        <div className="inline-actions">
+                          <span className={entry.xpBand === 'optimal' ? 'tag' : 'tag quote'}>
+                            {xpBandLabels[entry.xpBand]}
+                          </span>
+                          <button
+                            type="button"
+                            className="button secondary compact"
+                            onClick={() => openPlanFor(entry, entry.craftableBatches)}
+                          >
+                            Planificar <ArrowRight size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="empty">
+                    {ownedResources.length === 0
+                      ? 'Añade recursos en «Mi stock de recursos» para descubrir recetas listas al instante.'
+                      : 'Ninguna receta está al 100% con estos filtros. Revisa «Te falta muy poco» abajo o activa «Mostrar todos los niveles».'}
+                  </p>
+                )}
+              </div>
+
+              <div className="combat-subsection">
+                <h3>Te falta muy poco ({fmt(opportunities.totalAlmostReady)})</h3>
+                {opportunities.almostReady.length > 0 ? (
+                  <div className="item-list">
+                    {opportunities.almostReady.map(entry => (
+                      <div className="result-item" key={entry.recipe.id}>
+                        <div>
+                          <strong>{entry.resultName}</strong>
+                          <small>
+                            {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(entry.recipe.xp)} XP base
+                          </small>
+                          <small className="missing-line">
+                            Falta: {entry.missing.map(m => `${fmt(m.missing)} ${m.name}`).join(' · ')}
+                          </small>
+                        </div>
+                        <div className="inline-actions">
+                          <span className="tag quote">{xpBandLabels[entry.xpBand]}</span>
+                          <button
+                            type="button"
+                            className="button ghost compact"
+                            onClick={() => openPlanFor(entry, 1)}
+                          >
+                            Planificar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="empty">Aquí aparecerán las recetas en las que ya tienes al menos el 40% de materiales y solo faltan 1 o 2 ingredientes.</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {view === 'route' && (
+            <div className="section-stack">
+              <div className="route-controls">
+                <label className="field">
+                  <span>Oficio</span>
+                  <select
+                    value={routeJobId}
+                    onChange={event => {
+                      const id = Number(event.target.value);
+                      setRouteJobId(id);
+                      const lvl = Math.max(1, jobLevels[id] ?? 1);
+                      setRouteFrom(lvl);
+                      setRouteTo(Math.min(245, lvl + 30));
+                    }}
+                  >
+                    {PROFESSIONS.map(job => (
+                      <option key={job.id} value={job.id}>
+                        {job.name}{jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Desde nivel</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={245}
+                    value={routeFrom}
+                    onChange={event => {
+                      const v = Math.max(1, Math.min(245, Math.trunc(Number(event.target.value) || 1)));
+                      setRouteFrom(v);
+                      if (routeTo < v) setRouteTo(Math.min(245, v + 15));
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  <span>Hasta nivel</span>
+                  <input
+                    type="number"
+                    min={routeFrom}
+                    max={245}
+                    value={routeTo}
+                    onChange={event => setRouteTo(Math.max(routeFrom, Math.min(245, Math.trunc(Number(event.target.value) || routeFrom))))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Priorizar</span>
+                  <select value={routeSort} onChange={event => setRouteSort(event.target.value as typeof routeSort)}>
+                    <option value="comfort">Más cómoda (stock + simple + XP)</option>
+                    <option value="inventory">Aprovechar mi inventario</option>
+                    <option value="xp">Máxima XP base por craft</option>
+                  </select>
+                </label>
+              </div>
+              <label className="check-row">
+                <input type="checkbox" checked={includeUpgrades} onChange={event => setIncludeUpgrades(event.target.checked)} />
+                <span>Incluir recetas de mejora de rareza</span>
+              </label>
+
+              {levelingRoute.length > 0 ? (
+                levelingRoute.map(bracket => (
+                  <div className="combat-subsection" key={`${bracket.fromLevel}-${bracket.toLevel}`}>
+                    <h3>Tramo Nv. {bracket.fromLevel} → {bracket.toLevel} · {professionName(routeJobId)}</h3>
+                    <div className="item-list">
+                      {bracket.recipes.map(entry => (
+                        <div className="result-item" key={entry.recipe.id}>
+                          <div>
+                            <strong>{entry.resultName}</strong>
+                            <small>
+                              Receta Nv. {entry.recipe.level} · {fmt(entry.recipe.xp)} XP base ·{' '}
+                              {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')} ({fmt(entry.totalUnits)} uds.) ·{' '}
+                              {entry.depth === 0 ? 'Directa (sin sub-crafts)' : `Cadena nivel ${entry.depth}`}
+                            </small>
+                          </div>
+                          <div className="inline-actions">
+                            <span className={entry.craftableBatches > 0 ? 'tag' : 'tag quote'}>
+                              {entry.craftableBatches > 0
+                                ? `×${fmt(entry.craftableBatches)} ya`
+                                : `${Math.round(entry.coverage * 100)}% stock`}
+                            </span>
+                            <button
+                              type="button"
+                              className="button secondary compact"
+                              onClick={() => openPlanFor(entry, Math.max(1, entry.craftableBatches))}
+                            >
+                              Planificar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="empty">No se encontraron recetas con XP para {professionName(routeJobId)} en ese rango de nivel.</p>
+              )}
+            </div>
+          )}
+
+          {view === 'plan' && (
+            <div className="section-stack">
+              <div className="resource-add-row">
+                <label className="search">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    aria-label="Buscar objeto fabricable para planificar"
+                    placeholder="Busca cualquier receta (ej. Amuleto de Jalató Real, Panpío…)"
+                    value={planQuery}
+                    onChange={event => setPlanQuery(event.target.value)}
+                  />
+                </label>
+                <label className="field inline-qty">
+                  <span>Cantidad</span>
+                  <input
+                    type="number"
+                    aria-label="Cantidad a fabricar"
+                    min={1}
+                    max={9999}
+                    value={planQuantity}
+                    onChange={event => setPlanQuantity(event.target.value)}
+                  />
+                </label>
+              </div>
+
+              {planSearchHits.length > 0 && (
+                <div className="item-list compact-list">
+                  {planSearchHits.map(item => (
+                    <div className="result-item" key={item.id}>
+                      <div>
+                        <strong>{item.name}</strong>
+                        <small>ID {item.id} · Nv. {item.level}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => {
+                          setPlanItemId(item.id);
+                          setPlanRecipeId(null);
+                          setBuyOverrides([]);
+                          setPlanQuery('');
+                        }}
+                      >
+                        Elegir
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {planItemId !== null && (
+                <div className="plan-header-row">
+                  <div>
+                    <strong>{itemMap.get(planItemId)?.name ?? `Objeto ${planItemId}`}</strong>
+                    <small>Cálculo en vivo con el núcleo WASM usando tu stock actual (sin modificarlo).</small>
+                  </div>
+                  {planVariants.length > 1 && (
+                    <label className="field">
+                      <span>Variante de receta</span>
+                      <select
+                        value={planRecipeId ?? ''}
+                        onChange={event => setPlanRecipeId(event.target.value ? Number(event.target.value) : null)}
+                      >
+                        <option value="">Automática (base más baja)</option>
+                        {planVariants.map(variant => (
+                          <option key={variant.id} value={variant.id}>
+                            {professionName(variant.job_id)} Nv. {variant.level}{variant.upgrade ? ' (mejora)' : ''} · #{variant.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {planError && <p className="callout" role="alert">{planError}</p>}
+              {planning && <p className="empty">Calculando árbol de fabricación…</p>}
+
+              {planResult && (
+                <>
+                  <div className="combat-subsection">
+                    <h3>Orden de fabricación ({formatCount(planResult.steps.length, 'paso', 'pasos')})</h3>
+                    {planResult.steps.length > 0 ? (
+                      <ol className="item-list">
+                        {planResult.steps.map((step, idx) => {
+                          const isIntermediate = step.item_id !== planItemId;
+                          return (
+                            <li className="result-item" key={`${step.recipe_id}-${idx}`}>
+                              <div>
+                                <strong>{idx + 1}. {step.item_name}</strong>
+                                <small>
+                                  {step.job_name} Nv. {step.level} · {formatCount(step.batches, 'tanda', 'tandas')} → {fmt(step.produced)} uds.
+                                </small>
+                              </div>
+                              {isIntermediate && (
+                                <button
+                                  type="button"
+                                  className="button ghost compact"
+                                  onClick={() => setBuyOverrides(prev => [...new Set([...prev, step.item_id])])}
+                                >
+                                  Comprar en vez de fabricar
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    ) : (
+                      <p className="empty">Ya tienes todas las unidades necesarias en tu inventario.</p>
+                    )}
+                  </div>
+
+                  {buyOverrides.length > 0 && (
+                    <div className="round-chips">
+                      {buyOverrides.map(id => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="button ghost compact"
+                          onClick={() => setBuyOverrides(prev => prev.filter(entry => entry !== id))}
+                        >
+                          Comprando: {itemMap.get(id)?.name ?? id} ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="combat-subsection">
+                    <h3>Faltantes por recolectar o comprar ({fmt(planResult.missing.length)})</h3>
+                    {planResult.missing.length > 0 ? (
+                      <div className="item-list compact-list">
+                        {planResult.missing.map(item => (
+                          <div className="result-item" key={item.item_id}>
+                            <strong>{item.item_name}</strong>
+                            <span className="tag quote">Faltan {fmt(item.quantity)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="callout">Tienes el 100% de los materiales en tu stock para completar esta tanda.</p>
+                    )}
+                  </div>
+
+                  {planResult.remaining.length > 0 && (
+                    <div className="combat-subsection">
+                      <h3>Sobrantes tras fabricar</h3>
+                      <div className="round-chips">
+                        {planResult.remaining.slice(0, 15).map(item => (
+                          <span className="tag" key={item.item_id}>
+                            {item.item_name}: {fmt(item.quantity)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {planItemId === null && (
+                <p className="empty">
+                  Elige cualquier receta desde «Aprovechar mi stock», «Ruta más cómoda» o el buscador superior para generar el árbol exacto con sobrantes compartidos.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
