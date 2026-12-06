@@ -48,6 +48,7 @@ export interface NativeSpellCast {
   summon: boolean;
   caster: string;
   icon: string | null;
+  description?: string | null;
   hits: NativeHit[];
   heals: NativeHit[];
   shields: NativeHit[];
@@ -72,6 +73,13 @@ export interface NativeFighter {
   healing: number;
   armor: number;
   taken: number;
+  kills?: number;
+  xp?: number;
+  levelsGained?: number;
+  lastTurnDamage?: number;
+  lastTurnHealing?: number;
+  lastTurnArmor?: number;
+  lastTurnElements?: { element: string; amount: number }[];
   casts: number;
   crits: number;
   blocks: number;
@@ -96,6 +104,9 @@ export interface NativeFight {
   totalDamage: number;
   totalHealing: number;
   totalArmor: number;
+  totalXp?: number;
+  kills?: number;
+  isBreach?: boolean;
   foes: string[];
   foeTotals: { name: string; damage: number }[];
   enemies: { name: string; breedId: number; count: number }[];
@@ -123,9 +134,11 @@ export interface NativeCombatState {
 export interface AggregatedSpellRow {
   name: string;
   icon: string | null;
+  description: string | null;
   casts: number;
   crits: number;
   hits: number;
+  maxHit: number;
   damage: number;
   healing: number;
   armor: number;
@@ -136,14 +149,21 @@ export interface AggregatedSpellRow {
 export function aggregateFighterSpells(fighter: NativeFighter): AggregatedSpellRow[] {
   const map = new Map<string, AggregatedSpellRow>();
 
-  const ensure = (name: string, icon: string | null, isDot: boolean, element = 'chromatic') => {
+  const ensure = (
+    name: string,
+    icon: string | null,
+    description: string | null,
+    isDot: boolean,
+    element = 'chromatic',
+  ) => {
     const key = `${isDot ? 'dot:' : 'sp:'}${name}`;
     let row = map.get(key);
     if (!row) {
-      row = { name, icon, casts: 0, crits: 0, hits: 0, damage: 0, healing: 0, armor: 0, element, isDot };
+      row = { name, icon, description, casts: 0, crits: 0, hits: 0, maxHit: 0, damage: 0, healing: 0, armor: 0, element, isDot };
       map.set(key, row);
-    } else if (!row.icon && icon) {
-      row.icon = icon;
+    } else {
+      if (!row.icon && icon) row.icon = icon;
+      if (!row.description && description) row.description = description;
     }
     return row;
   };
@@ -151,43 +171,46 @@ export function aggregateFighterSpells(fighter: NativeFighter): AggregatedSpellR
   for (const turn of fighter.turns) {
     for (const sp of turn.spells) {
       const firstEl = sp.hits[0]?.element ?? sp.heals[0]?.element ?? 'chromatic';
-      const row = ensure(sp.name, sp.icon, false, firstEl);
+      const row = ensure(sp.name, sp.icon, sp.description ?? null, false, firstEl);
       row.casts += 1;
       if (sp.crit) row.crits += 1;
       for (const h of sp.hits) {
         row.hits += 1;
         row.damage += h.amount;
+        if (h.amount > row.maxHit) row.maxHit = h.amount;
         if (row.element === 'chromatic' && h.element) row.element = h.element;
       }
       for (const h of sp.heals) row.healing += h.amount;
       for (const s of sp.shields) row.armor += s.amount;
     }
     for (const o of turn.others) {
-      const row = ensure(o.label, null, true, o.element ?? 'chromatic');
+      const row = ensure(o.label, null, null, true, o.element ?? 'chromatic');
       row.hits += 1;
       row.damage += o.amount;
+      if (o.amount > row.maxHit) row.maxHit = o.amount;
     }
     for (const h of turn.healOthers) {
-      const row = ensure(h.label, null, true, 'water');
+      const row = ensure(h.label, null, null, true, 'water');
       row.healing += h.amount;
     }
     for (const s of turn.shieldOthers) {
-      const row = ensure(s.label, null, true, 'earth');
+      const row = ensure(s.label, null, null, true, 'earth');
       row.armor += s.amount;
     }
   }
 
   for (const o of fighter.damageOutside ?? []) {
-    const row = ensure(o.label, null, true, o.element ?? 'chromatic');
+    const row = ensure(o.label, null, null, true, o.element ?? 'chromatic');
     row.hits += 1;
     row.damage += o.amount;
+    if (o.amount > row.maxHit) row.maxHit = o.amount;
   }
   for (const h of fighter.healOutside ?? []) {
-    const row = ensure(h.label, null, true, 'water');
+    const row = ensure(h.label, null, null, true, 'water');
     row.healing += h.amount;
   }
   for (const s of fighter.shieldOutside ?? []) {
-    const row = ensure(s.label, null, true, 'earth');
+    const row = ensure(s.label, null, null, true, 'earth');
     row.armor += s.amount;
   }
 
@@ -233,13 +256,21 @@ export function buildNativeFightJournalInput(fight: NativeFight, dungeonName: st
       ? ` · Botín: ${fight.loot.slice(0, 6).map(d => `${d.quantity}× ${d.name}`).join(', ')}`
       : '';
 
+  const xpSummary =
+    fight.totalXp && fight.totalXp > 0
+      ? ` · XP: +${fight.totalXp.toLocaleString('es-CO')}`
+      : '';
+  const killsSummary =
+    fight.kills && fight.kills > 0 ? ` · ${fight.kills} bajas` : '';
+  const prefix = fight.isBreach ? 'Brecha · ' : '';
+
   return {
-    dungeon: dungeonName.trim() || fightTitle(fight),
+    dungeon: dungeonName.trim() || `${prefix}${fightTitle(fight)}`,
     stasis: 1,
     durationMin: Math.max(1, Math.round(fight.durationSec / 60)),
     outcome: (fight.victory ? 'victory' : 'defeat') as 'victory' | 'defeat',
     kamasLoot: fight.kamas,
-    notes: `${enemiesSummary || 'Combate'} · Daño total: ${fight.totalDamage.toLocaleString('es-CO')} PdV${topAlly ? ` · MVP: ${topAlly.name} (${topAlly.damage.toLocaleString('es-CO')})` : ''}${fight.waves > 1 ? ` · ${fight.waves} oleadas` : ''}${challengeSummary}${dropsSummary}`,
+    notes: `${enemiesSummary || 'Combate'} · Daño total: ${fight.totalDamage.toLocaleString('es-CO')} PdV${topAlly ? ` · MVP: ${topAlly.name} (${topAlly.damage.toLocaleString('es-CO')})` : ''}${fight.waves > 1 ? ` · ${fight.waves} oleadas` : ''}${killsSummary}${xpSummary}${challengeSummary}${dropsSummary}`,
   };
 }
 

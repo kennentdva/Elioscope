@@ -161,6 +161,10 @@ impl CombatState {
         })
     }
 
+    pub fn broadcast_hud_hover(&self, index: Option<usize>) {
+        self.hub.broadcast_hover(index);
+    }
+
     fn push_overlay_snapshot(&self) {
         let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
         let cfg = core.settings.get();
@@ -174,10 +178,13 @@ impl CombatState {
             .as_array()
             .and_then(|arr| arr.first())
             .cloned();
-        let (turn_owner, turn_damage) = match core.tracker.current_turn_owner() {
-            Some((owner, _, dmg)) => (Some(owner.to_string()), dmg),
-            None => (None, 0),
-        };
+        let (turn_owner, turn_damage, turn_heal, turn_armor, turn_active) =
+            match core.tracker.display_turn_state() {
+                Some((owner, _, dmg, heal, armor, active)) => {
+                    (Some(owner), dmg, heal, armor, active)
+                }
+                None => (None, 0, 0, 0, false),
+            };
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
         drop(core);
 
@@ -185,6 +192,9 @@ impl CombatState {
             "fight": latest,
             "turnOwner": turn_owner,
             "turnDamage": turn_damage,
+            "turnHeal": turn_heal,
+            "turnArmor": turn_armor,
+            "turnActive": turn_active,
             "recentCasts": casts,
         }));
     }
@@ -206,6 +216,7 @@ impl CombatState {
             let app_hud = app_for_server.clone();
             let hud_handler = Arc::new(move |req: HudRequest| match req {
                 HudRequest::ControlsRect(rect) => ingame_window::set_controls_rect(rect),
+                HudRequest::ComboRect(rect) => ingame_window::set_combo_rect(rect),
                 HudRequest::Size { width, height } => ingame_window::fit(&app_hud, width, height),
                 HudRequest::Drag => ingame_window::start_drag(&app_hud),
                 HudRequest::Recap => {
@@ -297,6 +308,7 @@ impl CombatState {
                                     "crit": cast.crit,
                                     "turnId": cast.turn_id,
                                     "icon": icon_url,
+                                    "description": state.icons.spell_description(&cast.spell),
                                 });
                                 if core.recent_casts.len() >= 16 {
                                     core.recent_casts.pop_front();

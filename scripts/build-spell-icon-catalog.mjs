@@ -96,11 +96,47 @@ fs.writeFileSync(outSpells, JSON.stringify({ classes, global }));
 const outItems = path.join('apps/desktop/src-tauri/data', 'item-icons-catalog.json');
 fs.writeFileSync(outItems, JSON.stringify(itemIcons));
 
+// Also emit official Spanish spell descriptions (content.4.*) keyed by normalized spell name
+const spellDescs = {};
+const descTmpPath = 'target/wakfu-spell-descs-es.tmp.json';
+if (fs.existsSync(descTmpPath)) {
+  const rawDescs = readJson(descTmpPath);
+  const esNames = rawDescs.names || {};
+  const esDescs = rawDescs.descs || {};
+  for (const [id, rawDesc] of Object.entries(esDescs)) {
+    const rawName = esNames[id];
+    if (!rawName || !rawDesc) continue;
+    const clean = String(rawDesc)
+      .replace(/\\n/g, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) continue;
+    const key = norm(rawName);
+    if (key && (!spellDescs[key] || clean.length > spellDescs[key].length)) {
+      spellDescs[key] = clean;
+    }
+    // Also map FR and EN names of the same spell ID so tooltips work across languages
+    for (const langMap of [i18n.fr, i18n.en]) {
+      if (langMap?.[id]) {
+        const lk = norm(langMap[id]);
+        if (lk && !spellDescs[lk]) spellDescs[lk] = clean;
+      }
+    }
+  }
+}
+const outDescs = path.join('apps/desktop/src-tauri/data', 'spell-descriptions-es.json');
+fs.writeFileSync(outDescs, JSON.stringify(spellDescs));
+
 console.log(
   `spell-icons-catalog.json: ${fs.statSync(outSpells).size} bytes (fr=${frCount}, es=${esMatched}, en=${enMatched}, global=${Object.keys(global).length})`,
 );
 console.log(
   `item-icons-catalog.json: ${fs.statSync(outItems).size} bytes (items=${Object.keys(itemIcons).length})`,
+);
+console.log(
+  `spell-descriptions-es.json: ${fs.statSync(outDescs).size} bytes (descs=${Object.keys(spellDescs).length})`,
 );
 console.log('Sample Sram ES lookups:', {
   'Primer Sangrado': classes.sram?.[norm('Primer Sangrado')],

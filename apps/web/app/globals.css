@@ -601,6 +601,31 @@ input::placeholder { color: #a3b0c1; }
   font-family: var(--mono); font-size: .68rem; font-weight: 700;
   padding: 2px 7px; border-radius: 999px; background: rgba(67, 209, 193, 0.14); color: #43d1c1;
 }
+.rc-breach-pill {
+  font-family: var(--mono); font-size: .68rem; font-weight: 700;
+  padding: 2px 7px; border-radius: 999px; background: rgba(227, 94, 232, 0.16); color: #ea88f0;
+}
+.rc-stat-sub { font-size: .69rem; color: #8fa1a9; font-family: var(--mono); }
+.rc-kill-tag { color: #f2ad4e !important; font-weight: 700; }
+.rc-lvl-tag { color: #43d1c1 !important; font-weight: 700; }
+.rc-spell-row { position: relative; }
+.rc-spell-tooltip {
+  display: none;
+  position: absolute;
+  left: 36px;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  width: min(360px, 85vw);
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid #355059;
+  background: #0d1317;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+.rc-spell-row:hover .rc-spell-tooltip { display: grid; gap: 4px; }
+.rc-spell-tooltip strong { font-size: .78rem; color: #43d1c1; }
+.rc-spell-tooltip p { margin: 0; font-size: .73rem; line-height: 1.42; color: #c8d5db; }
 .rc-challenge {
   font-size: .71rem; font-weight: 600; padding: 1px 7px; border-radius: 5px;
   border: 1px solid #222e35; background: #182127;

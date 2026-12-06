@@ -24,10 +24,17 @@ const CONTROLS_MARGIN: f64 = 3.0;
 
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 static CONTROLS_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
+static COMBO_RECT: Mutex<Option<(HudRect, usize)>> = Mutex::new(None);
 static LOOP_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_controls_rect(rect: Option<HudRect>) {
     if let Ok(mut guard) = CONTROLS_RECT.lock() {
+        *guard = rect;
+    }
+}
+
+pub fn set_combo_rect(rect: Option<(HudRect, usize)>) {
+    if let Ok(mut guard) = COMBO_RECT.lock() {
         *guard = rect;
     }
 }
@@ -158,6 +165,7 @@ fn ensure_watcher_loop(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut last_ignore = true;
+        let mut last_hover: Option<usize> = None;
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
             let Some(window) = app.get_webview_window(INGAME_WINDOW) else {
@@ -180,6 +188,10 @@ fn ensure_watcher_loop(app: &AppHandle) {
             foreground::set_shown(&window, should_show);
 
             if !should_show {
+                if last_hover.is_some() {
+                    last_hover = None;
+                    state.broadcast_hud_hover(None);
+                }
                 continue;
             }
 
@@ -189,8 +201,36 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 let _ = window.set_ignore_cursor_events(want_ignore);
                 last_ignore = want_ignore;
             }
+
+            // Passive hover detection over spell tiles (keeps 100% click-through to Wakfu!)
+            let hovered = if DRAGGING.load(Ordering::Relaxed) {
+                None
+            } else {
+                hovered_combo_tile(&window)
+            };
+            if hovered != last_hover {
+                last_hover = hovered;
+                state.broadcast_hud_hover(hovered);
+            }
         }
     });
+}
+
+fn hovered_combo_tile(window: &WebviewWindow) -> Option<usize> {
+    let (rect, count) = COMBO_RECT.lock().ok().and_then(|g| *g)?;
+    if count == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+    let (cx, cy) = foreground::cursor_position()?;
+    let pos = window.outer_position().ok()?;
+    let scale = window.scale_factor().ok()?;
+    let lx = f64::from(cx - pos.x) / scale;
+    let ly = f64::from(cy - pos.y) / scale;
+    if lx < rect.x || lx > rect.x + rect.width || ly < rect.y || ly > rect.y + rect.height {
+        return None;
+    }
+    let ratio = ((lx - rect.x) / rect.width).clamp(0.0, 0.9999);
+    Some(((ratio * count as f64).floor() as usize).min(count - 1))
 }
 
 fn cursor_over_controls(window: &WebviewWindow) -> bool {

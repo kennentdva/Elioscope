@@ -20,6 +20,7 @@ struct Lang {
     misses_turn: Regex,
     summons_named: Regex,
     summons: Regex,
+    ko: Regex,
     fight_over: Regex,
     picked_up: Regex,
     kamas: Regex,
@@ -74,6 +75,7 @@ static LANGS: LazyLock<[Lang; 2]> = LazyLock::new(|| {
             misses_turn: re(r"^([^:]+):\s+Misses\s+a\s+turn"),
             summons_named: re(r"^(.+?):\s+Summons\s+a\(n\)\s+(.+?)\s*$"),
             summons: re(r"^(.+?):\s+Summons\b(.*)$"),
+            ko: re(r"^(.+?)\s+is\s+KO!?\s*$"),
             fight_over: re(r"^The\s+fight\s+is\s+over\b"),
             picked_up: re(&format!(r"^You\s+have\s+picked\s+up\s+{NUM}\s*x\s+(.+?)\s*\.?$")),
             kamas: re(&format!(r"^You've\s+earned\s+{NUM}\s+kamas?\b")),
@@ -92,6 +94,7 @@ static LANGS: LazyLock<[Lang; 2]> = LazyLock::new(|| {
             misses_turn: re(r"^([^:]+):\s+Pasa\s+su\s+turno"),
             summons_named: re(r"^(.+?):\s+Invoca\s+un\(a\)\s+(.+?)\s*$"),
             summons: re(r"^(.+?):\s+Invoca\b(.*)$"),
+            ko: re(r"^¡?(.+?)\s+está\s+fuera\s+de\s+combate!?\s*$"),
             fight_over: re(r"^Combate\s+terminado\b"),
             picked_up: re(&format!(r"^Has\s+recogido\s+{NUM}\s*x\s+(.+?)\s*\.?$")),
             kamas: re(&format!(r"^Has\s+ganado\s+{NUM}\s+kamas?\b")),
@@ -176,6 +179,9 @@ fn fight_line(lang: &Lang, body: &str) -> Option<String> {
     }
     if let Some(c) = lang.turn_end.captures(body) {
         return Some(format!("{} secondes reportées pour le tour suivant.", &c[1]));
+    }
+    if let Some(c) = lang.ko.captures(body) {
+        return Some(format!("{} est hors-combat !", c[1].trim()));
     }
     if lang.fight_over.is_match(body) {
         return Some(

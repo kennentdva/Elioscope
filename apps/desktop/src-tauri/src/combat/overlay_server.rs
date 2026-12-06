@@ -34,6 +34,7 @@ pub struct HudRect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum HudRequest {
     ControlsRect(Option<HudRect>),
+    ComboRect(Option<(HudRect, usize)>),
     Size { width: f64, height: f64 },
     CounterMode(String),
     Preset(String),
@@ -105,6 +106,18 @@ impl OverlayHub {
     pub fn clear_casts(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.cast_buffer.clear();
+    }
+
+    pub fn broadcast_hover(&self, index: Option<usize>) {
+        let data = serde_json::to_string(&serde_json::json!({ "index": index })).unwrap_or_default();
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let msg = sse_frame("hover", &data);
+        state.clients.retain(|client| {
+            if !client.ingame {
+                return !client.tx.is_closed();
+            }
+            client.tx.try_send(Arc::clone(&msg)).is_ok()
+        });
     }
 
     fn subscribe(&self, ingame: bool) -> Receiver<Arc<str>> {
@@ -278,6 +291,19 @@ async fn handle_connection(
                 match (w, h) {
                     (Some(width), Some(height)) => Some(HudRequest::Size { width, height }),
                     _ => None,
+                }
+            }
+            "/hud/combo-rect" => {
+                let x = param(query, "x").and_then(|v| v.parse::<f64>().ok());
+                let y = param(query, "y").and_then(|v| v.parse::<f64>().ok());
+                let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
+                let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());
+                let n = param(query, "n").and_then(|v| v.parse::<usize>().ok());
+                match (x, y, w, h, n) {
+                    (Some(x), Some(y), Some(width), Some(height), Some(count)) if count > 0 => {
+                        Some(HudRequest::ComboRect(Some((HudRect { x, y, width, height }, count))))
+                    }
+                    _ => Some(HudRequest::ComboRect(None)),
                 }
             }
             "/hud/controls-rect" => {

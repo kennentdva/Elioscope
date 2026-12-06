@@ -486,17 +486,19 @@ export function CombatAnalyzer({
               <>
                 <div className="rc-title-line">
                   <h1>{fightTitle(activeFight)}</h1>
+                  {activeFight.isBreach && <span className="rc-breach-pill">Brecha</span>}
                   {activeFight.live && <span className="rc-live-pill">En curso</span>}
                   {activeFight.victory && !activeFight.live && <span className="rc-win-pill">Victoria</span>}
                 </div>
                 <div className="rc-subtitle">
                   <span>{formatFightDuration(activeFight.durationSec)}</span>
+                  {activeFight.waves > 1 && <span>· {activeFight.waves} oleadas</span>}
+                  {(activeFight.kills ?? 0) > 0 && <span>· {activeFight.kills} bajas</span>}
                   {activeFight.enemies.length > 0 && (
                     <span>
                       · {activeFight.enemies.map(e => (e.count > 1 ? `${e.count}× ${e.name}` : e.name)).join(', ')}
                     </span>
                   )}
-                  {activeFight.waves > 1 && <span>· {activeFight.waves} oleadas</span>}
                   {activeFight.challenges.map(c => (
                     <span key={c.name} className={`rc-challenge ${c.passed ? 'ok' : 'fail'}`}>
                       Reto {c.name} {c.passed ? '✓' : '✗'}
@@ -863,10 +865,20 @@ export function CombatAnalyzer({
                 <strong className="armor-txt">{fmt(activeFight.totalArmor)}</strong>
               </div>
               <div className="rc-stat">
-                <span>Botín y Kamas</span>
+                <span>{(activeFight.totalXp ?? 0) > 0 ? 'XP y Botín' : 'Botín y Kamas'}</span>
                 <strong>
-                  {currency(activeFight.kamas)} · {formatCount(activeFight.loot.reduce((s, l) => s + l.quantity, 0), 'objeto', 'objetos')}
+                  {(activeFight.totalXp ?? 0) > 0
+                    ? `+${fmt(activeFight.totalXp ?? 0)} XP`
+                    : `${currency(activeFight.kamas)} · ${formatCount(activeFight.loot.reduce((s, l) => s + l.quantity, 0), 'objeto', 'objetos')}`}
                 </strong>
+                {(activeFight.totalXp ?? 0) > 0 && (
+                  <small className="rc-stat-sub">
+                    {activeFight.durationSec >= 60
+                      ? `${fmt(Math.round((activeFight.totalXp ?? 0) / (activeFight.durationSec / 60)))} XP/min · `
+                      : ''}
+                    {formatCount(activeFight.loot.reduce((s, l) => s + l.quantity, 0), 'objeto', 'objetos')}
+                  </small>
+                )}
               </div>
             </div>
 
@@ -964,6 +976,8 @@ export function CombatAnalyzer({
                         <span className="rc-pct">{share}%</span>
                         <small>{fmt(perTurn)}/t</small>
                         {metric === 'damage' && fighter.casts > 0 && <small>{critRate}% crit</small>}
+                        {(fighter.kills ?? 0) > 0 && <small className="rc-kill-tag">{fighter.kills} KO</small>}
+                        {(fighter.levelsGained ?? 0) > 0 && <small className="rc-lvl-tag">+{fighter.levelsGained} niv.</small>}
                       </div>
                     </button>
 
@@ -1035,12 +1049,12 @@ export function CombatAnalyzer({
                                     ) : (
                                       <WakfuElementIcon element={sp.element} size={20} />
                                     )}
-                                    <div>
+                                    <div className="rc-spell-info">
                                       <span className="rc-spell-name">{sp.name}</span>
                                       <small className="rc-spell-sub">
                                         {sp.isDot
                                           ? `Efecto / DoT · ${sp.hits} impacto(s)`
-                                          : `${sp.casts} uso(s)${sp.crits > 0 ? ` · ${spCrit}% crit` : ''}`}
+                                          : `${sp.casts} uso(s)${sp.crits > 0 ? ` · ${spCrit}% crit` : ''}${sp.maxHit > 0 ? ` · máx. ${fmt(sp.maxHit)}` : ''}`}
                                       </small>
                                     </div>
                                   </div>
@@ -1054,6 +1068,12 @@ export function CombatAnalyzer({
                                     {sp.healing > 0 && <span className="heal-txt">+{fmt(sp.healing)}</span>}
                                     {sp.armor > 0 && <span className="armor-txt">+{fmt(sp.armor)} arm.</span>}
                                   </div>
+                                  {sp.description && (
+                                    <div className="rc-spell-tooltip" role="tooltip">
+                                      <strong>{sp.name}</strong>
+                                      <p>{sp.description}</p>
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}
@@ -1072,7 +1092,7 @@ export function CombatAnalyzer({
                                       <span
                                         key={`${sp.name}-${sIdx}`}
                                         className={`rc-turn-spell ${sp.crit ? 'crit' : ''}`}
-                                        title={`${sp.name}${sp.crit ? ' (Crítico)' : ''}`}
+                                        title={`${sp.name}${sp.crit ? ' (Crítico)' : ''}${sp.description ? ` — ${sp.description}` : ''}`}
                                       >
                                         {sp.icon ? (
                                           <img src={sp.icon} alt={sp.name} width={22} height={22} referrerPolicy="no-referrer" loading="lazy" />

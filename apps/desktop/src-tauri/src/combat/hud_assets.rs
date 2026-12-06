@@ -1,9 +1,9 @@
 //! Embedded sleek floating transparent HUD & OBS Browser Source UI.
-//! Adapted from TakTik's K1 "Énergie Wakfu" floating chamfered overlay (MIT, Copyright (c) 2026 Utruna):
-//! - Zero bulky opaque box: every element floats transparently over Wakfu.
-//! - Simple: chamfered Turn/Fight damage counter + class emblem.
-//! - Cómoda (default): adds compact Heal/Armor micro-badges (hidden at 0) + floating spell combo strip.
-//! - Completa: adds sleek floating compact team bars below.
+//! Adapted from TakTik's K1 "Énergie Wakfu" floating chamfered overlay (MIT, Copyright (c) 2026 Utruna)
+//! with Elioscope upgrades:
+//! - Fully coherent Turn vs Fight mode across counter, heals/armor, elemental strip, and team bars
+//! - Vibrant elemental color bars with high-contrast legible numbers
+//! - Passive click-through-safe spell hover tooltips driven by Rust GetCursorPos
 
 pub const HUD_HTML: &str = r#"<!doctype html>
 <html lang="es">
@@ -20,7 +20,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     --heal-light: 255, 184, 203;
     --armor-rgb: 52, 210, 123;
     --armor-light: 174, 242, 202;
-    --hud-opacity: 0.92;
+    --hud-opacity: 0.94;
     --hud-scale: 1;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -48,8 +48,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     gap: 4px;
     padding: 2px 5px;
     border-radius: 6px;
-    background: rgba(12, 16, 20, 0.74);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(12, 16, 20, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
     font-size: 10px;
     color: #b4c2c9;
   }
@@ -76,21 +76,18 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .pill:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
   .pill.on { color: #43d1c1; }
 
-  /* Floating K1 lead row: chamfered damage counter + heal/armor micro-badges + class emblem */
-  .lead-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
+  /* Floating K1 lead row */
+  .lead-row { display: inline-flex; align-items: center; gap: 6px; }
 
-  /* Chamfered Wakfu K1 counter frame */
   .k1-counter {
     position: relative;
-    min-width: 118px;
+    min-width: 122px;
     height: 44px;
     filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36));
     opacity: var(--hud-opacity);
+    transition: opacity 160ms ease;
   }
+  .k1-counter.stale { opacity: calc(var(--hud-opacity) * 0.78); }
   .k1-counter.hit { animation: k1-flare 0.45s ease-out; }
   @keyframes k1-flare {
     from { filter: drop-shadow(0 0 14px rgba(var(--td-rgb), 0.85)); }
@@ -129,10 +126,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     font-variant-numeric: tabular-nums;
     color: #f4f4f6;
     white-space: nowrap;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   }
 
-  /* Compact Heal (pink) & Armor (emerald) micro-badges — hidden when 0 */
+  /* Compact Heal (pink) & Armor (emerald) micro-badges */
   .support-col {
     display: flex;
     flex-direction: column;
@@ -143,7 +140,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .sp {
     position: relative;
     height: 20px;
-    min-width: 70px;
+    min-width: 72px;
     filter: drop-shadow(0 0 3px rgba(var(--sp-rgb), 0.3));
   }
   .sp[hidden] { display: none; }
@@ -174,13 +171,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .sp-body svg { width: 10px; height: 10px; color: rgb(var(--sp-light)); flex-shrink: 0; }
 
-  /* Class emblem square (right side of lead row, like TakTik) */
+  /* Class emblem square */
   .lead-icon {
     width: 44px;
     height: 44px;
     border-radius: 6px;
-    border: 2px solid rgba(var(--td-rgb), 0.65);
-    background: rgba(14, 18, 22, 0.88);
+    border: 2px solid rgba(var(--td-rgb), 0.68);
+    background: rgba(14, 18, 22, 0.9);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -192,7 +189,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .lead-icon img { width: 34px; height: 34px; object-fit: contain; display: block; }
   .lead-icon .ph { font: 700 13px / 1 "IBM Plex Mono", monospace; color: #c8d6dc; }
 
-  /* Floating spell combo strip — zero outer box */
+  /* Floating spell combo strip */
   .combo-strip {
     display: flex;
     align-items: center;
@@ -207,7 +204,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     height: 36px;
     padding: 2px;
     border-radius: 6px;
-    background: rgba(16, 20, 24, 0.88);
+    background: rgba(16, 20, 24, 0.9);
     border: 1.5px solid rgba(67, 209, 193, 0.72);
     overflow: hidden;
     flex-shrink: 0;
@@ -215,35 +212,78 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     place-items: center;
     opacity: var(--hud-opacity);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-    animation: cast-pop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
   }
-  .cast-tile.crit {
-    border-color: #f2ad4e;
-    box-shadow: 0 0 10px rgba(242, 173, 78, 0.45);
+  .cast-tile.crit { border-color: #f2ad4e; box-shadow: 0 0 10px rgba(242, 173, 78, 0.48); }
+  .cast-tile.older { opacity: calc(var(--hud-opacity) * 0.82); }
+  .cast-tile.hovered {
+    transform: translateY(-2px) scale(1.08);
+    border-color: #ffffff;
+    box-shadow: 0 0 14px rgba(67, 209, 193, 0.85);
+    opacity: 1;
   }
-  .cast-tile.older { opacity: calc(var(--hud-opacity) * 0.78); }
   .cast-tile img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
   .cast-fb { font: 700 10px / 1 "IBM Plex Mono", monospace; color: #b4c2c9; }
-  @keyframes cast-pop {
-    from { transform: translateX(8px) scale(0.88); opacity: 0; }
-    to { transform: none; }
-  }
 
-  /* Optional floating compact team bars (Completa view only — no bulky outer box!) */
+  /* Click-through-safe hover spell tooltip */
+  .spell-tip {
+    width: 256px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    background: rgba(12, 17, 21, 0.96);
+    border: 1px solid rgba(67, 209, 193, 0.62);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.62);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    pointer-events: none;
+  }
+  .spell-tip[hidden] { display: none; }
+  .tip-head { display: flex; align-items: center; gap: 8px; }
+  .tip-head img { width: 26px; height: 26px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0; }
+  .tip-title-wrap { min-width: 0; flex: 1; }
+  .tip-name { font-size: 12px; font-weight: 700; color: #f4f7f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tip-sub { font-size: 10px; color: #8fa1a9; }
+  .tip-crit { font-family: "IBM Plex Mono", monospace; font-size: 9.5px; font-weight: 700; color: #f2ad4e; }
+  .tip-stats {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    padding: 4px 6px; border-radius: 5px;
+    background: rgba(24, 33, 39, 0.9);
+    font-family: "IBM Plex Mono", Consolas, monospace;
+    font-size: 10px; color: #d6e4ea;
+  }
+  .tip-desc { font-size: 10.5px; line-height: 1.38; color: #c3cfd4; }
+
+  /* Vibrant 6px elemental damage bar */
+  .el-strip {
+    width: 244px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(10, 14, 18, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    display: flex;
+    opacity: var(--hud-opacity);
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  }
+  .el-strip[hidden] { display: none; }
+  .el-strip span { height: 100%; display: block; }
+
+  /* Compact floating team bars with vivid elemental fill */
   .meter-list {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    width: 238px;
+    width: 244px;
     opacity: var(--hud-opacity);
   }
   .meter-list[hidden] { display: none; }
   .m-row {
     position: relative;
-    height: 22px;
+    height: 23px;
     border-radius: 5px;
-    background: rgba(12, 16, 20, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(12, 16, 20, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -255,28 +295,21 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     position: absolute;
     inset: 0 auto 0 0;
     display: flex;
-    opacity: 0.34;
+    opacity: 0.62;
     pointer-events: none;
     transition: width 140ms ease;
   }
   .m-fill span { height: 100%; display: block; }
-  .el-strip {
-    width: 238px;
-    height: 4px;
-    border-radius: 999px;
-    background: rgba(12, 16, 20, 0.78);
-    overflow: hidden;
-    display: flex;
-    opacity: var(--hud-opacity);
+  .m-who, .m-val {
+    position: relative; z-index: 1;
+    display: inline-flex; align-items: center; gap: 5px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
   }
-  .el-strip[hidden] { display: none; }
-  .el-strip span { height: 100%; display: block; }
-  .m-who, .m-val { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; }
-  .m-who { min-width: 0; font-weight: 600; color: #eef4f6; }
-  .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 115px; }
+  .m-who { min-width: 0; font-weight: 700; color: #ffffff; }
+  .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; }
   .m-who img { width: 15px; height: 15px; object-fit: contain; flex-shrink: 0; }
-  .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #f4f4f6; font-weight: 700; }
-  .m-pct { color: #8fa1a9; font-weight: 500; }
+  .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 700; }
+  .m-pct { color: #d6e4ea; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -322,6 +355,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   </div>
 
   <div id="combo" class="combo-strip" hidden></div>
+  <div id="spell-tip" class="spell-tip" hidden></div>
   <div id="el-strip" class="el-strip" hidden></div>
   <div id="meter" class="meter-list" hidden></div>
 </div>
@@ -344,22 +378,24 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const valArmor = document.getElementById('val-armor');
   const leadIcon = document.getElementById('lead-icon');
   const comboEl = document.getElementById('combo');
+  const spellTip = document.getElementById('spell-tip');
   const elStrip = document.getElementById('el-strip');
   const meterEl = document.getElementById('meter');
-  const EL_COLORS = {
-    fire: '#f0714d',
-    water: '#4cb6f0',
-    earth: '#7ec46b',
-    air: '#b78ef5',
-    light: '#f4d36a',
-    stasis: '#d66bd8',
-    neutral: '#9fb0ba',
-    chromatic: '#43d1c1',
-  };
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
   const dragEl = document.getElementById('drag');
+
+  const EL_COLORS = {
+    fire: '#ff6438',
+    water: '#2fb8ff',
+    earth: '#65d654',
+    air: '#b97aff',
+    light: '#ffd84d',
+    stasis: '#e35ee8',
+    neutral: '#a6bac4',
+    chromatic: '#43d1c1',
+  };
 
   let cfg = {
     hudPreset: 'comfortable',
@@ -369,11 +405,12 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     showHeals: true,
     showArmor: true,
     onlyAllies: true,
-    hudOpacity: 0.92,
+    hudOpacity: 0.94,
     hudScale: 1.0,
   };
   let latestSnapshot = null;
   let recentCasts = [];
+  let hoveredIdx = null;
   let lastTotal = -1;
 
   function hudCall(path) {
@@ -381,11 +418,29 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     fetch(path, { headers: { 'x-elioscope-hud': '1' } }).catch(() => {});
   }
 
+  function spellFightStats(fight, fighterName, spellName) {
+    if (!fight || !Array.isArray(fight.fighters)) return null;
+    const f = fight.fighters.find((x) => x.name === fighterName);
+    if (!f || !Array.isArray(f.turns)) return null;
+    let casts = 0, crits = 0, hits = 0, dmg = 0, heal = 0, armor = 0;
+    for (const t of f.turns) {
+      for (const sp of (t.spells || [])) {
+        if (sp.name !== spellName) continue;
+        casts++;
+        if (sp.crit) crits++;
+        for (const h of (sp.hits || [])) { hits++; dmg += h.amount || 0; }
+        for (const h of (sp.heals || [])) { heal += h.amount || 0; }
+        for (const s of (sp.shields || [])) { armor += s.amount || 0; }
+      }
+    }
+    return { casts, crits, hits, dmg, heal, armor };
+  }
+
   function reportGeometry() {
     if (!isIngame) return;
     const rect = root.getBoundingClientRect();
-    const w = Math.max(220, Math.ceil(rect.width) + 8);
-    const h = Math.max(76, Math.ceil(rect.height) + 8);
+    const w = Math.max(240, Math.ceil(rect.width) + 8);
+    const h = Math.max(78, Math.ceil(rect.height) + 8);
     hudCall('/hud/size?w=' + w + '&h=' + h);
     const br = bar.getBoundingClientRect();
     if (br.width > 0 && br.height > 0) {
@@ -396,34 +451,55 @@ pub const HUD_HTML: &str = r#"<!doctype html>
         '&h=' + Math.round(br.height)
       );
     }
+    if (!comboEl.hidden) {
+      const cr = comboEl.getBoundingClientRect();
+      const count = comboEl.children.length;
+      if (cr.width > 0 && cr.height > 0 && count > 0) {
+        hudCall(
+          '/hud/combo-rect?x=' + Math.round(cr.left) +
+          '&y=' + Math.round(cr.top) +
+          '&w=' + Math.round(cr.width) +
+          '&h=' + Math.round(cr.height) +
+          '&n=' + count
+        );
+      }
+    } else {
+      hudCall('/hud/combo-rect?n=0');
+    }
   }
 
   function render() {
-    document.documentElement.style.setProperty('--hud-opacity', String(cfg.hudOpacity ?? 0.92));
+    document.documentElement.style.setProperty('--hud-opacity', String(cfg.hudOpacity ?? 0.94));
     document.documentElement.style.setProperty('--hud-scale', String(cfg.hudScale ?? 1.0));
 
     const presetNames = { simple: 'Simple', comfortable: 'Cómoda', complete: 'Completa' };
+    const isTurnMode = cfg.counterMode === 'turn';
     btnPreset.textContent = presetNames[cfg.hudPreset] || 'Cómoda';
-    btnMode.textContent = cfg.counterMode === 'turn' ? 'Turno' : 'Combate';
-    btnMode.classList.toggle('on', cfg.counterMode === 'turn');
+    btnMode.textContent = isTurnMode ? 'Turno' : 'Combate';
+    btnMode.classList.toggle('on', isTurnMode);
 
     const fight = latestSnapshot && latestSnapshot.fight;
     const fighters = fight && Array.isArray(fight.fighters)
       ? fight.fighters.filter((f) => !cfg.onlyAllies || f.isAlly)
       : [];
-    const sorted = [...fighters].sort((a, b) => (b.damage || 0) - (a.damage || 0));
+
+    const rowValue = (f) => isTurnMode ? (f.lastTurnDamage || 0) : (f.damage || 0);
+    const rowElements = (f) => isTurnMode ? (f.lastTurnElements || []) : (f.elements || []);
+    const sorted = [...fighters].sort((a, b) => rowValue(b) - rowValue(a));
 
     const activeName = (latestSnapshot && latestSnapshot.turnOwner) || (sorted[0] && sorted[0].name) || null;
     const activeFighter = fighters.find((f) => f.name === activeName) || sorted[0] || null;
+    const turnActive = Boolean(latestSnapshot && latestSnapshot.turnActive);
 
-    // Damage counter value
+    // K1 counter (coherent with Turn vs Fight mode, never dropping to ugly 0 during mob turn)
     const val = !fight
       ? 0
-      : cfg.counterMode === 'turn'
-        ? (latestSnapshot.turnDamage || 0)
+      : isTurnMode
+        ? (latestSnapshot.turnDamage || (activeFighter ? activeFighter.lastTurnDamage : 0) || 0)
         : (fight.totalDamage || 0);
-    k1Tag.textContent = cfg.counterMode === 'turn' ? 'Turno' : 'Combate';
+    k1Tag.textContent = isTurnMode ? (turnActive ? 'Turno' : 'Últ. turno') : 'Combate';
     k1Val.textContent = fmt.format(val);
+    counterEl.classList.toggle('stale', isTurnMode && !turnActive && val > 0);
     if (lastTotal >= 0 && val > lastTotal) {
       counterEl.classList.remove('hit');
       void counterEl.offsetWidth;
@@ -431,7 +507,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     }
     lastTotal = val;
 
-    // Lead class icon
+    // Lead class emblem
     leadIcon.innerHTML = '';
     if (activeFighter && activeFighter.classIcon) {
       const img = document.createElement('img');
@@ -448,12 +524,19 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       ph.className = 'ph';
       ph.textContent = activeFighter ? activeFighter.name.slice(0, 2).toUpperCase() : 'W';
       leadIcon.appendChild(ph);
-      leadIcon.title = activeFighter ? activeFighter.name : 'Elioscope';
     }
 
-    // Support micro-badges (hidden when 0 or disabled)
-    const healAmt = fight ? (cfg.counterMode === 'turn' && activeFighter ? activeFighter.healing : fight.totalHealing) : 0;
-    const armorAmt = fight ? (cfg.counterMode === 'turn' && activeFighter ? activeFighter.armor : fight.totalArmor) : 0;
+    // Coherent Heal & Armor micro-badges (Turn vs Fight)
+    const healAmt = !fight
+      ? 0
+      : isTurnMode
+        ? (latestSnapshot.turnHeal || (activeFighter ? activeFighter.lastTurnHealing : 0) || 0)
+        : (fight.totalHealing || 0);
+    const armorAmt = !fight
+      ? 0
+      : isTurnMode
+        ? (latestSnapshot.turnArmor || (activeFighter ? activeFighter.lastTurnArmor : 0) || 0)
+        : (fight.totalArmor || 0);
     const showH = Boolean(cfg.showHeals && healAmt > 0);
     const showA = Boolean(cfg.showArmor && armorAmt > 0);
     spHeal.hidden = !showH;
@@ -462,15 +545,18 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     if (showH) valHeal.textContent = fmt.format(healAmt);
     if (showA) valArmor.textContent = fmt.format(armorAmt);
 
-    // Floating spell combo icons
+    // Floating spell combo strip
     const casts = recentCasts.slice(-6);
     if (cfg.showCombo && casts.length > 0) {
       comboEl.hidden = false;
       comboEl.innerHTML = '';
       casts.forEach((c, idx) => {
         const tile = document.createElement('div');
-        tile.className = 'cast-tile' + (c.crit ? ' crit' : '') + (idx < casts.length - 2 ? ' older' : '');
-        tile.title = c.fighter + ' · ' + c.spell + (c.crit ? ' (Crítico)' : '');
+        tile.className =
+          'cast-tile' +
+          (c.crit ? ' crit' : '') +
+          (idx < casts.length - 2 ? ' older' : '') +
+          (hoveredIdx === idx ? ' hovered' : '');
         if (c.icon) {
           const img = document.createElement('img');
           img.src = c.icon;
@@ -496,8 +582,70 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       comboEl.hidden = true;
     }
 
-    // Thin elemental damage-type bar (Cómoda / Completa)
-    const els = (fight && Array.isArray(fight.elements)) ? fight.elements : [];
+    // Click-through-safe hover tooltip when hovering one of the floating spell tiles
+    const hoveredCast = (!comboEl.hidden && hoveredIdx !== null && casts[hoveredIdx]) ? casts[hoveredIdx] : null;
+    if (hoveredCast) {
+      const stats = spellFightStats(fight, hoveredCast.fighter, hoveredCast.spell);
+      spellTip.hidden = false;
+      spellTip.innerHTML = '';
+
+      const head = document.createElement('div');
+      head.className = 'tip-head';
+      if (hoveredCast.icon) {
+        const img = document.createElement('img');
+        img.src = hoveredCast.icon;
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        head.appendChild(img);
+      }
+      const tw = document.createElement('div');
+      tw.className = 'tip-title-wrap';
+      const nm = document.createElement('div');
+      nm.className = 'tip-name';
+      nm.textContent = hoveredCast.spell;
+      tw.appendChild(nm);
+      const sub = document.createElement('div');
+      sub.className = 'tip-sub';
+      sub.textContent = hoveredCast.fighter;
+      tw.appendChild(sub);
+      head.appendChild(tw);
+      if (hoveredCast.crit) {
+        const cr = document.createElement('span');
+        cr.className = 'tip-crit';
+        cr.textContent = '★ CRIT';
+        head.appendChild(cr);
+      }
+      spellTip.appendChild(head);
+
+      if (stats && (stats.dmg > 0 || stats.heal > 0 || stats.armor > 0 || stats.casts > 0)) {
+        const st = document.createElement('div');
+        st.className = 'tip-stats';
+        const parts = [];
+        if (stats.dmg > 0) parts.push('Daño: ' + fmt.format(stats.dmg));
+        if (stats.hits > 1 && stats.dmg > 0) parts.push('Prom: ' + fmt.format(Math.round(stats.dmg / stats.hits)));
+        if (stats.heal > 0) parts.push('Cura: +' + fmt.format(stats.heal));
+        if (stats.armor > 0) parts.push('Arm: +' + fmt.format(stats.armor));
+        if (stats.casts > 0) parts.push(stats.casts + ' usos · ' + Math.round((stats.crits / stats.casts) * 100) + '% crit');
+        st.textContent = parts.join(' · ');
+        spellTip.appendChild(st);
+      }
+
+      if (hoveredCast.description) {
+        const desc = document.createElement('div');
+        desc.className = 'tip-desc';
+        desc.textContent = hoveredCast.description;
+        spellTip.appendChild(desc);
+      }
+    } else {
+      spellTip.hidden = true;
+    }
+
+    // Coherent vibrant elemental bar (Turn vs Fight)
+    const els = !fight
+      ? []
+      : isTurnMode
+        ? (activeFighter ? (activeFighter.lastTurnElements || []) : [])
+        : (fight.elements || []);
     const elSum = els.reduce((s, e) => s + (e.amount || 0), 0);
     if (cfg.hudPreset !== 'simple' && elSum > 0) {
       elStrip.hidden = false;
@@ -512,28 +660,31 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       elStrip.hidden = true;
     }
 
-    // Optional compact floating team meter (Completa preset or manual toggle)
+    // Coherent floating team bars (Turn damage vs Fight damage!)
     if (cfg.showMeter && sorted.length > 0) {
       meterEl.hidden = false;
       meterEl.innerHTML = '';
-      const maxDmg = Math.max(1, sorted[0].damage || 1);
-      const sumDmg = Math.max(1, sorted.reduce((s, f) => s + (f.damage || 0), 0));
+      const maxVal = Math.max(1, rowValue(sorted[0]) || 1);
+      const sumVal = Math.max(1, sorted.reduce((s, f) => s + rowValue(f), 0));
       for (const f of sorted.slice(0, 6)) {
-        const pct = Math.round(((f.damage || 0) / sumDmg) * 100);
-        const w = Math.max(3, Math.round(((f.damage || 0) / maxDmg) * 100));
+        const v = rowValue(f);
+        const pct = sumVal > 0 ? Math.round((v / sumVal) * 100) : 0;
+        const w = v > 0 ? Math.max(4, Math.round((v / maxVal) * 100)) : 0;
         const row = document.createElement('div');
         row.className = 'm-row';
         const fill = document.createElement('div');
         fill.className = 'm-fill';
         fill.style.width = w + '%';
-        if (Array.isArray(f.elements) && f.elements.length > 0 && f.damage > 0) {
-          for (const seg of f.elements) {
+        const fEls = rowElements(f);
+        const fElSum = fEls.reduce((s, x) => s + (x.amount || 0), 0);
+        if (fEls.length > 0 && fElSum > 0) {
+          for (const seg of fEls) {
             const s = document.createElement('span');
-            s.style.width = ((seg.amount / f.damage) * 100) + '%';
+            s.style.width = ((seg.amount / fElSum) * 100) + '%';
             s.style.background = EL_COLORS[seg.element] || '#43d1c1';
             fill.appendChild(s);
           }
-        } else {
+        } else if (w > 0) {
           const s = document.createElement('span');
           s.style.width = '100%';
           s.style.background = '#43d1c1';
@@ -557,7 +708,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 
         const right = document.createElement('div');
         right.className = 'm-val';
-        right.innerHTML = fmt.format(f.damage || 0) + ' <span class="m-pct">' + pct + '%</span>';
+        right.innerHTML = fmt.format(v) + ' <span class="m-pct">' + pct + '%</span>';
         row.appendChild(right);
         meterEl.appendChild(row);
       }
@@ -599,6 +750,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       try {
         recentCasts.push(JSON.parse(e.data));
         if (recentCasts.length > 16) recentCasts = recentCasts.slice(-16);
+        render();
+      } catch {}
+    });
+    src.addEventListener('hover', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        hoveredIdx = typeof data.index === 'number' ? data.index : null;
         render();
       } catch {}
     });

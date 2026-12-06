@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 const SPELL_CATALOG_JSON: &str = include_str!("../../data/spell-icons-catalog.json");
 const ITEM_CATALOG_JSON: &str = include_str!("../../data/item-icons-catalog.json");
+const SPELL_DESCS_JSON: &str = include_str!("../../data/spell-descriptions-es.json");
 
 pub const ANKAMA_SPELL_CDN: &str = "https://static.ankama.com/wakfu/portal/game/spell";
 pub const ANKAMA_ITEM_CDN: &str = "https://static.ankama.com/wakfu/portal/game/item/42";
@@ -53,6 +54,7 @@ pub struct IconCatalog {
     classes: HashMap<String, HashMap<String, String>>,
     global: HashMap<String, String>,
     items: HashMap<String, u64>,
+    descriptions: HashMap<String, String>,
     cache_dir: PathBuf,
 }
 
@@ -124,12 +126,23 @@ impl IconCatalog {
             });
         let items: HashMap<String, u64> =
             serde_json::from_str(ITEM_CATALOG_JSON).unwrap_or_default();
+        let descriptions: HashMap<String, String> =
+            serde_json::from_str(SPELL_DESCS_JSON).unwrap_or_default();
         Self {
             classes: raw_spells.classes,
             global: raw_spells.global,
             items,
+            descriptions,
             cache_dir,
         }
+    }
+
+    pub fn spell_description(&self, spell_name: &str) -> Option<&str> {
+        let key = normalize_key(spell_name);
+        if key.is_empty() {
+            return None;
+        }
+        self.descriptions.get(&key).map(String::as_str)
     }
 
     pub fn class_key_of_breed(breed_id: u32) -> Option<&'static str> {

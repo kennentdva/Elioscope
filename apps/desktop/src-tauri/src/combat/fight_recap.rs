@@ -102,6 +102,9 @@ struct FighterRecord {
     /// Delayed damage (e.g. Hemofilia / poison) landing outside this fighter's turn.
     damage_outside: Vec<(String, u64, Option<String>)>,
     taken: u64,
+    kills: u32,
+    xp: u64,
+    levels_gained: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,6 +182,7 @@ struct FightRecord {
     local: HashSet<String>,
     enemies: Vec<EnemyEntry>,
     waves: u32,
+    kills: u32,
     challenges: Vec<ChallengeEntry>,
     fighters: Vec<(String, FighterRecord)>,
     foes: HashMap<String, u64>,
@@ -234,6 +238,7 @@ impl FightRecorder {
                 local: HashSet::new(),
                 enemies: Vec::new(),
                 waves: 1,
+                kills: 0,
                 challenges: Vec::new(),
                 fighters: Vec::new(),
                 foes: HashMap::new(),
@@ -526,14 +531,28 @@ impl FightRecorder {
         self.changed = true;
     }
 
-    pub fn victory(&mut self, player: Option<&str>) {
+    pub fn victory(&mut self, player: Option<&str>, xp: u64, levels_gained: u32) {
         if let Some(fight) = self.current.as_mut() {
             fight.victory = true;
             if let Some(player) = player {
                 fight.local.insert(player.to_string());
+                let rec = fight.fighter_mut(player);
+                rec.xp = rec.xp.saturating_add(xp);
+                rec.levels_gained = rec.levels_gained.saturating_add(levels_gained);
             }
             self.changed = true;
         }
+    }
+
+    pub fn record_kill(&mut self, killer: Option<&str>) {
+        let Some(fight) = self.current.as_mut() else {
+            return;
+        };
+        fight.kills = fight.kills.saturating_add(1);
+        if let Some(name) = killer {
+            fight.fighter_mut(name).kills = fight.fighter_mut(name).kills.saturating_add(1);
+        }
+        self.changed = true;
     }
 
     pub fn loot(&mut self, item: Option<(&str, u64)>) {
@@ -637,6 +656,7 @@ fn serialize_fight(
     let mut total_damage: u64 = 0;
     let mut total_healing: u64 = 0;
     let mut total_armor: u64 = 0;
+    let mut total_xp: u64 = 0;
 
     let mut fighters_json = Vec::new();
     for (name, record) in &fight.fighters {
@@ -696,6 +716,7 @@ fn serialize_fight(
                             "summon": spell.caster != *name,
                             "caster": spell.caster,
                             "icon": icon_url,
+                            "description": icons.spell_description(&spell.name),
                             "hits": hits_json(&spell.hits),
                             "heals": hits_json(&spell.heals),
                             "shields": hits_json(&spell.shields),
@@ -747,7 +768,44 @@ fn serialize_fight(
             total_damage += f_damage;
             total_healing += f_healing;
             total_armor += f_armor;
+            total_xp = total_xp.saturating_add(record.xp);
         }
+
+        // Compute latest-turn breakdown for coherent HUD Turn mode
+        let mut lt_damage: u64 = 0;
+        let mut lt_healing: u64 = 0;
+        let mut lt_armor: u64 = 0;
+        let mut lt_elements: HashMap<&'static str, u64> = HashMap::new();
+        if let Some(last_turn) = record.turns.last() {
+            for sp in &last_turn.spells {
+                for h in &sp.hits {
+                    lt_damage += h.amount;
+                    *lt_elements
+                        .entry(canonical_element(h.element.as_deref()))
+                        .or_insert(0) += h.amount;
+                }
+                for h in &sp.heals {
+                    lt_healing += h.amount;
+                }
+                for s in &sp.shields {
+                    lt_armor += s.amount;
+                }
+            }
+            for (_, amt, el) in &last_turn.others {
+                lt_damage += *amt;
+                *lt_elements
+                    .entry(canonical_element(el.as_deref()))
+                    .or_insert(0) += *amt;
+            }
+            for (_, amt) in &last_turn.heal_others {
+                lt_healing += *amt;
+            }
+            for (_, amt) in &last_turn.shield_others {
+                lt_armor += *amt;
+            }
+        }
+        let mut lt_el_vec: Vec<(&str, u64)> = lt_elements.into_iter().collect();
+        lt_el_vec.sort_by(|a, b| b.1.cmp(&a.1));
 
         let mut f_el_vec: Vec<(&str, u64)> = f_elements.into_iter().collect();
         f_el_vec.sort_by(|a, b| b.1.cmp(&a.1));
@@ -763,6 +821,13 @@ fn serialize_fight(
             "healing": f_healing,
             "armor": f_armor,
             "taken": record.taken,
+            "kills": record.kills,
+            "xp": record.xp,
+            "levelsGained": record.levels_gained,
+            "lastTurnDamage": lt_damage,
+            "lastTurnHealing": lt_healing,
+            "lastTurnArmor": lt_armor,
+            "lastTurnElements": lt_el_vec.iter().map(|(e, a)| json!({ "element": e, "amount": a })).collect::<Vec<_>>(),
             "casts": f_casts,
             "crits": f_crits,
             "blocks": f_blocks,
@@ -788,6 +853,13 @@ fn serialize_fight(
                 "healing": 0,
                 "armor": 0,
                 "taken": 0,
+                "kills": 0,
+                "xp": 0,
+                "levelsGained": 0,
+                "lastTurnDamage": 0,
+                "lastTurnHealing": 0,
+                "lastTurnArmor": 0,
+                "lastTurnElements": [],
                 "casts": 0,
                 "crits": 0,
                 "blocks": 0,
@@ -836,6 +908,9 @@ fn serialize_fight(
         "totalDamage": total_damage,
         "totalHealing": total_healing,
         "totalArmor": total_armor,
+        "totalXp": total_xp,
+        "kills": fight.kills,
+        "isBreach": fight.waves >= 3,
         "foes": foe_names,
         "foeTotals": foes.iter().map(|(n, amt)| json!({ "name": n, "damage": amt })).collect::<Vec<_>>(),
         "enemies": fight.enemies.iter().map(|e| json!({ "name": e.name, "breedId": e.breed_id, "count": e.count })).collect::<Vec<_>>(),

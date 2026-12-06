@@ -60,9 +60,13 @@ static TURN_END: LazyLock<Regex> = LazyLock::new(|| {
 static COMBAT_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^Combat\s+termin[ée]\b").expect("valid regex"));
 static XP_GAINED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"points\s+d'XP\b").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"\+([0-9][0-9\s.,]*)\s+points\s+d'XP\b").expect("valid regex"));
+static XP_LEVELS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\+([0-9]+)\s+(?:nivel|niveles|level|levels|niveau|niveaux)\b").expect("valid regex"));
 static XP_EARNER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?)\s*:\s*\+[0-9]").expect("valid regex"));
+static KO_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?)\s+est\s+hors-combat\b").expect("valid regex"));
 static LOOT_PICKED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Vous\s+avez\s+ramass[ée]\s+([0-9][0-9\s.,]*)\s*x\s+(.+?)\s*\.?$").expect("valid regex"));
 static KAMAS_WON: LazyLock<Regex> =
@@ -132,6 +136,7 @@ pub struct TurnTracker {
     last_wave_clock: Option<i64>,
     turn: Option<Turn>,
     last_turn: Option<Turn>,
+    last_ally_turn: Option<Turn>,
     next_turn_id: u64,
     allies: HashMap<String, u32>,
     enemy_breeds: HashSet<u32>,
@@ -160,6 +165,7 @@ impl TurnTracker {
             last_wave_clock: None,
             turn: None,
             last_turn: None,
+            last_ally_turn: None,
             next_turn_id: 1,
             allies: HashMap::new(),
             enemy_breeds: TARGET_DUMMY_BREEDS.iter().copied().collect(),
@@ -184,6 +190,17 @@ impl TurnTracker {
         self.cast_groups.clear();
         self.lone_cast = None;
         self.recent_lines.clear();
+    }
+
+    /// Returns `(owner, turn_id, damage, heal, armor, is_live_ally_turn)`.
+    /// While an enemy plays, falls back to the last ally turn so the HUD stays readable.
+    pub fn display_turn_state(&self) -> Option<(String, u64, u64, u64, u64, bool)> {
+        if let Some(t) = self.turn.as_ref().filter(|t| self.is_ally(&t.character_name)) {
+            return Some((t.character_name.clone(), t.turn_id, t.total, t.heal, t.armor, true));
+        }
+        self.last_ally_turn
+            .as_ref()
+            .map(|t| (t.character_name.clone(), t.turn_id, t.total, t.heal, t.armor, false))
     }
 
     pub fn current_turn_owner(&self) -> Option<(&str, u64, u64)> {
@@ -301,9 +318,27 @@ impl TurnTracker {
             self.close_turn();
             return None;
         }
-        if XP_GAINED.is_match(message) {
+        if let Some(xp_cap) = XP_GAINED.captures(message) {
             let earner = XP_EARNER.captures(message).map(|c| c[1].trim().to_string());
-            self.recorder.victory(earner.as_deref());
+            let xp_amount = parse_amount(&xp_cap[1]);
+            let levels = XP_LEVELS
+                .captures(message)
+                .and_then(|c| c[1].parse::<u32>().ok())
+                .unwrap_or(0);
+            self.recorder.victory(earner.as_deref(), xp_amount, levels);
+            return None;
+        }
+        if let Some(ko_cap) = KO_LINE.captures(message) {
+            let victim = ko_cap[1].trim();
+            if !self.is_ally(victim) {
+                let killer = self
+                    .turn
+                    .as_ref()
+                    .filter(|t| self.is_ally(&t.character_name))
+                    .or(self.last_ally_turn.as_ref())
+                    .map(|t| t.character_name.clone());
+                self.recorder.record_kill(killer.as_deref());
+            }
             return None;
         }
 
@@ -512,6 +547,9 @@ impl TurnTracker {
 
     fn close_turn(&mut self) {
         if let Some(turn) = self.turn.take() {
+            if self.is_ally(&turn.character_name) {
+                self.last_ally_turn = Some(turn.clone());
+            }
             self.last_turn = Some(turn);
         }
     }
@@ -527,6 +565,7 @@ impl TurnTracker {
     fn forget_fighters(&mut self) {
         self.turn = None;
         self.last_turn = None;
+        self.last_ally_turn = None;
         self.allies.clear();
         self.enemy_breeds = TARGET_DUMMY_BREEDS.iter().copied().collect();
         self.enemy_names.clear();
@@ -690,5 +729,37 @@ mod tests {
             .unwrap();
         assert_eq!(lena["isAlly"], true);
         assert_eq!(lena["damage"], 15400);
+    }
+
+    #[test]
+    fn tracks_kills_xp_levels_and_spell_descriptions() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 16:37:00,100 - [_FL_] fightId=888 Kensra breed : 4 [1] isControlledByAI=false",
+            " INFO 16:37:00,110 - [_FL_] fightId=888 Patator breed : 4921 [-1] isControlledByAI=true",
+            " INFO 16:37:01,000 - [Información (combate)] Kensra lanza el hechizo Ataque Letal. (Crítico)",
+            " INFO 16:37:01,050 - [Información (combate)] Patator: -12.000 PdV (Agua)",
+            " INFO 16:37:01,100 - [Información (combate)] ¡Patator está fuera de combate!",
+            " INFO 16:38:03,557 - [Información (combate)] Kensra: +4.062.353.781 puntos de XP.  +4 nivel. Próximo nivel en: 942.676.228.",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fight = &json["fights"][0];
+        assert_eq!(fight["kills"], 1);
+        assert_eq!(fight["totalXp"], 4_062_353_781u64);
+        let kensra = fight["fighters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Kensra")
+            .unwrap();
+        assert_eq!(kensra["kills"], 1);
+        assert_eq!(kensra["levelsGained"], 4);
+        assert_eq!(kensra["lastTurnDamage"], 12000);
+        let desc = kensra["turns"][0]["spells"][0]["description"].as_str().unwrap_or("");
+        assert!(desc.contains("Punto Débil"), "unexpected desc: {desc}");
     }
 }
