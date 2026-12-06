@@ -8,6 +8,7 @@ import {
   buildSessionJournalInput,
   computeAttackMetrics,
   computeSurvivability,
+  mergeRosterEntries,
   sampleCombatLog,
   sampleRichFightLog,
   truncateLogPreview,
@@ -150,7 +151,12 @@ test('buildSessionJournalInput summarizes combats, damage, casts and XP for Diar
 
 test('analyzeCombatSession attributes direct turn damage, summons, spells, blocks, support, loot and kamas', async () => {
   const engine = await loadWasmEngine();
-  const session = analyzeCombatSession(engine, sampleRichFightLog);
+  const roster = mergeRosterEntries({}, [
+    { name: 'Ada', breed_id: 8, is_ai: false },
+    { name: 'Lia', breed_id: 7, is_ai: false },
+    { name: 'Jalató Real', breed_id: 550, is_ai: true },
+  ]);
+  const session = analyzeCombatSession(engine, sampleRichFightLog, roster);
 
   assert.equal(session.fights.length, 1);
   const fight = session.fights[0];
@@ -164,6 +170,8 @@ test('analyzeCombatSession attributes direct turn damage, summons, spells, block
   // Ada dealt 1480 + 890 + 340 (Conejo summon!) + 1620 = 4330 PdV
   const ada = fight.fighters.find(f => f.name === 'Ada');
   assert.ok(ada);
+  assert.equal(ada.breedId, 8);
+  assert.equal(ada.isAi, false);
   assert.equal(ada.damageDealt, 4330);
   assert.equal(ada.damageTaken, 420);
   assert.equal(ada.healingGiven, 310); // lifesteal credited to self
@@ -171,6 +179,9 @@ test('analyzeCombatSession attributes direct turn damage, summons, spells, block
   assert.equal(ada.armorReceived, 1600);
   assert.deepEqual(ada.summons, ['Conejo']);
   assert.equal(ada.spells.find(s => s.spell === 'Flujo de energía')?.damage, 3100);
+
+  const boss = fight.fighters.find(f => f.name === 'Jalató Real');
+  assert.equal(boss?.isAi, true);
 
   // Lia gave 520 heal + 1600 armor during her turn
   const lia = fight.fighters.find(f => f.name === 'Lia');

@@ -470,6 +470,10 @@ input::placeholder { color: #a3b0c1; }
 .mini-bar-meta b { color: var(--gold); font-family: var(--mono); margin-right: 4px; }
 .mini-bar-meta strong { font-family: var(--mono); }
 .mini-bar-meta small { color: var(--muted); font-weight: 400; }
+.wakfu-icon { display: inline-block; object-fit: contain; flex-shrink: 0; vertical-align: middle; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
+.wakfu-breed-icon { display: inline-block; object-fit: contain; flex-shrink: 0; border-radius: 5px; background: var(--raised); border: 1px solid color-mix(in srgb, var(--gold) 35%, var(--line)); padding: 1px; }
+.breed-sub { display: block; font-size: .68rem; color: var(--gold); font-weight: 600; line-height: 1.1; }
+.mini-fighter-label { display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 930px) {
   .hud-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .combat-hud-columns { grid-template-columns: minmax(0, 1fr); }

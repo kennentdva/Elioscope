@@ -365,8 +365,30 @@ export type FighterTurnEntry = {
   armor: number;
 };
 
+export type FighterRosterEntry = {
+  name: string;
+  breed_id: number;
+  is_ai: boolean;
+};
+
+export type FighterRosterMap = Record<string, { breedId: number; isAi: boolean }>;
+
+export function mergeRosterEntries(
+  current: FighterRosterMap,
+  entries: FighterRosterEntry[],
+): FighterRosterMap {
+  if (!entries.length) return current;
+  const next = { ...current };
+  for (const entry of entries) {
+    next[entry.name] = { breedId: entry.breed_id, isAi: entry.is_ai };
+  }
+  return next;
+}
+
 export type FighterRecap = {
   name: string;
+  breedId?: number;
+  isAi: boolean;
   damageDealt: number;
   damageTaken: number;
   healingGiven: number;
@@ -542,27 +564,32 @@ function computeDurationSec(startMs: number | null, endMs: number | null): numbe
   return Math.max(0, Math.round(diff / 1000));
 }
 
-function finalizeFight(fight: MutableFight): FightRecap {
+function finalizeFight(fight: MutableFight, roster: FighterRosterMap): FightRecap {
   const fighters: FighterRecap[] = [...fight.fighters.values()]
-    .map(f => ({
-      name: f.name,
-      damageDealt: f.damageDealt,
-      damageTaken: f.damageTaken,
-      healingGiven: f.healingGiven,
-      healingReceived: f.healingReceived,
-      armorGiven: f.armorGiven,
-      armorReceived: f.armorReceived,
-      hits: f.hits,
-      blocks: f.blocks,
-      casts: f.casts,
-      castCrits: f.castCrits,
-      turnsPlayed: f.turns.length,
-      avgDamagePerTurn: f.turns.length > 0 ? Math.round(f.damageDealt / f.turns.length) : f.damageDealt,
-      byElement: f.byElement,
-      spells: [...f.spells.values()].sort((a, b) => b.damage - a.damage || b.casts - a.casts || a.spell.localeCompare(b.spell, 'es')),
-      turns: f.turns,
-      summons: [...f.summons],
-    }))
+    .map(f => {
+      const info = roster[f.name];
+      return {
+        name: f.name,
+        ...(info ? { breedId: info.breedId } : {}),
+        isAi: info ? info.isAi : false,
+        damageDealt: f.damageDealt,
+        damageTaken: f.damageTaken,
+        healingGiven: f.healingGiven,
+        healingReceived: f.healingReceived,
+        armorGiven: f.armorGiven,
+        armorReceived: f.armorReceived,
+        hits: f.hits,
+        blocks: f.blocks,
+        casts: f.casts,
+        castCrits: f.castCrits,
+        turnsPlayed: f.turns.length,
+        avgDamagePerTurn: f.turns.length > 0 ? Math.round(f.damageDealt / f.turns.length) : f.damageDealt,
+        byElement: f.byElement,
+        spells: [...f.spells.values()].sort((a, b) => b.damage - a.damage || b.casts - a.casts || a.spell.localeCompare(b.spell, 'es')),
+        turns: f.turns,
+        summons: [...f.summons],
+      };
+    })
     .sort((a, b) => b.damageDealt - a.damageDealt || b.healingGiven - a.healingGiven || b.armorGiven - a.armorGiven || a.name.localeCompare(b.name, 'es'));
 
   return {
@@ -595,7 +622,7 @@ function finalizeFight(fight: MutableFight): FightRecap {
   };
 }
 
-function mergeFights(fights: FightRecap[]): FightRecap {
+function mergeFights(fights: FightRecap[], roster: FighterRosterMap): FightRecap {
   const merged = makeMutableFight(0);
   merged.ended = fights.length > 0 && fights.every(f => f.ended);
   merged.victory = fights.some(f => f.victory);
@@ -667,7 +694,7 @@ function mergeFights(fights: FightRecap[]): FightRecap {
       merged.recentHits.push({ ...hit, index: merged.recentHits.length + 1 });
     }
   }
-  const out = finalizeFight(merged);
+  const out = finalizeFight(merged, roster);
   out.durationSec = totalDurationSec;
   return out;
 }
@@ -676,7 +703,11 @@ function mergeFights(fights: FightRecap[]): FightRecap {
  * Turn-based fight recorder adapted from TakTik's MIT turn_tracker.rs & fight_recap.rs.
  * Copyright (c) 2026 Utruna. See THIRD_PARTY_NOTICES.md.
  */
-export function analyzeCombatSession(engine: CombatEngine, text: string): CombatSessionRecap {
+export function analyzeCombatSession(
+  engine: CombatEngine,
+  text: string,
+  roster: FighterRosterMap = {},
+): CombatSessionRecap {
   const parser = new engine.LogParser();
   try {
     const fights: MutableFight[] = [];
@@ -939,11 +970,11 @@ export function analyzeCombatSession(engine: CombatEngine, text: string): Combat
 
     const finalized = fights
       .filter(f => f.totalHits > 0 || f.totalCasts > 0 || f.totalHealing > 0 || f.totalArmor > 0 || f.xp.size > 0)
-      .map(finalizeFight);
+      .map(f => finalizeFight(f, roster));
 
     return {
       fights: finalized,
-      combined: mergeFights(finalized),
+      combined: mergeFights(finalized, roster),
       languages: [...languages],
       eventCount,
     };

@@ -15,6 +15,22 @@ declare global {
       invoke(command: 'review_market_window'): Promise<OcrCapture>;
       invoke(command: 'read_active_combat_log'): Promise<string>;
       invoke(command: 'read_combat_log_delta', args: { offset: number | null }): Promise<{ text: string; next_offset: number; rotated: boolean }>;
+      invoke(command: 'read_live_combat_bootstrap'): Promise<{
+        text: string;
+        chat_offset: number;
+        tech_offset: number;
+        rotated: boolean;
+        roster: { name: string; breed_id: number; is_ai: boolean }[];
+        log_available: boolean;
+      }>;
+      invoke(command: 'read_live_combat_tick', args: { chatOffset: number; techOffset: number }): Promise<{
+        text: string;
+        chat_offset: number;
+        tech_offset: number;
+        rotated: boolean;
+        roster: { name: string; breed_id: number; is_ai: boolean }[];
+        log_available: boolean;
+      }>;
       invoke(command: 'set_always_on_top', args: { enabled: boolean }): Promise<boolean>;
     } };
   }

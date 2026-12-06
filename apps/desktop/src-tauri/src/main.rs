@@ -11,25 +11,50 @@ const MAX_BYTES: u64 = 25_000_000;
 mod ocr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FighterRosterEntry {
+    pub name: String,
+    pub breed_id: u32,
+    pub is_ai: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CombatLogDelta {
     pub text: String,
     pub next_offset: u64,
     pub rotated: bool,
 }
 
-fn read_chat_log() -> Result<Vec<u8>, String> {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveCombatSnapshot {
+    pub text: String,
+    pub chat_offset: u64,
+    pub tech_offset: u64,
+    pub rotated: bool,
+    pub roster: Vec<FighterRosterEntry>,
+    pub log_available: bool,
+}
+
+fn wakfu_logs_dir() -> Result<PathBuf, String> {
     let root = std::env::var_os("APPDATA").ok_or("Falta la carpeta de datos de Windows.")?;
-    let log = PathBuf::from(root).join("zaap/gamesLogs/wakfu/logs/wakfu_chat.log");
-    let file = File::open(log)
-        .map_err(|_| "No se pudo abrir wakfu_chat.log en la carpeta de Ankama Launcher.")?;
+    Ok(PathBuf::from(root).join("zaap/gamesLogs/wakfu/logs"))
+}
+
+fn read_log_file(filename: &str) -> Result<Vec<u8>, String> {
+    let path = wakfu_logs_dir()?.join(filename);
+    let file = File::open(path)
+        .map_err(|_| format!("No se pudo abrir {filename} en la carpeta de Ankama Launcher."))?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "No se pudo leer el registro.")?;
+        .map_err(|_| format!("No se pudo leer {filename}."))?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("El registro supera 25 MB.".into());
+        return Err(format!("{filename} supera 25 MB."));
     }
     Ok(bytes)
+}
+
+fn read_chat_log() -> Result<Vec<u8>, String> {
+    read_log_file("wakfu_chat.log")
 }
 
 #[tauri::command]
@@ -60,6 +85,59 @@ fn extract_combat_lines(bytes: &[u8]) -> String {
         }
     }
     combat
+}
+
+/// Parses `[_FL_] fightId=... <Name> breed : <id> ... isControlledByAI=<true|false>` lines from `wakfu.log`.
+fn parse_tech_roster_line(line: &str) -> Option<FighterRosterEntry> {
+    let (_, after_fl) = line.split_once("[_FL_]")?;
+    let (_, after_fight_id) = after_fl.trim_start().split_once("fightId=")?;
+    let (_, rest) = after_fight_id.split_once(' ')?;
+    let (name_raw, after_breed) = rest.split_once(" breed")?;
+    let name = name_raw.trim();
+    if name.is_empty() || name.len() > 160 {
+        return None;
+    }
+    let after_colon = after_breed.trim_start().strip_prefix(':')?.trim_start();
+    let breed_digits: String = after_colon
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let breed_id: u32 = breed_digits.parse().ok()?;
+    let (_, ai_rest) = after_colon.split_once("isControlledByAI=")?;
+    let is_ai = if ai_rest.starts_with("true") {
+        true
+    } else if ai_rest.starts_with("false") {
+        false
+    } else {
+        return None;
+    };
+    Some(FighterRosterEntry {
+        name: name.to_owned(),
+        breed_id,
+        is_ai,
+    })
+}
+
+fn extract_roster_delta(bytes: &[u8], offset: Option<u64>) -> (Vec<FighterRosterEntry>, u64) {
+    let complete = complete_line_end(bytes);
+    let start = match offset {
+        None => 0,
+        Some(pos) if pos > bytes.len() as u64 => 0,
+        Some(pos) => pos as usize,
+    };
+    if start >= complete {
+        return (Vec::new(), complete as u64);
+    }
+    let mut roster = Vec::new();
+    for line in bytes[start..complete].split_inclusive(|&byte| byte == b'\n') {
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        if let Some(entry) = parse_tech_roster_line(text.trim_end_matches(['\r', '\n'])) {
+            roster.push(entry);
+        }
+    }
+    (roster, complete as u64)
 }
 
 fn extract_combat_delta(bytes: &[u8], offset: Option<u64>) -> CombatLogDelta {
@@ -104,6 +182,74 @@ async fn read_combat_log_delta(offset: Option<u64>) -> Result<CombatLogDelta, St
         .map_err(|_| "Se interrumpió la lectura incremental del registro.")?
 }
 
+/// Automatically bootstraps the live combat feed from the active Wakfu logs (zero clicks required).
+#[tauri::command]
+async fn read_live_combat_bootstrap() -> Result<LiveCombatSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Ok(chat_bytes) = read_chat_log() else {
+            return Ok(LiveCombatSnapshot {
+                text: String::new(),
+                chat_offset: 0,
+                tech_offset: 0,
+                rotated: false,
+                roster: Vec::new(),
+                log_available: false,
+            });
+        };
+        let chat_offset = complete_line_end(&chat_bytes) as u64;
+        let text = extract_combat_lines(&chat_bytes);
+        let (roster, tech_offset) = match read_log_file("wakfu.log") {
+            Ok(tech_bytes) => extract_roster_delta(&tech_bytes, None),
+            Err(_) => (Vec::new(), 0),
+        };
+        Ok(LiveCombatSnapshot {
+            text,
+            chat_offset,
+            tech_offset,
+            rotated: false,
+            roster,
+            log_available: true,
+        })
+    })
+    .await
+    .map_err(|_| "Se interrumpió la lectura inicial del registro.")?
+}
+
+/// Incremental tick for both `wakfu_chat.log` and `wakfu.log` fighter roster.
+#[tauri::command]
+async fn read_live_combat_tick(
+    chat_offset: u64,
+    tech_offset: u64,
+) -> Result<LiveCombatSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(chat_bytes) = read_chat_log() else {
+            return Ok(LiveCombatSnapshot {
+                text: String::new(),
+                chat_offset,
+                tech_offset,
+                rotated: false,
+                roster: Vec::new(),
+                log_available: false,
+            });
+        };
+        let delta = extract_combat_delta(&chat_bytes, Some(chat_offset));
+        let (roster, next_tech_offset) = match read_log_file("wakfu.log") {
+            Ok(tech_bytes) => extract_roster_delta(&tech_bytes, Some(tech_offset)),
+            Err(_) => (Vec::new(), tech_offset),
+        };
+        Ok(LiveCombatSnapshot {
+            text: delta.text,
+            chat_offset: delta.next_offset,
+            tech_offset: next_tech_offset,
+            rotated: delta.rotated,
+            roster,
+            log_available: true,
+        })
+    })
+    .await
+    .map_err(|_| "Se interrumpió la actualización en vivo del registro.")?
+}
+
 #[tauri::command]
 fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<bool, String> {
     window
@@ -119,6 +265,8 @@ fn main() {
         preview_market_log,
         read_active_combat_log,
         read_combat_log_delta,
+        read_live_combat_bootstrap,
+        read_live_combat_tick,
         set_always_on_top,
         ocr::review_market_window
     ]);
@@ -127,6 +275,8 @@ fn main() {
         preview_market_log,
         read_active_combat_log,
         read_combat_log_delta,
+        read_live_combat_bootstrap,
+        read_live_combat_tick,
         set_always_on_top
     ]);
     builder
@@ -136,7 +286,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_combat_delta, extract_combat_lines};
+    use super::{extract_combat_delta, extract_combat_lines, parse_tech_roster_line};
 
     #[test]
     fn skips_invalid_utf8_and_incomplete_trailing_lines_while_keeping_combat() {
@@ -156,7 +306,8 @@ mod tests {
 
     #[test]
     fn incremental_delta_seeks_appends_and_handles_log_rotation() {
-        let initial = "12:05:07,038 - [Información (combate)] Ada lanza el hechizo Flujo.\n".as_bytes();
+        let initial =
+            "12:05:07,038 - [Información (combate)] Ada lanza el hechizo Flujo.\n".as_bytes();
         let start = extract_combat_delta(initial, None);
         assert_eq!(start.text, "");
         assert_eq!(start.next_offset, initial.len() as u64);
@@ -164,8 +315,11 @@ mod tests {
 
         let mut appended = initial.to_vec();
         appended.extend_from_slice(b"12:05:08,000 - [Comercio] vendo pan\n");
-        appended.extend_from_slice("12:05:09,000 - [Información (combate)] Jalató: -90 PdV (fuego)\n".as_bytes());
-        appended.extend_from_slice("12:05:10,000 - [Información (combate)] linea sin terminar".as_bytes());
+        appended.extend_from_slice(
+            "12:05:09,000 - [Información (combate)] Jalató: -90 PdV (fuego)\n".as_bytes(),
+        );
+        appended
+            .extend_from_slice("12:05:10,000 - [Información (combate)] linea sin terminar".as_bytes());
 
         let next = extract_combat_delta(&appended, Some(start.next_offset));
         assert_eq!(
@@ -174,8 +328,8 @@ mod tests {
         );
         assert!(!next.rotated);
 
-        // Simulated log rotation (shorter file than previous offset)
-        let rotated_bytes = "12:10:00,000 - [Información (combate)] Jalató: -50 PdV (aire)\n".as_bytes();
+        let rotated_bytes =
+            "12:10:00,000 - [Información (combate)] Jalató: -50 PdV (aire)\n".as_bytes();
         let after_rotation = extract_combat_delta(rotated_bytes, Some(next.next_offset));
         assert!(after_rotation.rotated);
         assert_eq!(
@@ -183,5 +337,24 @@ mod tests {
             "12:10:00,000 - [Información (combate)] Jalató: -50 PdV (aire)\n"
         );
         assert_eq!(after_rotation.next_offset, rotated_bytes.len() as u64);
+    }
+
+    #[test]
+    fn extracts_fighter_breed_and_ai_flag_from_wakfu_tech_log() {
+        let player = parse_tech_roster_line(
+            "INFO 14:10:00,100 [_FL_] fightId=9912 Ada breed : 8 [1234] isControlledByAI=false",
+        )
+        .unwrap();
+        assert_eq!(player.name, "Ada");
+        assert_eq!(player.breed_id, 8);
+        assert!(!player.is_ai);
+
+        let mob = parse_tech_roster_line(
+            "INFO 14:10:00,110 [_FL_] fightId=9912 Jalató Real breed : 550 [9999] isControlledByAI=true",
+        )
+        .unwrap();
+        assert_eq!(mob.name, "Jalató Real");
+        assert_eq!(mob.breed_id, 550);
+        assert!(mob.is_ai);
     }
 }

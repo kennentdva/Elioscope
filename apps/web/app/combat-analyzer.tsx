@@ -1,34 +1,25 @@
 'use client';
 
 import {
-  Activity,
   ArrowDownToLine,
   BookOpen,
   Calculator,
   ChevronDown,
   ChevronRight,
   Coins,
-  Crosshair,
-  Flame,
-  Heart,
   Maximize2,
   Minimize2,
   Pause,
   Play,
-  Radio,
   RotateCcw,
-  Shield,
   Sparkles,
-  Swords,
   Terminal,
   Trophy,
-  Zap,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { loadEngine, type DungeonEntry } from './builder-data';
 import { createDungeonEntry, currency, fmt, formatCount } from './builder-logic';
 import {
-  analyzeCombatSession,
   buildFightJournalInput,
   computeAttackMetrics,
   computeSurvivability,
@@ -39,6 +30,7 @@ import {
   type FightRecap,
   type FighterRecap,
 } from './combat-logic';
+import { BREED_NAMES, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
@@ -71,29 +63,39 @@ function metricValue(fighter: FighterRecap, metric: MeterMetric): number {
 }
 
 export function CombatAnalyzer({
+  desktop,
+  liveState,
+  session,
+  liveRawLog,
+  onToggleLivePause,
+  onResetSession,
+  onLoadManualLog,
   onStatus,
   onSaveToJournal,
 }: {
+  desktop: boolean;
+  liveState: 'idle' | 'waiting' | 'connected' | 'paused';
+  session: CombatSessionRecap | null;
+  liveRawLog: string;
+  onToggleLivePause: () => void;
+  onResetSession: () => Promise<void>;
+  onLoadManualLog: (text: string) => Promise<CombatSessionRecap>;
   onStatus: (message: string) => void;
   onSaveToJournal?: (entry: DungeonEntry) => Promise<void>;
 }) {
   const [view, setView] = useState<CombatView>('hud');
   const [compactHud, setCompactHud] = useState(false);
-  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [showManualTools, setShowManualTools] = useState(false);
   const [metric, setMetric] = useState<MeterMetric>('damage');
+  const [onlyAllies, setOnlyAllies] = useState(true);
   const [selectedFightId, setSelectedFightId] = useState<number | 'latest' | 'all'>('latest');
   const [expandedFighter, setExpandedFighter] = useState<string | null>(null);
 
-  const [rawLog, setRawLog] = useState('');
+  const [manualText, setManualText] = useState('');
   const [truncatedPreview, setTruncatedPreview] = useState(false);
-  const [session, setSession] = useState<CombatSessionRecap | null>(null);
   const [parsing, setParsing] = useState(false);
-  const [desktop, setDesktop] = useState(false);
-  const [liveActive, setLiveActive] = useState(false);
   const [sessionLabel, setSessionLabel] = useState('Sesión de combate');
   const [savingJournal, setSavingJournal] = useState(false);
-  const liveOffset = useRef<number | null>(null);
-  const liveBuffer = useRef('');
 
   // Attack / inverse resistance calculator state
   const [baseDamage, setBaseDamage] = useState('100');
@@ -120,42 +122,12 @@ export function CombatAnalyzer({
     flatForNextPercent: number | null;
   } | null>(null);
 
-  useEffect(() => setDesktop(Boolean(window.__TAURI__?.core)), []);
-
   useEffect(() => {
-    if (!liveActive) return;
-    let cancelled = false;
-    const poll = async () => {
-      const bridge = window.__TAURI__;
-      if (!bridge || cancelled) return;
-      try {
-        const delta = await bridge.core.invoke('read_combat_log_delta', { offset: liveOffset.current });
-        if (cancelled) return;
-        liveOffset.current = delta.next_offset;
-        if (delta.rotated) {
-          onStatus('Rotación de wakfu_chat.log detectada: continuando la sesión desde el nuevo archivo.');
-        }
-        if (delta.text) {
-          liveBuffer.current += delta.text;
-          const { preview, truncated } = truncateLogPreview(liveBuffer.current);
-          setRawLog(preview);
-          setTruncatedPreview(truncated);
-          const engine = await loadEngine();
-          if (!cancelled) setSession(analyzeCombatSession(engine, liveBuffer.current));
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setLiveActive(false);
-          onStatus(`Sesión en vivo pausada. ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    };
-    const timer = window.setInterval(() => { void poll(); }, 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [liveActive, onStatus]);
+    if (!showManualTools || !liveRawLog) return;
+    const { preview, truncated } = truncateLogPreview(liveRawLog);
+    setManualText(preview);
+    setTruncatedPreview(truncated);
+  }, [showManualTools, liveRawLog]);
 
   useEffect(() => {
     let active = true;
@@ -204,24 +176,22 @@ export function CombatAnalyzer({
     return () => { active = false; };
   }, [totalHp, flatRes, blockChance, expertBlock]);
 
-  async function runParser(text: string) {
+  async function runManual(text: string) {
     if (!text.trim()) {
-      onStatus('Conecta con Wakfu en vivo o carga un archivo wakfu_chat.log.');
+      onStatus('Pega líneas de combate o carga tu archivo wakfu_chat.log.');
       return;
     }
     setParsing(true);
     try {
-      const engine = await loadEngine();
-      const next = analyzeCombatSession(engine, text);
-      setSession(next);
+      const next = await onLoadManualLog(text);
       setSelectedFightId('latest');
       onStatus(
         next.fights.length > 0
-          ? `${formatCount(next.fights.length, 'combate analizado', 'combates analizados')} · ${fmt(next.combined.totalDamage)} PdV · ${formatCount(next.combined.totalCasts, 'hechizo', 'hechizos')}.`
-          : 'No se reconocieron eventos de combate válidos en el texto.',
+          ? `${formatCount(next.fights.length, 'combate cargado', 'combates cargados')} · ${fmt(next.combined.totalDamage)} PdV.`
+          : 'No se reconocieron eventos de combate válidos.',
       );
     } catch (error) {
-      onStatus(`No se pudo analizar el log. ${error instanceof Error ? error.message : String(error)}`);
+      onStatus(`No se pudo leer el log. ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setParsing(false);
     }
@@ -237,72 +207,9 @@ export function CombatAnalyzer({
     }
     const text = await file.text();
     const { preview, truncated } = truncateLogPreview(text);
-    setRawLog(preview);
+    setManualText(preview);
     setTruncatedPreview(truncated);
-    await runParser(text);
-  }
-
-  async function readActiveLog() {
-    const bridge = window.__TAURI__;
-    if (!bridge) return;
-    setParsing(true);
-    try {
-      const text = await bridge.core.invoke('read_active_combat_log');
-      if (!text) {
-        setSession(null);
-        setTruncatedPreview(false);
-        onStatus('El registro activo aún no contiene líneas de combate reconocibles.');
-        return;
-      }
-      const { preview, truncated } = truncateLogPreview(text);
-      setRawLog(preview);
-      setTruncatedPreview(truncated);
-      await runParser(text);
-    } catch (error) {
-      onStatus(`No se pudo leer el registro activo. ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      setParsing(false);
-    }
-  }
-
-  async function toggleLiveSession() {
-    const bridge = window.__TAURI__;
-    if (!bridge) return;
-    if (liveActive) {
-      setLiveActive(false);
-      onStatus('Sesión en vivo pausada.');
-      return;
-    }
-    try {
-      if (liveOffset.current === null) {
-        const anchor = await bridge.core.invoke('read_combat_log_delta', { offset: null });
-        liveOffset.current = anchor.next_offset;
-        liveBuffer.current = '';
-      }
-      setLiveActive(true);
-      setSelectedFightId('latest');
-      onStatus('Sesión en vivo conectada a wakfu_chat.log (actualización cada 2,5 s).');
-    } catch (error) {
-      onStatus(`No se pudo iniciar la sesión en vivo. ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  async function resetLiveSession() {
-    const bridge = window.__TAURI__;
-    liveBuffer.current = '';
-    setRawLog('');
-    setTruncatedPreview(false);
-    setSession(null);
-    setExpandedFighter(null);
-    if (bridge && liveActive) {
-      try {
-        const anchor = await bridge.core.invoke('read_combat_log_delta', { offset: null });
-        liveOffset.current = anchor.next_offset;
-      } catch { /* keep current offset */ }
-    } else {
-      liveOffset.current = null;
-    }
-    onStatus('Sesión de combate reiniciada.');
+    await runManual(text);
   }
 
   const activeFight: FightRecap | null = !session || session.fights.length === 0
@@ -327,9 +234,10 @@ export function CombatAnalyzer({
     }
   }
 
+  const hasKnownAi = activeFight ? activeFight.fighters.some(f => f.isAi) : false;
   const rankedFighters = activeFight
     ? activeFight.fighters
-      .filter(f => metricValue(f, metric) > 0)
+      .filter(f => metricValue(f, metric) > 0 && (!onlyAllies || !hasKnownAi || !f.isAi))
       .slice()
       .sort((a, b) => metricValue(b, metric) - metricValue(a, metric) || a.name.localeCompare(b.name, 'es'))
     : [];
@@ -343,23 +251,32 @@ export function CombatAnalyzer({
     ? activeFight.xp.reduce((sum, row) => sum + row.amount, BigInt(0))
     : BigInt(0);
 
+  const isLiveConnected = liveState === 'connected';
+  const liveLabel = !desktop
+    ? 'Modo web (carga tu wakfu_chat.log)'
+    : liveState === 'connected'
+      ? 'Automático · En vivo con Wakfu'
+      : liveState === 'paused'
+        ? 'Seguimiento en pausa'
+        : 'Automático · Esperando actividad de Wakfu…';
+
   if (compactHud) {
     return (
       <section className="panel wakfu-mini-hud" aria-label="Mini HUD de combate">
         <div className="mini-hud-head">
-          <div className="live-indicator" data-live={liveActive}>
+          <div className="live-indicator" data-live={isLiveConnected}>
             <span className="live-dot" />
             <strong>
               {activeFight
                 ? (activeFight.id === 0 ? `Sesión (${session?.fights.length ?? 0})` : `Combate #${activeFight.id}`)
-                : 'Combate HUD'}
+                : 'Elioscope HUD'}
             </strong>
             {activeFight && <small>{formatDuration(activeFight.durationSec)}</small>}
           </div>
           <div className="inline-actions">
             {desktop && (
-              <button type="button" className={liveActive ? 'button primary compact' : 'button secondary compact'} onClick={() => void toggleLiveSession()}>
-                {liveActive ? <Pause size={13} /> : <Radio size={13} />}
+              <button type="button" className="button ghost compact" onClick={onToggleLivePause} title={liveState === 'paused' ? 'Reanudar automático' : 'Pausar'}>
+                {liveState === 'paused' ? <Play size={13} /> : <Pause size={13} />}
               </button>
             )}
             <button type="button" className="button ghost compact" onClick={() => setCompactHud(false)} title="Expandir vista completa">
@@ -369,18 +286,18 @@ export function CombatAnalyzer({
         </div>
         <div className="hud-metric-tabs compact">
           {([
-            ['damage', 'Daño'],
-            ['healing', 'Curas'],
-            ['armor', 'Arm.'],
-            ['taken', 'Recib.'],
-          ] as const).map(([key, label]) => (
+            ['damage', 'Daño', 'damage'],
+            ['healing', 'Curas', 'heal'],
+            ['armor', 'Arm.', 'armor'],
+            ['taken', 'Recib.', 'hp'],
+          ] as const).map(([key, label, icon]) => (
             <button
               key={key}
               type="button"
               className={metric === key ? 'hud-pill active' : 'hud-pill'}
               onClick={() => setMetric(key)}
             >
-              {label}
+              <WakfuIcon icon={icon} size={14} /> {label}
             </button>
           ))}
         </div>
@@ -400,7 +317,10 @@ export function CombatAnalyzer({
               return (
                 <div className="mini-bar-row" key={fighter.name}>
                   <div className="mini-bar-meta">
-                    <span><b>#{idx + 1}</b> {fighter.name}</span>
+                    <span className="mini-fighter-label">
+                      <WakfuBreedIcon breedId={fighter.breedId} isAi={fighter.isAi} size={18} />
+                      <b>#{idx + 1}</b> {fighter.name}
+                    </span>
                     <strong>{fmt(val)} <small>({pct}%)</small></strong>
                   </div>
                   <div className="hud-track">
@@ -411,7 +331,7 @@ export function CombatAnalyzer({
             })}
           </div>
         ) : (
-          <p className="empty">En espera de eventos de combate…</p>
+          <p className="empty">Esperando combates en Wakfu…</p>
         )}
       </section>
     );
@@ -421,9 +341,9 @@ export function CombatAnalyzer({
     <div className="section-stack">
       <section className="panel combat-command-bar">
         <div className="combat-command-left">
-          <div className="live-indicator" data-live={liveActive}>
+          <div className="live-indicator" data-live={isLiveConnected}>
             <span className="live-dot" />
-            <span>{liveActive ? 'Conectado a Wakfu (en vivo)' : desktop ? 'Listo para conectar' : 'Modo archivo local'}</span>
+            <span>{liveLabel}</span>
           </div>
           <div className="hud-view-switch" role="tablist" aria-label="Modo de combate">
             <button
@@ -433,7 +353,7 @@ export function CombatAnalyzer({
               className={view === 'hud' ? 'hud-pill active' : 'hud-pill'}
               onClick={() => setView('hud')}
             >
-              <Swords size={14} /> Medidor de combate
+              <WakfuIcon icon="damage" size={15} /> Medidor en vivo
             </button>
             <button
               type="button"
@@ -449,69 +369,66 @@ export function CombatAnalyzer({
 
         <div className="ledger-actions">
           {desktop && (
-            <>
-              <button type="button" className={liveActive ? 'button primary compact' : 'button primary compact'} onClick={() => void toggleLiveSession()}>
-                {liveActive ? <Pause size={14} /> : <Radio size={14} />}
-                {liveActive ? 'Pausar en vivo' : 'Conectar en vivo'}
-              </button>
-              <button type="button" className="button secondary compact" disabled={parsing || liveActive} onClick={readActiveLog}>
-                <Activity size={14} /> Leer historial
-              </button>
-            </>
+            <button type="button" className="button ghost compact" onClick={onToggleLivePause}>
+              {liveState === 'paused' ? <Play size={14} /> : <Pause size={14} />}
+              {liveState === 'paused' ? 'Reanudar auto' : 'Pausar'}
+            </button>
           )}
-          <label className="button secondary compact import">
-            <ArrowDownToLine size={14} /> <span>Cargar log</span>
-            <input type="file" accept=".log,.txt,text/plain" onChange={loadFile} aria-label="Cargar wakfu_chat.log" />
-          </label>
           <button
             type="button"
-            className="button ghost compact"
-            disabled={parsing}
-            onClick={() => {
-              setRawLog(sampleRichFightLog);
-              setTruncatedPreview(false);
-              void runParser(sampleRichFightLog);
-            }}
-          >
-            <Sparkles size={14} /> Ejemplo
-          </button>
-          <button
-            type="button"
-            className="button ghost compact"
-            aria-pressed={showPasteBox}
-            onClick={() => setShowPasteBox(prev => !prev)}
-          >
-            <Terminal size={14} /> Pegar log
-          </button>
-          <button
-            type="button"
-            className="button ghost compact"
+            className="button secondary compact"
             onClick={() => setCompactHud(true)}
-            title="Cambiar a barra flotante compacta para overlay"
+            title="Cambiar a panel flotante compacto para overlay"
           >
             <Minimize2 size={14} /> Mini HUD
           </button>
-          {(liveActive || session !== null) && (
-            <button type="button" className="button ghost compact" onClick={() => void resetLiveSession()} title="Reiniciar sesión">
-              <RotateCcw size={14} />
+          {session !== null && (
+            <button type="button" className="button ghost compact" onClick={() => void onResetSession()} title="Empezar sesión desde cero">
+              <RotateCcw size={14} /> Nueva sesión
             </button>
           )}
+          <button
+            type="button"
+            className="button ghost compact"
+            aria-pressed={showManualTools}
+            onClick={() => setShowManualTools(prev => !prev)}
+          >
+            <Terminal size={14} /> Log manual
+          </button>
         </div>
       </section>
 
-      {showPasteBox && (
+      {showManualTools && (
         <section className="panel paste-drawer">
           <div className="combat-body">
+            <div className="ledger-actions">
+              <label className="button secondary compact import">
+                <ArrowDownToLine size={14} /> <span>Cargar archivo wakfu_chat.log</span>
+                <input type="file" accept=".log,.txt,text/plain" onChange={loadFile} aria-label="Cargar wakfu_chat.log" />
+              </label>
+              <button
+                type="button"
+                className="button ghost compact"
+                disabled={parsing}
+                onClick={() => {
+                  setManualText(sampleRichFightLog);
+                  setTruncatedPreview(false);
+                  void runManual(sampleRichFightLog);
+                }}
+              >
+                <Sparkles size={14} /> Probar con combate de ejemplo
+              </button>
+            </div>
             <label className="field">
-              <span>Pegar líneas de wakfu_chat.log (ES / EN / FR / PT)</span>
+              <span>Pegar líneas de combate (ES / EN / FR / PT)</span>
               <textarea
-                rows={5}
+                rows={4}
                 className="log-textarea"
                 aria-label="Líneas de combate de wakfu_chat.log"
-                placeholder="Pega aquí líneas de [Información (combate)]…"
-                value={rawLog}
+                placeholder="Pega líneas de [Información (combate)] solo si quieres probar un fragmento manual…"
+                value={manualText}
                 onChange={event => {
-                  setRawLog(event.target.value);
+                  setManualText(event.target.value);
                   setTruncatedPreview(false);
                 }}
               />
@@ -522,11 +439,11 @@ export function CombatAnalyzer({
               </p>
             )}
             <div className="ledger-actions">
-              <button type="button" className="button primary compact" disabled={parsing} onClick={() => void runParser(rawLog)}>
-                <Play size={14} /> {parsing ? 'Analizando…' : 'Analizar texto'}
+              <button type="button" className="button primary compact" disabled={parsing} onClick={() => void runManual(manualText)}>
+                <Play size={14} /> {parsing ? 'Leyendo…' : 'Aplicar fragmento'}
               </button>
-              <button type="button" className="button ghost compact" onClick={() => setShowPasteBox(false)}>
-                Ocultar
+              <button type="button" className="button ghost compact" onClick={() => setShowManualTools(false)}>
+                Cerrar
               </button>
             </div>
           </div>
@@ -574,26 +491,31 @@ export function CombatAnalyzer({
             <>
               <div className="hud-kpi-strip">
                 <div className="hud-kpi">
-                  <span><Flame size={14} /> Daño total</span>
+                  <span><WakfuIcon icon="damage" size={16} /> Daño total</span>
                   <strong>{fmt(activeFight.totalDamage)}</strong>
                   <small>{formatCount(activeFight.totalHits, 'golpe', 'golpes')} · {formatDuration(activeFight.durationSec)}</small>
                 </div>
                 <div className="hud-kpi">
-                  <span><Zap size={14} /> Hechizos y críticos</span>
+                  <span><WakfuIcon icon="crit" size={16} /> Hechizos y críticos</span>
                   <strong>{fmt(activeFight.totalCasts)}</strong>
-                  <small>{critPercent}% críticos · {formatCount(activeFight.totalBlocks, 'anticipación', 'anticipaciones')}</small>
+                  <small>
+                    {critPercent}% críticos · <WakfuIcon icon="block" size={13} className="inline-icon" /> {formatCount(activeFight.totalBlocks, 'ant.', 'ant.')}
+                  </small>
                 </div>
                 <div className="hud-kpi">
-                  <span><Heart size={14} /> Curación y armadura</span>
+                  <span><WakfuIcon icon="heal" size={16} /> Curas y armadura</span>
                   <strong>{fmt(activeFight.totalHealing)}</strong>
-                  <small>+{fmt(activeFight.totalArmor)} armadura</small>
+                  <small>
+                    <WakfuIcon icon="armor" size={13} className="inline-icon" /> +{fmt(activeFight.totalArmor)} armadura
+                  </small>
                 </div>
                 <div className="hud-kpi">
-                  <span><Trophy size={14} /> Recompensa</span>
+                  <span><WakfuIcon icon="xp" size={16} /> Recompensa</span>
                   <strong>{totalXp > BigInt(0) ? `${totalXp.toLocaleString('es-CO')} XP` : currency(activeFight.kamas)}</strong>
                   <small>
+                    <WakfuIcon icon="loot" size={13} className="inline-icon" />{' '}
                     {activeFight.kamas > 0 ? `${currency(activeFight.kamas)} · ` : ''}
-                    {formatCount(activeFight.loot.length, 'objeto recogido', 'objetos recogidos')}
+                    {formatCount(activeFight.loot.length, 'botín', 'botines')}
                   </small>
                 </div>
               </div>
@@ -602,25 +524,38 @@ export function CombatAnalyzer({
                 <section className="panel wakfu-meter-panel">
                   <div className="section-heading">
                     <div>
-                      <h2><Swords size={18} /> Medidor táctico por luchador</h2>
-                      <p>Pulsa cualquier personaje para inspeccionar daño por hechizo y línea de turnos.</p>
+                      <h2><WakfuIcon icon="fighter" size={20} /> Medidor táctico por luchador</h2>
+                      <p>Pulsa cualquier personaje para ver daño por hechizo y turnos.</p>
                     </div>
-                    <div className="hud-metric-tabs">
-                      {([
-                        ['damage', 'Daño'],
-                        ['healing', 'Curas'],
-                        ['armor', 'Armadura'],
-                        ['taken', 'Recibido'],
-                      ] as const).map(([key, label]) => (
+                    <div className="inline-actions">
+                      {hasKnownAi && (
                         <button
-                          key={key}
                           type="button"
-                          className={metric === key ? 'hud-pill active' : 'hud-pill'}
-                          onClick={() => setMetric(key)}
+                          className={onlyAllies ? 'hud-pill active' : 'hud-pill'}
+                          onClick={() => setOnlyAllies(prev => !prev)}
+                          title="Mostrar solo personajes jugadores/aliados o incluir monstruos"
                         >
-                          {label}
+                          <WakfuIcon icon={onlyAllies ? 'ally' : 'enemy'} size={14} />
+                          {onlyAllies ? 'Solo aliados' : 'Todos'}
                         </button>
-                      ))}
+                      )}
+                      <div className="hud-metric-tabs">
+                        {([
+                          ['damage', 'Daño', 'damage'],
+                          ['healing', 'Curas', 'heal'],
+                          ['armor', 'Armadura', 'armor'],
+                          ['taken', 'Recibido', 'hp'],
+                        ] as const).map(([key, label, icon]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className={metric === key ? 'hud-pill active' : 'hud-pill'}
+                            onClick={() => setMetric(key)}
+                          >
+                            <WakfuIcon icon={icon} size={14} /> {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -634,6 +569,7 @@ export function CombatAnalyzer({
                         const fighterCritPct = fighter.casts > 0 ? Math.round((fighter.castCrits / fighter.casts) * 100) : 0;
                         const elementEntries = Object.entries(fighter.byElement).sort((a, b) => b[1] - a[1]);
                         const elementSum = elementEntries.reduce((s, [, d]) => s + d, 0);
+                        const breedLabel = fighter.breedId ? BREED_NAMES[fighter.breedId] : undefined;
 
                         return (
                           <div className={isOpen ? 'fighter-card open' : 'fighter-card'} key={fighter.name}>
@@ -645,8 +581,12 @@ export function CombatAnalyzer({
                             >
                               <div className="fighter-title">
                                 <span className="fighter-rank">#{idx + 1}</span>
+                                <WakfuBreedIcon breedId={fighter.breedId} isAi={fighter.isAi} size={24} />
                                 {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                                <strong>{fighter.name}</strong>
+                                <div>
+                                  <strong>{fighter.name}</strong>
+                                  {breedLabel && <small className="breed-sub">{breedLabel}</small>}
+                                </div>
                                 {fighter.summons.length > 0 && (
                                   <span className="hud-micro-tag">+{fighter.summons.join(', ')}</span>
                                 )}
@@ -704,10 +644,11 @@ export function CombatAnalyzer({
                                         return (
                                           <div className="spell-row" key={sp.spell}>
                                             <div className="spell-name">
-                                              <span
-                                                className="el-dot"
-                                                style={{ background: topEl ? (ELEMENT_COLORS[topEl] ?? 'var(--accent)') : 'var(--muted)' }}
-                                              />
+                                              {topEl ? (
+                                                <WakfuElementIcon element={topEl} size={16} title={elementLabels[topEl] ?? topEl} />
+                                              ) : (
+                                                <WakfuIcon icon={sp.healing > 0 ? 'heal' : sp.armor > 0 ? 'armor' : 'damage'} size={15} />
+                                              )}
                                               <strong>{sp.spell}</strong>
                                               <small>{formatCount(sp.casts, 'uso', 'usos')}{spCrit > 0 ? ` · ${spCrit}% crit` : ''}</small>
                                             </div>
@@ -753,15 +694,16 @@ export function CombatAnalyzer({
                       <div className="hit-feed">
                         {activeFight.recentHits.slice(-14).reverse().map(hit => (
                           <div className="hit-feed-row" key={hit.index}>
-                            <span
-                              className="el-dot"
-                              style={{ background: hit.element ? (ELEMENT_COLORS[hit.element] ?? 'var(--accent)') : 'var(--muted)' }}
-                            />
+                            <WakfuElementIcon element={hit.element} size={16} title={hit.element ? (elementLabels[hit.element] ?? hit.element) : undefined} />
                             <div className="hit-feed-main">
                               <strong>{hit.caster}</strong>
                               <span> → {hit.target}</span>
                               {hit.spell && <small> · {hit.spell}</small>}
-                              {hit.blocked && <span className="hud-micro-tag">Anticipación</span>}
+                              {hit.blocked && (
+                                <span className="hud-micro-tag">
+                                  <WakfuIcon icon="block" size={11} className="inline-icon" /> Anticipación
+                                </span>
+                              )}
                             </div>
                             <strong className="hit-amount">-{fmt(hit.amount)}</strong>
                             <button
@@ -786,7 +728,7 @@ export function CombatAnalyzer({
                   {activeFight.elements.length > 0 && (
                     <section className="panel">
                       <div className="section-heading">
-                        <h2><Flame size={17} /> Distribución elemental</h2>
+                        <h2><WakfuElementIcon element={activeFight.elements[0]?.element ?? 'fire'} size={18} /> Distribución elemental</h2>
                       </div>
                       <div className="combat-body">
                         <div className="hud-track tall">
@@ -808,7 +750,7 @@ export function CombatAnalyzer({
                             const pct = Math.round((el.damage / Math.max(1, activeFight.totalDamage)) * 100);
                             return (
                               <div className="element-legend-item" key={el.element}>
-                                <span className="el-dot" style={{ background: ELEMENT_COLORS[el.element] ?? 'var(--accent)' }} />
+                                <WakfuElementIcon element={el.element} size={16} />
                                 <span>{elementLabels[el.element] ?? el.element}</span>
                                 <strong>{pct}%</strong>
                               </div>
@@ -821,7 +763,7 @@ export function CombatAnalyzer({
 
                   <section className="panel">
                     <div className="section-heading">
-                      <h2><Crosshair size={17} /> Objetivos golpeados</h2>
+                      <h2><WakfuIcon icon="enemy" size={18} /> Objetivos golpeados</h2>
                     </div>
                     {activeFight.targets.length > 0 ? (
                       <div className="item-list">
@@ -862,7 +804,7 @@ export function CombatAnalyzer({
                         <div className="reward-list">
                           {activeFight.xp.map(row => (
                             <div className="totals" key={row.target}>
-                              <span>XP · {row.target}</span>
+                              <span><WakfuIcon icon="xp" size={14} className="inline-icon" /> XP · {row.target}</span>
                               <strong>+{row.amount.toLocaleString('es-CO')}</strong>
                             </div>
                           ))}
@@ -911,25 +853,16 @@ export function CombatAnalyzer({
           ) : (
             <section className="panel combat-empty-hero">
               <div className="combat-empty-emblem">
-                <Swords size={34} />
+                <WakfuIcon icon="fighter" size={38} />
               </div>
-              <h2>Centro táctico de combate Wakfu 1.94</h2>
+              <h2>{desktop ? 'Escuchando a Wakfu automáticamente' : 'Medidor de combate Wakfu 1.94'}</h2>
               <p>
                 {desktop
-                  ? 'Pulsa «Conectar en vivo» para seguir tus combates, daño por hechizo, invocaciones, curas, armadura y botín en tiempo real desde wakfu_chat.log.'
-                  : 'Carga tu archivo wakfu_chat.log o prueba un combate de ejemplo para ver el medidor de DPS por hechizo, elementos y línea de turnos.'}
+                  ? 'No necesitas pulsar ningún botón: en cuanto entres en combate en Wakfu, el daño por personaje, clases, hechizos, elementos, curas, armadura y botín aparecerán aquí solos en tiempo real.'
+                  : 'En versión web puedes cargar tu wakfu_chat.log o probar un combate de ejemplo. En la app de escritorio todo funciona de forma automática.'}
               </p>
               <div className="ledger-actions">
-                {desktop ? (
-                  <>
-                    <button type="button" className="button primary" onClick={() => void toggleLiveSession()}>
-                      <Radio size={15} /> Conectar en vivo con Wakfu
-                    </button>
-                    <button type="button" className="button secondary" onClick={readActiveLog}>
-                      <Activity size={15} /> Analizar log actual completo
-                    </button>
-                  </>
-                ) : (
+                {!desktop && (
                   <label className="button primary import">
                     <ArrowDownToLine size={15} /> <span>Cargar wakfu_chat.log</span>
                     <input type="file" accept=".log,.txt,text/plain" onChange={loadFile} />
@@ -939,8 +872,8 @@ export function CombatAnalyzer({
                   type="button"
                   className="button ghost"
                   onClick={() => {
-                    setRawLog(sampleRichFightLog);
-                    void runParser(sampleRichFightLog);
+                    setManualText(sampleRichFightLog);
+                    void runManual(sampleRichFightLog);
                   }}
                 >
                   <Sparkles size={15} /> Ver combate de ejemplo
@@ -956,7 +889,7 @@ export function CombatAnalyzer({
           <section className="panel purchase">
             <div className="section-heading">
               <div>
-                <h2><Calculator size={19} /> Daño y resistencia inversa</h2>
+                <h2><WakfuIcon icon="damage" size={20} /> Daño y resistencia inversa</h2>
                 <p>Calcula daño exacto o estima la resistencia del objetivo desde un golpe observado.</p>
               </div>
             </div>
@@ -978,6 +911,7 @@ export function CombatAnalyzer({
               </div>
               <label className="check-row">
                 <input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} />
+                <WakfuIcon icon="crit" size={16} />
                 <span>Golpe crítico (×1.25)</span>
               </label>
             </div>
@@ -994,7 +928,7 @@ export function CombatAnalyzer({
           <section className="panel purchase">
             <div className="section-heading">
               <div>
-                <h2><Shield size={19} /> Supervivencia y EHP</h2>
+                <h2><WakfuIcon icon="hp" size={20} /> Supervivencia y EHP</h2>
                 <p>Convierte resistencia plana a % real y calcula puntos de vida efectivos.</p>
               </div>
             </div>
@@ -1002,19 +936,20 @@ export function CombatAnalyzer({
               <div className="journal-row">
                 <label className="field"><span>PdV totales</span><input type="number" min={1} value={totalHp} onChange={e => setTotalHp(e.target.value)} /></label>
                 <label className="field"><span>Res. plana</span><input type="number" value={flatRes} onChange={e => setFlatRes(e.target.value)} /></label>
-                <label className="field"><span>Parada (%)</span><input type="number" min={0} max={100} value={blockChance} onChange={e => setBlockChance(e.target.value)} /></label>
+                <label className="field"><span>Anticipación (%)</span><input type="number" min={0} max={100} value={blockChance} onChange={e => setBlockChance(e.target.value)} /></label>
               </div>
               <label className="check-row">
                 <input type="checkbox" checked={expertBlock} onChange={e => setExpertBlock(e.target.checked)} />
-                <span>Parada experta (−32% daño al parar)</span>
+                <WakfuIcon icon="block" size={16} />
+                <span>Parada experta (−32% daño al anticipar)</span>
               </label>
             </div>
             <div className="totals">
-              <span>Resistencia real</span>
+              <span><WakfuIcon icon="res" size={15} className="inline-icon" /> Resistencia real</span>
               <strong>{ehpOut ? `${ehpOut.resistancePercent}%` : '—'}</strong>
             </div>
             <div className="totals">
-              <span>EHP estimado</span>
+              <span><WakfuIcon icon="hp" size={15} className="inline-icon" /> EHP estimado</span>
               <strong>{ehpOut?.ehp ? `${fmt(Math.round(ehpOut.ehp))} PdV` : '—'}</strong>
             </div>
             {ehpOut?.nextPercent && ehpOut.flatForNextPercent !== null && (
