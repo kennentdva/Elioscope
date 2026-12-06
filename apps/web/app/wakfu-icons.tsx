@@ -64,7 +64,7 @@ const STAT_ICON_FILE: Record<WakfuStatIconKey, string> = {
   damage: 'characteristics/FINAL_DMG_IN_PERCENT.png',
   crit: 'characteristics/FEROCITY.png',
   block: 'characteristics/BLOCK.png',
-  armor: 'characteristics/ARMOR.png',
+  armor: 'elements/shield.png',
   armor_given: 'characteristics/ARMOR_GIVEN.png',
   heal: 'characteristics/HEAL_IN_PERCENT.png',
   res: 'characteristics/RES_IN_PERCENT.png',

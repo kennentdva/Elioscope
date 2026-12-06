@@ -194,3 +194,26 @@ test('analyzeCombatSession attributes direct turn damage, summons, spells, block
   assert.equal(journalDraft.kamasLoot, 2400);
   assert.ok(journalDraft.notes.includes('Top DPS: Ada'));
 });
+
+test('analyzeCombatSession attributes start-of-turn bleed/Hemofilia ticks to the Sram and treats Saco de Papas as target dummy', async () => {
+  const engine = await loadWasmEngine();
+  const sramLog = [
+    '14:58:01,000 - [Información (combate)] Kensra lanza el hechizo Sangría Mortal. (Crítico)',
+    '14:58:01,010 - [Información (combate)] Saco de Papas: -4.172 PdV (Fuego)',
+    '14:58:02,000 - [Información (combate)] 35 segundos devueltos para el siguiente turno.',
+    '14:58:03,000 - [Información (combate)] Saco de Papas: -8.946 PdV (Luz) (Hemofilia)',
+  ].join('\n');
+  const roster = mergeRosterEntries({}, [
+    { name: 'Kensra', breed_id: 4, is_ai: false },
+    { name: 'Saco de Papas', breed_id: 2335, is_ai: false },
+  ]);
+  const session = analyzeCombatSession(engine, sramLog, roster);
+  const fight = session.fights[0];
+  const kensra = fight.fighters.find(f => f.name === 'Kensra');
+  const dummy = fight.fighters.find(f => f.name === 'Saco de Papas');
+
+  assert.equal(fight.totalDamage, 13118);
+  assert.equal(kensra?.damageDealt, 13118);
+  assert.equal(kensra?.spells.find(s => s.spell === 'Hemofilia')?.damage, 8946);
+  assert.equal(dummy?.isAi, true);
+});

@@ -564,14 +564,23 @@ function computeDurationSec(startMs: number | null, endMs: number | null): numbe
   return Math.max(0, Math.round(diff / 1000));
 }
 
+const TARGET_DUMMY_BREEDS = new Set([2335]);
+const TARGET_DUMMY_NAMES = new Set(['saco de papas', 'sac à patates', 'punching ball', 'saco de batatas']);
+
+function isTargetDummy(name: string, breedId?: number): boolean {
+  return (breedId !== undefined && TARGET_DUMMY_BREEDS.has(breedId))
+    || TARGET_DUMMY_NAMES.has(name.trim().toLowerCase());
+}
+
 function finalizeFight(fight: MutableFight, roster: FighterRosterMap): FightRecap {
   const fighters: FighterRecap[] = [...fight.fighters.values()]
     .map(f => {
       const info = roster[f.name];
+      const dummy = isTargetDummy(f.name, info?.breedId);
       return {
         name: f.name,
         ...(info ? { breedId: info.breedId } : {}),
-        isAi: info ? info.isAi : false,
+        isAi: dummy ? true : (info ? info.isAi : false),
         damageDealt: f.damageDealt,
         damageTaken: f.damageTaken,
         healingGiven: f.healingGiven,
@@ -717,7 +726,14 @@ export function analyzeCombatSession(
     let currentRound: number | null = null;
     let activeTurn: { actor: string; lastSpell: string | null; turn: FighterTurnEntry } | null = null;
     let summonOwners = new Map<string, string>();
+    let effectOwners = new Map<string, string>();
+    let alliesWhoActed = new Set<string>();
     let hitCounter = 0;
+
+    const isKnownAi = (name: string) => {
+      const info = roster[name];
+      return isTargetDummy(name, info?.breedId) || Boolean(info?.isAi);
+    };
 
     const ensureFight = (ts?: number) => {
       if (!current) {
@@ -779,6 +795,8 @@ export function analyzeCombatSession(
           current = null;
           activeTurn = null;
           summonOwners = new Map();
+          effectOwners = new Map();
+          alliesWhoActed = new Set();
           ensureFight(ts);
         }
         currentRound = parsed.round;
@@ -792,6 +810,19 @@ export function analyzeCombatSession(
         currentRound = null;
         activeTurn = null;
         summonOwners = new Map();
+        effectOwners = new Map();
+        alliesWhoActed = new Set();
+        continue;
+      }
+
+      if (parsed.kind === 'state_applied') {
+        ensureFight(ts);
+        const owner = parsed.source
+          ? (summonOwners.get(parsed.source) ?? parsed.source)
+          : activeTurn?.actor;
+        if (owner && !isKnownAi(owner)) {
+          effectOwners.set(parsed.effect.toLowerCase(), owner);
+        }
         continue;
       }
 
@@ -814,6 +845,7 @@ export function analyzeCombatSession(
       if (parsed.kind === 'spell_cast') {
         const fight = ensureFight(ts);
         const owner = summonOwners.get(parsed.caster) ?? parsed.caster;
+        if (!isKnownAi(owner)) alliesWhoActed.add(owner);
         const fighter = getFighter(fight, owner);
         if (!activeTurn || activeTurn.actor !== owner) {
           const turn: FighterTurnEntry = {
@@ -919,15 +951,30 @@ export function analyzeCombatSession(
         let dealerName = 'Sin atribuir';
         let attribution: FightHit['attribution'] = 'unattributed';
         let spellLabel: string | null = parsed.effect ?? parsed.tag ?? null;
+        const tagKey = (parsed.effect ?? parsed.tag)?.toLowerCase();
 
         if (parsed.source) {
           dealerName = summonOwners.get(parsed.source) ?? parsed.source;
           attribution = 'effect';
           spellLabel = parsed.effect ?? parsed.tag ?? 'Efecto';
+          if (tagKey && !isKnownAi(dealerName)) effectOwners.set(tagKey, dealerName);
         } else if (activeTurn && parsed.target !== activeTurn.actor) {
           dealerName = activeTurn.actor;
           attribution = 'turn';
           spellLabel = parsed.tag ?? activeTurn.lastSpell ?? 'Daño de turno';
+          if (tagKey && !isKnownAi(dealerName)) effectOwners.set(tagKey, dealerName);
+        } else if (tagKey && effectOwners.has(tagKey) && effectOwners.get(tagKey) !== parsed.target) {
+          dealerName = effectOwners.get(tagKey)!;
+          attribution = 'effect';
+          spellLabel = parsed.effect ?? parsed.tag ?? 'Efecto';
+        } else if (alliesWhoActed.size === 1) {
+          const [soleAlly] = alliesWhoActed;
+          if (parsed.target !== soleAlly) {
+            dealerName = soleAlly;
+            attribution = 'effect';
+            spellLabel = parsed.effect ?? parsed.tag ?? 'Efecto de turno';
+            if (tagKey) effectOwners.set(tagKey, soleAlly);
+          }
         }
 
         if (attribution !== 'unattributed') {

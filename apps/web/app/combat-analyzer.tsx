@@ -581,7 +581,7 @@ export function CombatAnalyzer({
                             >
                               <div className="fighter-title">
                                 <span className="fighter-rank">#{idx + 1}</span>
-                                <WakfuBreedIcon breedId={fighter.breedId} isAi={fighter.isAi} size={24} />
+                                <WakfuBreedIcon breedId={fighter.breedId} isAi={fighter.isAi} size={34} />
                                 {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                                 <div>
                                   <strong>{fighter.name}</strong>
@@ -687,41 +687,6 @@ export function CombatAnalyzer({
                   ) : (
                     <p className="empty">No hay registros en esta métrica para el combate seleccionado.</p>
                   )}
-
-                  {activeFight.recentHits.length > 0 && (
-                    <div className="combat-subsection">
-                      <h3>Registro reciente de impactos</h3>
-                      <div className="hit-feed">
-                        {activeFight.recentHits.slice(-14).reverse().map(hit => (
-                          <div className="hit-feed-row" key={hit.index}>
-                            <WakfuElementIcon element={hit.element} size={16} title={hit.element ? (elementLabels[hit.element] ?? hit.element) : undefined} />
-                            <div className="hit-feed-main">
-                              <strong>{hit.caster}</strong>
-                              <span> → {hit.target}</span>
-                              {hit.spell && <small> · {hit.spell}</small>}
-                              {hit.blocked && (
-                                <span className="hud-micro-tag">
-                                  <WakfuIcon icon="block" size={11} className="inline-icon" /> Anticipación
-                                </span>
-                              )}
-                            </div>
-                            <strong className="hit-amount">-{fmt(hit.amount)}</strong>
-                            <button
-                              type="button"
-                              className="button ghost compact"
-                              onClick={() => {
-                                setObserved(String(hit.amount));
-                                setView('calculator');
-                                onStatus(`Daño observado (${fmt(hit.amount)} PdV) cargado en la calculadora de resistencia.`);
-                              }}
-                            >
-                              Res.
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </section>
 
                 <div className="right-column">
@@ -767,33 +732,57 @@ export function CombatAnalyzer({
                     </div>
                     {activeFight.targets.length > 0 ? (
                       <div className="item-list">
-                        {activeFight.targets.slice(0, 8).map(target => (
-                          <div className="result-item" key={target.name}>
-                            <div>
-                              <strong>{target.name}</strong>
-                              <small>
-                                -{fmt(target.damage)} PdV · {formatCount(target.hits, 'golpe', 'golpes')} · máx. {fmt(target.maxHit)}
-                                {target.blocks > 0 ? ` · ${target.blocks} ant.` : ''}
-                              </small>
+                        {activeFight.targets.slice(0, 8).map(target => {
+                          const targetPct = activeFight.totalDamage > 0
+                            ? Math.round((target.damage / activeFight.totalDamage) * 100)
+                            : 0;
+                          return (
+                            <div className="result-item" key={target.name}>
+                              <div>
+                                <strong>{target.name}</strong>
+                                <small>
+                                  {formatCount(target.hits, 'golpe', 'golpes')} · máx. {fmt(target.maxHit)}
+                                  {target.blocks > 0 ? ` · ${target.blocks} ant.` : ''}
+                                </small>
+                              </div>
+                              <div className="fighter-numbers">
+                                <strong className="hit-amount">-{fmt(target.damage)}</strong>
+                                <span className="fighter-pct">{targetPct}%</span>
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              className="button ghost compact"
-                              onClick={() => {
-                                setObserved(String(target.lastHit));
-                                setView('calculator');
-                                onStatus(`Último golpe a ${target.name} (${fmt(target.lastHit)} PdV) cargado en la calculadora.`);
-                              }}
-                            >
-                              Estimar Res.
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="empty">Sin objetivos registrados todavía.</p>
                     )}
                   </section>
+
+                  {activeFight.recentHits.length > 0 && (
+                    <section className="panel">
+                      <div className="section-heading">
+                        <h2><WakfuIcon icon="damage" size={18} /> Registro reciente de impactos</h2>
+                      </div>
+                      <div className="hit-feed padded">
+                        {activeFight.recentHits.slice(-10).reverse().map(hit => (
+                          <div className="hit-feed-row" key={hit.index}>
+                            <WakfuElementIcon element={hit.element} size={16} title={hit.element ? (elementLabels[hit.element] ?? hit.element) : undefined} />
+                            <div className="hit-feed-main">
+                              <strong>{hit.caster}</strong>
+                              <span> → {hit.target}</span>
+                              {hit.spell && <small> · {hit.spell}</small>}
+                              {hit.blocked && (
+                                <span className="hud-micro-tag">
+                                  <WakfuIcon icon="block" size={11} className="inline-icon" /> Ant.
+                                </span>
+                              )}
+                            </div>
+                            <strong className="hit-amount">-{fmt(hit.amount)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
 
                   <section className="panel">
                     <div className="section-heading">
