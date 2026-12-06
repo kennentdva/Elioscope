@@ -13,7 +13,7 @@ use tauri::{
 };
 
 use super::overlay_server::HudRect;
-use super::CombatState;
+use super::{CombatState, HudVisibility};
 
 pub const INGAME_WINDOW: &str = "combat-hud";
 const DEFAULT_WIDTH: f64 = 330.0;
@@ -166,16 +166,29 @@ fn ensure_watcher_loop(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut last_ignore = true;
         let mut last_hover: Option<usize> = None;
+        let mut last_visibility = None;
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
+            let state = app.state::<CombatState>();
             let Some(window) = app.get_webview_window(INGAME_WINDOW) else {
+                state
+                    .core
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .diagnostics
+                    .set_hud(None);
                 LOOP_RUNNING.store(false, Ordering::SeqCst);
                 break;
             };
-            let state = app.state::<CombatState>();
             let settings = state.settings();
             if !settings.hud_enabled {
                 let _ = window.close();
+                state
+                    .core
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .diagnostics
+                    .set_hud(None);
                 LOOP_RUNNING.store(false, Ordering::SeqCst);
                 break;
             }
@@ -205,7 +218,23 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 }
             };
 
-            let should_show = front_ok && combat_ok;
+            let visibility = if !front_ok {
+                HudVisibility::ForegroundUnrecognized
+            } else if !combat_ok {
+                HudVisibility::OutsideCombat
+            } else {
+                HudVisibility::Visible
+            };
+            if last_visibility != Some(visibility) {
+                state
+                    .core
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .diagnostics
+                    .set_hud(Some(visibility));
+                last_visibility = Some(visibility);
+            }
+            let should_show = visibility == HudVisibility::Visible;
             foreground::set_shown(&window, should_show);
 
             if !should_show {

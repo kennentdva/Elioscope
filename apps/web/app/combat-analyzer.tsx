@@ -106,6 +106,8 @@ export function CombatAnalyzer({
   const [showLogLocation, setShowLogLocation] = useState(false);
   const [logLocation, setLogLocation] = useState('');
   const [logLocationStatus, setLogLocationStatus] = useState('');
+  const [diagnosticStatus, setDiagnosticStatus] = useState('');
+  const [diagnosticText, setDiagnosticText] = useState('');
   const [showCompare, setShowCompare] = useState(false);
   const [compareId, setCompareId] = useState<string | number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
@@ -241,6 +243,26 @@ export function CombatAnalyzer({
       setLogLocationStatus(next.logAvailable ? 'Registro detectado. El contador seguirá los eventos nuevos.' : 'Búsqueda automática en espera de Wakfu.');
     } catch (error) {
       setLogLocationStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function copyDiagnostics() {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    setDiagnosticStatus('');
+    setDiagnosticText('');
+    try {
+      const report = await bridge.core.invoke<Record<string, unknown>>('combat_get_diagnostics');
+      const text = JSON.stringify(report, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+        setDiagnosticStatus('Diagnóstico copiado.');
+      } catch {
+        setDiagnosticText(text);
+        setDiagnosticStatus('Selecciona y copia el diagnóstico.');
+      }
+    } catch {
+      setDiagnosticStatus('No se pudo generar el diagnóstico.');
     }
   }
 
@@ -666,6 +688,11 @@ export function CombatAnalyzer({
             </form>
             <p className="rc-subtitle">{nativeState.logAvailable ? `Leyendo ${nativeState.logSource} en ${nativeState.logPath ?? 'la carpeta de Wakfu'}` : 'Abre Wakfu. Si el registro no aparece, pega la ruta a la carpeta de registros del juego.'}</p>
             <p role="status">{logLocationStatus}</p>
+            <button className="rc-btn" type="button" onClick={() => void copyDiagnostics()}>
+              <Copy size={14} /> Copiar diagnóstico
+            </button>
+            <p role="status">{diagnosticStatus}</p>
+            {diagnosticText && <textarea aria-label="Diagnóstico de combate" value={diagnosticText} readOnly rows={8} />}
           </section>
         )}
 

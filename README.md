@@ -10,7 +10,7 @@ Aplicación de escritorio para Wakfu. Prepara conjuntos, calcula materiales, lle
 2. Completa la instalación y busca **Elioscope** en el menú Inicio.
 3. Abre Wakfu. En Elioscope, entra en **Combate** para comprobar la lectura del registro local.
 
-En Windows, Elioscope busca los registros automáticamente en las carpetas conocidas del launcher. Puedes abrir Elioscope antes que Wakfu. Si el estado sigue en **Esperando Wakfu**, pega la ruta a la carpeta o al archivo `wakfu_chat.log` en **Combate → Ubicación del registro**. La app recordará la ruta.
+En Windows, Elioscope busca los registros automáticamente en las carpetas conocidas del launcher. Puedes abrir Elioscope antes que Wakfu. Si sigue en **Esperando Wakfu** o el contador no cambia tras un golpe, abre **Opciones → Carpeta del juego → Abrir la carpeta de logs** en la instancia de Wakfu que estás jugando. Pega esa ruta en **Combate → Ubicación del registro → Usar esta ubicación**. La app recordará la ruta.
 
 Si juegas en un solo monitor, pulsa **HUD compacto · 1 pantalla** en **Combate**. El panel principal se oculta en la bandeja de Windows y queda el contador sobre Wakfu. El contador empieza con los eventos nuevos. Puedes abrir el historial anterior mediante la importación manual.
 

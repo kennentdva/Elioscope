@@ -81,6 +81,10 @@ fn parse_amount(raw: &str) -> u64 {
     digits.parse().unwrap_or(0)
 }
 
+pub(super) fn log_timestamp(prefix: &str) -> Option<&str> {
+    LOG_TIME.find(prefix).map(|timestamp| timestamp.as_str())
+}
+
 pub fn log_time_ms(line: &str) -> Option<i64> {
     let c = LOG_TIME.captures(line)?;
     let h: i64 = c[1].parse().ok()?;

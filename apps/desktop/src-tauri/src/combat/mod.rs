@@ -13,6 +13,7 @@ pub mod saved_fights;
 pub mod settings;
 pub mod turn_tracker;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
@@ -25,30 +26,54 @@ use log_reader::{LogTail, default_wakfu_logs_dir, elioscope_data_dir, selected_w
 use overlay_server::{HudRequest, OverlayHub};
 use saved_fights::SavedFights;
 use settings::{CombatSettings, SettingsStore};
-use turn_tracker::{TurnTracker, log_time_ms};
+use turn_tracker::{TurnTracker, log_time_ms, log_timestamp};
 
 const POLL_MS: u64 = 250;
+const RECENT_LOG_MESSAGES: usize = 512;
 
 fn select_log_lines(
     technical: Vec<String>,
     chat: Vec<String>,
-    chat_available: bool,
+    unmatched: &mut VecDeque<(String, bool)>,
 ) -> Vec<String> {
-    if !chat_available {
-        return technical;
+    let mut selected = Vec::new();
+    for (lines, from_chat) in [(technical, false), (chat, true)] {
+        for line in lines {
+            let Some((prefix, record)) = line.split_once(" - [") else {
+                continue;
+            };
+            if !from_chat
+                && (record.starts_with("_FL_] fightId=") || record.starts_with("FIGHT] End fight"))
+            {
+                selected.push(line);
+                continue;
+            }
+            // Technical logs include thread and logger metadata before the channel.
+            let Some(timestamp) = log_timestamp(prefix) else {
+                continue;
+            };
+            let message = format!("{timestamp} - [{record}");
+            if !elioscope_core::log_parser::is_combat_log_line(&message)
+                && !["Información (juego)] ", "Information (jeu)] ", "Game Log] "]
+                    .iter()
+                    .any(|channel| record.starts_with(channel))
+            {
+                continue;
+            }
+            // Match one occurrence from the other file, including across polls.
+            if let Some(index) = unmatched.iter().position(|(other, other_from_chat)| {
+                *other_from_chat != from_chat && *other == message
+            }) {
+                unmatched.remove(index);
+                continue;
+            }
+            selected.push(message.clone());
+            if unmatched.len() == RECENT_LOG_MESSAGES {
+                unmatched.pop_front();
+            }
+            unmatched.push_back((message, from_chat));
+        }
     }
-    let mut selected: Vec<_> = technical
-        .into_iter()
-        .filter(|line| line.contains(" - [_FL_] fightId=") || line.contains(" - [FIGHT] End fight"))
-        .chain(chat.into_iter().filter(|line| {
-            elioscope_core::log_parser::is_combat_log_line(line)
-                || line.split_once(" - [").is_some_and(|(_, after)| {
-                    ["Información (juego)] ", "Information (jeu)] ", "Game Log] "]
-                        .iter()
-                        .any(|prefix| after.starts_with(prefix))
-                })
-        }))
-        .collect();
     let reference = selected
         .iter()
         .find_map(|line| log_time_ms(line))
@@ -67,6 +92,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn technical_combat_is_ingested_even_when_the_chat_file_exists() {
+        let hit = "12:05:01,200 - [Información (combate)] Jalató: -120 PdV (Fuego)";
+        let technical = " INFO 12:05:01,200 [AWT-EventQueue-0] (aOr:123) - [Información (combate)] Jalató: -120 PdV (Fuego)";
+        let mut unmatched = VecDeque::new();
+        assert_eq!(
+            select_log_lines(vec![technical.into()], vec![], &mut unmatched),
+            [hit]
+        );
+        assert!(select_log_lines(vec![], vec![hit.into()], &mut unmatched).is_empty());
+    }
+
+    #[test]
+    fn diagnostics_keep_hidden_transitions_after_the_hud_reappears() {
+        let mut report = CombatDiagnostics::default();
+        report.set_hud(Some(HudVisibility::OutsideCombat));
+        report.set_hud(Some(HudVisibility::OutsideCombat));
+        report.set_hud(Some(HudVisibility::Visible));
+        report.set_hud(Some(HudVisibility::ForegroundUnrecognized));
+        report.set_hud(Some(HudVisibility::Visible));
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(json["hudVisibility"], "visible");
+        assert_eq!(json["hiddenOutsideCombat"], 1);
+        assert_eq!(json["hiddenForForeground"], 1);
+    }
+
+    #[test]
     fn chat_damage_is_visible_without_a_roster_and_technical_mirrors_are_excluded() {
         let hit = "12:05:01,200 - [Información (combate)] Jalató: -120 PdV (Fuego)";
         let lines = select_log_lines(
@@ -78,7 +129,7 @@ mod tests {
                 hit.into(),
                 "12:05:01,500 - [Comercio] Chat de prueba".into(),
             ],
-            true,
+            &mut VecDeque::new(),
         );
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], hit);
@@ -93,6 +144,40 @@ mod tests {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum HudVisibility {
+    Visible,
+    OutsideCombat,
+    ForegroundUnrecognized,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CombatDiagnostics {
+    hud_visibility: Option<HudVisibility>,
+    hidden_outside_combat: u64,
+    hidden_for_foreground: u64,
+    technical_lines: u64,
+    chat_lines: u64,
+    selected_lines: u64,
+    combat_update_batches: u64,
+}
+
+impl CombatDiagnostics {
+    fn set_hud(&mut self, visibility: Option<HudVisibility>) {
+        if self.hud_visibility == visibility {
+            return;
+        }
+        self.hud_visibility = visibility;
+        match visibility {
+            Some(HudVisibility::OutsideCombat) => self.hidden_outside_combat += 1,
+            Some(HudVisibility::ForegroundUnrecognized) => self.hidden_for_foreground += 1,
+            _ => {}
+        }
+    }
+}
+
 struct Core {
     tracker: TurnTracker,
     saved: SavedFights,
@@ -101,9 +186,11 @@ struct Core {
     chat_tail: LogTail,
     log_directory: Option<std::path::PathBuf>,
     recent_casts: VecDeque<Value>,
+    unmatched_log_messages: VecDeque<(String, bool)>,
     paused: bool,
     log_available: bool,
     chat_available: bool,
+    diagnostics: CombatDiagnostics,
 }
 
 impl Core {
@@ -118,6 +205,7 @@ impl Core {
         self.log_available = self.chat_available || self.tail.exists();
         self.tracker.reset();
         self.recent_casts.clear();
+        self.unmatched_log_messages.clear();
         true
     }
 }
@@ -152,9 +240,11 @@ impl CombatState {
                 chat_tail,
                 log_directory: directory,
                 recent_casts: VecDeque::new(),
+                unmatched_log_messages: VecDeque::new(),
                 paused: false,
                 log_available,
                 chat_available,
+                diagnostics: CombatDiagnostics::default(),
             }),
             icons,
             pack_progress: Arc::new(PackDownloadProgress::default()),
@@ -399,7 +489,11 @@ impl CombatState {
                         let prefer_local = core.settings.get().icon_mode == "local";
                         let (technical, _) = core.tail.poll_lines();
                         let (chat, _) = core.chat_tail.poll_lines();
-                        let lines = select_log_lines(technical, chat, chat_available);
+                        core.diagnostics.technical_lines += technical.len() as u64;
+                        core.diagnostics.chat_lines += chat.len() as u64;
+                        let lines =
+                            select_log_lines(technical, chat, &mut core.unmatched_log_messages);
+                        core.diagnostics.selected_lines += lines.len() as u64;
                         for line in &lines {
                             if let Some(cast) = core.tracker.process_raw_line(line) {
                                 let icon_url = state
@@ -436,6 +530,7 @@ impl CombatState {
                             }
                         }
                         if core.tracker.recorder.take_changed() || !new_casts.is_empty() {
+                            core.diagnostics.combat_update_batches += 1;
                             should_emit = true;
                         }
                     }
@@ -458,6 +553,36 @@ impl CombatState {
 #[tauri::command]
 pub async fn combat_get_state(state: State<'_, CombatState>) -> Result<Value, String> {
     Ok(state.full_state_json())
+}
+
+#[tauri::command]
+pub async fn combat_get_diagnostics(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+) -> Result<Value, String> {
+    let window = app.get_webview_window(ingame_window::INGAME_WINDOW);
+    let window_visible = window.as_ref().and_then(|window| window.is_visible().ok());
+    let core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+    let settings = core.settings.get();
+    let source = if core.chat_available {
+        Some("chat")
+    } else if core.log_available {
+        Some("technical")
+    } else {
+        None
+    };
+    Ok(json!({
+        "appVersion": app.package_info().version.to_string(),
+        "os": std::env::consts::OS,
+        "hudEnabled": settings.hud_enabled,
+        "hudWindowVisible": window_visible,
+        "onlyOverWakfu": settings.only_over_wakfu,
+        "autoHideOutOfCombat": settings.auto_hide_out_of_combat,
+        "logSource": source,
+        "manualLogLocation": settings.log_directory.is_some(),
+        "paused": core.paused,
+        "session": &core.diagnostics,
+    }))
 }
 
 #[tauri::command]
@@ -506,6 +631,7 @@ pub async fn combat_reset_session(
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
         core.tracker.reset();
         core.recent_casts.clear();
+        core.unmatched_log_messages.clear();
         core.tail.seek_to_end();
         core.chat_tail.seek_to_end();
     }
