@@ -2,6 +2,7 @@ export interface NativeCombatSettings {
   hudEnabled: boolean;
   onlyOverWakfu: boolean;
   autoHideOutOfCombat?: boolean;
+  autoHideSeconds?: number;
   hudPreset: 'simple' | 'comfortable' | 'complete' | string;
   counterMode: 'turn' | 'fight' | string;
   showCombo: boolean;

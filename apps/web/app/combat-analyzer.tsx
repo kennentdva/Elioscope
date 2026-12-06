@@ -97,7 +97,7 @@ export function CombatAnalyzer({
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
   const [metric, setMetric] = useState<MeterMetric>('damage');
-  const [onlyAllies, setOnlyAllies] = useState(true);
+  const [sideFilter, setSideFilter] = useState<'allies' | 'enemies' | 'all'>('allies');
   const [expandedFighter, setExpandedFighter] = useState<string | null>(null);
   const [fighterTab, setFighterTab] = useState<FighterDetailTab>('spells');
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
@@ -354,10 +354,15 @@ export function CombatAnalyzer({
 
   const visibleFighters = useMemo(() => {
     if (!activeFight) return [];
-    const list = onlyAllies ? activeFight.fighters.filter(f => f.isAlly) : activeFight.fighters;
-    const filtered = list.length > 0 ? list : activeFight.fighters;
+    const list =
+      sideFilter === 'allies'
+        ? activeFight.fighters.filter(f => f.isAlly)
+        : sideFilter === 'enemies'
+          ? activeFight.fighters.filter(f => !f.isAlly)
+          : activeFight.fighters;
+    const filtered = list.length > 0 || sideFilter === 'enemies' ? list : activeFight.fighters;
     return [...filtered].sort((a, b) => fighterMetricValue(b, metric) - fighterMetricValue(a, metric));
-  }, [activeFight, metric, onlyAllies]);
+  }, [activeFight, metric, sideFilter]);
 
   const metricTotal = visibleFighters.reduce((sum, f) => sum + fighterMetricValue(f, metric), 0);
   const metricMax = Math.max(1, ...visibleFighters.map(f => fighterMetricValue(f, metric)));
@@ -633,14 +638,29 @@ export function CombatAnalyzer({
                   />
                   <span>Mostrar solo encima de Wakfu</span>
                 </label>
-                <label className="rc-toggle">
-                  <input
-                    type="checkbox"
-                    checked={settings.autoHideOutOfCombat ?? true}
-                    onChange={e => updateSettings({ autoHideOutOfCombat: e.target.checked })}
-                  />
-                  <span>Ocultar tras 20s sin combate</span>
-                </label>
+                <div className="rc-toggle">
+                  <label className="rc-toggle">
+                    <input
+                      type="checkbox"
+                      checked={settings.autoHideOutOfCombat ?? true}
+                      onChange={e => updateSettings({ autoHideOutOfCombat: e.target.checked })}
+                    />
+                    <span>Ocultar sin combate</span>
+                  </label>
+                  <select
+                    aria-label="Segundos antes de ocultar HUD"
+                    className="rc-mini-select"
+                    disabled={!(settings.autoHideOutOfCombat ?? true)}
+                    value={settings.autoHideSeconds ?? 10}
+                    onChange={e => updateSettings({ autoHideSeconds: Number(e.target.value) })}
+                  >
+                    <option value={5}>5 s</option>
+                    <option value={10}>10 s</option>
+                    <option value={15}>15 s</option>
+                    <option value={20}>20 s</option>
+                    <option value={30}>30 s</option>
+                  </select>
+                </div>
                 <label className="rc-toggle">
                   <input
                     type="checkbox"
@@ -1056,14 +1076,23 @@ export function CombatAnalyzer({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className={`rc-seg ${onlyAllies ? 'on' : ''}`}
-                onClick={() => setOnlyAllies(v => !v)}
-              >
-                <WakfuIcon icon={onlyAllies ? 'ally' : 'fighter'} size={13} />
-                {onlyAllies ? 'Solo aliados' : 'Todos'}
-              </button>
+              <div className="rc-seg-row">
+                {([
+                  ['allies', 'Aliados', 'ally'],
+                  ['enemies', 'Enemigos', 'enemy'],
+                  ['all', 'Todos', 'fighter'],
+                ] as const).map(([key, label, icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`rc-seg ${sideFilter === key ? 'on' : ''}`}
+                    onClick={() => setSideFilter(key)}
+                  >
+                    <WakfuIcon icon={icon} size={13} />
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Fighter List */}

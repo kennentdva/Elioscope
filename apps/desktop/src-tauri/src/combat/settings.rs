@@ -10,6 +10,7 @@ pub struct CombatSettings {
     pub hud_enabled: bool,
     pub only_over_wakfu: bool,
     pub auto_hide_out_of_combat: bool,
+    pub auto_hide_seconds: u32,
     /// "simple" | "comfortable" | "complete"
     pub hud_preset: String,
     /// "turn" | "fight"
@@ -35,6 +36,7 @@ impl Default for CombatSettings {
             hud_enabled: false,
             only_over_wakfu: true,
             auto_hide_out_of_combat: true,
+            auto_hide_seconds: 10,
             hud_preset: "comfortable".to_string(),
             counter_mode: "turn".to_string(),
             show_combo: true,
@@ -103,6 +105,7 @@ impl SettingsStore {
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
+        self.settings.auto_hide_seconds = self.settings.auto_hide_seconds.clamp(3, 120);
         if self.settings.icon_mode != "local" {
             self.settings.icon_mode = "cloud".to_string();
         }

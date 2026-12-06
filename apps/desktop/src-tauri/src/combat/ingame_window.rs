@@ -198,7 +198,8 @@ fn ensure_watcher_loop(app: &AppHandle) {
                     true
                 } else if let Some(ended_at) = last_ended_at {
                     let now = super::saved_fights::now_ms();
-                    now.saturating_sub(ended_at) <= 20_000
+                    let hold_ms = i64::from(settings.auto_hide_seconds.clamp(3, 120)) * 1000;
+                    now.saturating_sub(ended_at) <= hold_ms
                 } else {
                     false
                 }
