@@ -161,6 +161,15 @@ impl CombatState {
         })
     }
 
+    pub fn hud_activity_state(&self) -> (bool, Option<i64>) {
+        self.core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tracker
+            .recorder
+            .hud_activity_state()
+    }
+
     pub fn broadcast_hud_hover(&self, index: Option<usize>) {
         self.hub.broadcast_hover(index);
     }

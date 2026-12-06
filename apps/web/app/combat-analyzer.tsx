@@ -10,6 +10,7 @@ import {
   Cloud,
   Copy,
   Download,
+  GitCompareArrows,
   HardDrive,
   Layers,
   Pause,
@@ -33,6 +34,8 @@ import {
 import {
   aggregateFighterSpells,
   buildNativeFightJournalInput,
+  compareFights,
+  estimateFightLootValue,
   fightTitle,
   formatFightDuration,
   getTauriBridge,
@@ -79,12 +82,14 @@ function fightMatchesQuery(fight: NativeFight, query: string): boolean {
 export function CombatAnalyzer({
   desktop,
   nativeState,
+  priceBook,
   onNativeStateChange,
   onStatus,
   onSaveToJournal,
 }: {
   desktop: boolean;
   nativeState: NativeCombatState | null;
+  priceBook?: Map<string, number>;
   onNativeStateChange: (next: NativeCombatState) => void;
   onStatus: (message: string) => void;
   onSaveToJournal?: (entry: DungeonEntry) => Promise<void>;
@@ -98,6 +103,8 @@ export function CombatAnalyzer({
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   const [showHudDrawer, setShowHudDrawer] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+  const [compareId, setCompareId] = useState<string | number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
   const [showManualDrawer, setShowManualDrawer] = useState(false);
   const [manualText, setManualText] = useState('');
@@ -356,6 +363,28 @@ export function CombatAnalyzer({
   const metricMax = Math.max(1, ...visibleFighters.map(f => fighterMetricValue(f, metric)));
   const totalElementDmg = activeFight ? activeFight.elements.reduce((s, e) => s + e.amount, 0) : 0;
 
+  const lootValuation = useMemo(() => {
+    if (!activeFight || !priceBook || activeFight.loot.length === 0) return null;
+    return estimateFightLootValue(activeFight, priceBook);
+  }, [activeFight, priceBook]);
+
+  const otherFights = useMemo(
+    () => (activeFight ? allFights.filter(f => String(f.id) !== String(activeFight.id)) : []),
+    [allFights, activeFight],
+  );
+  const compareTarget = useMemo(() => {
+    if (!showCompare || otherFights.length === 0) return null;
+    if (compareId !== null) {
+      const found = otherFights.find(f => String(f.id) === String(compareId));
+      if (found) return found;
+    }
+    return otherFights[0];
+  }, [showCompare, otherFights, compareId]);
+  const comparison = useMemo(
+    () => (activeFight && compareTarget ? compareFights(activeFight, compareTarget) : null),
+    [activeFight, compareTarget],
+  );
+
   return (
     <div className="rc-shell">
       {/* Left Sidebar: Session & Saved Fights (TakTik-inspired clean desktop layout) */}
@@ -555,6 +584,17 @@ export function CombatAnalyzer({
                 {savingJournal ? 'Guardando…' : 'Al Diario'}
               </button>
             )}
+            {otherFights.length > 0 && (
+              <button
+                type="button"
+                className={`rc-btn ${showCompare ? 'on' : ''}`}
+                onClick={() => setShowCompare(v => !v)}
+                title="Comparar este combate lado a lado con otro"
+              >
+                <GitCompareArrows size={14} />
+                Comparar
+              </button>
+            )}
             <button
               type="button"
               className={`rc-btn ${showCalculator ? 'on' : ''}`}
@@ -592,6 +632,14 @@ export function CombatAnalyzer({
                     onChange={e => updateSettings({ onlyOverWakfu: e.target.checked })}
                   />
                   <span>Mostrar solo encima de Wakfu</span>
+                </label>
+                <label className="rc-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.autoHideOutOfCombat ?? true}
+                    onChange={e => updateSettings({ autoHideOutOfCombat: e.target.checked })}
+                  />
+                  <span>Ocultar tras 20s sin combate</span>
                 </label>
                 <label className="rc-toggle">
                   <input
@@ -839,6 +887,77 @@ export function CombatAnalyzer({
           </section>
         )}
 
+        {/* Optional Side-by-Side 2-Fight Comparator */}
+        {showCompare && activeFight && compareTarget && comparison && (
+          <section className="rc-drawer single">
+            <div className="rc-compare-head">
+              <div className="rc-drawer-cap">
+                <GitCompareArrows size={13} /> Comparar combates (A vs B)
+              </div>
+              <label className="rc-compare-pick">
+                <span>Combate B:</span>
+                <select
+                  value={String(compareTarget.id)}
+                  onChange={e => setCompareId(e.target.value)}
+                >
+                  {otherFights.map(f => (
+                    <option key={String(f.id)} value={String(f.id)}>
+                      {fightTitle(f)} · {formatFightDuration(f.durationSec)} · {fmt(f.totalDamage)} PdV
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="rc-compare-metrics">
+              {comparison.metrics.map(m => (
+                <div key={m.label} className="rc-compare-card">
+                  <span>{m.label}</span>
+                  <div className="rc-compare-vals">
+                    <strong>{fmt(m.a)}</strong>
+                    <small>vs {fmt(m.b)}</small>
+                  </div>
+                  <span className={`rc-delta ${m.delta > 0 ? 'pos' : m.delta < 0 ? 'neg' : ''}`}>
+                    {m.delta > 0 ? '+' : ''}
+                    {fmt(m.delta)}
+                    {m.deltaPct !== null ? ` (${m.deltaPct > 0 ? '+' : ''}${m.deltaPct}%)` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {comparison.spells.length > 0 && (
+              <div className="rc-compare-spells">
+                <div className="rc-drawer-cap">Diferencia por hechizo</div>
+                {comparison.spells.map(sp => (
+                  <div key={sp.name} className="rc-compare-spell-row">
+                    <div className="rc-spell-left">
+                      {sp.icon && (
+                        <img
+                          src={sp.icon}
+                          alt=""
+                          width={20}
+                          height={20}
+                          className="rc-spell-ico"
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                        />
+                      )}
+                      <span>{sp.name}</span>
+                    </div>
+                    <div className="rc-compare-spell-nums">
+                      <span className="rc-num">{fmt(sp.damageA)}</span>
+                      <small>vs {fmt(sp.damageB)}</small>
+                      <span className={`rc-delta ${sp.delta > 0 ? 'pos' : sp.delta < 0 ? 'neg' : ''}`}>
+                        {sp.delta > 0 ? '+' : ''}
+                        {fmt(sp.delta)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Main Fight Recap Content */}
         {!activeFight ? (
           <div className="rc-empty">
@@ -877,6 +996,14 @@ export function CombatAnalyzer({
                       ? `${fmt(Math.round((activeFight.totalXp ?? 0) / (activeFight.durationSec / 60)))} XP/min · `
                       : ''}
                     {formatCount(activeFight.loot.reduce((s, l) => s + l.quantity, 0), 'objeto', 'objetos')}
+                    {lootValuation && lootValuation.totalEstimatedKamas > 0
+                      ? ` · ~${currency(lootValuation.totalEstimatedKamas)}`
+                      : ''}
+                  </small>
+                )}
+                {(activeFight.totalXp ?? 0) === 0 && lootValuation && lootValuation.totalEstimatedKamas > 0 && (
+                  <small className="rc-stat-sub">
+                    Valor est. Mercado: ~{currency(lootValuation.totalEstimatedKamas)} ({lootValuation.pricedCount}/{lootValuation.totalCount})
                   </small>
                 )}
               </div>
@@ -1133,17 +1260,28 @@ export function CombatAnalyzer({
                 )}
                 {activeFight.loot.length > 0 && (
                   <div className="rc-foot-card">
-                    <div className="rc-drawer-cap">Botín recogido</div>
+                    <div className="rc-drawer-cap">
+                      Botín recogido
+                      {lootValuation && lootValuation.totalEstimatedKamas > 0 && (
+                        <span className="rc-loot-est">· ~{currency(lootValuation.totalEstimatedKamas)} est.</span>
+                      )}
+                    </div>
                     <ul className="rc-mini-list">
-                      {activeFight.loot.map(item => (
-                        <li key={item.name}>
-                          <span className="rc-loot-item">
-                            {item.icon && <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" />}
-                            <span>{item.name}</span>
-                          </span>
-                          <strong className="rc-num">×{item.quantity}</strong>
-                        </li>
-                      ))}
+                      {activeFight.loot.map(item => {
+                        const val = lootValuation?.byName[item.name];
+                        return (
+                          <li key={item.name}>
+                            <span className="rc-loot-item">
+                              {item.icon && <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" />}
+                              <span>{item.name}</span>
+                            </span>
+                            <span className="rc-loot-right">
+                              {val?.totalPrice ? <small className="rc-loot-est">~{currency(val.totalPrice)}</small> : null}
+                              <strong className="rc-num">×{item.quantity}</strong>
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}

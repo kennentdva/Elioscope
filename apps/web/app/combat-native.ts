@@ -1,6 +1,7 @@
 export interface NativeCombatSettings {
   hudEnabled: boolean;
   onlyOverWakfu: boolean;
+  autoHideOutOfCombat?: boolean;
   hudPreset: 'simple' | 'comfortable' | 'complete' | string;
   counterMode: 'turn' | 'fight' | string;
   showCombo: boolean;
@@ -272,6 +273,189 @@ export function buildNativeFightJournalInput(fight: NativeFight, dungeonName: st
     kamasLoot: fight.kamas,
     notes: `${enemiesSummary || 'Combate'} · Daño total: ${fight.totalDamage.toLocaleString('es-CO')} PdV${topAlly ? ` · MVP: ${topAlly.name} (${topAlly.damage.toLocaleString('es-CO')})` : ''}${fight.waves > 1 ? ` · ${fight.waves} oleadas` : ''}${killsSummary}${xpSummary}${challengeSummary}${dropsSummary}`,
   };
+}
+
+export function normalizeItemKey(name: string): string {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export interface LootValuationItem {
+  name: string;
+  quantity: number;
+  unitPrice: number | null;
+  totalPrice: number | null;
+}
+
+export interface FightLootValuation {
+  totalEstimatedKamas: number;
+  pricedCount: number;
+  totalCount: number;
+  byName: Record<string, LootValuationItem>;
+}
+
+/**
+ * Builds a normalized `itemName -> latest unit price (kamas)` map purely from the user's
+ * own Libro y Logs (Market) trades and priced Catalog equipment. Never invents prices.
+ */
+export function buildMarketPriceBook(
+  records: { kind: string; item_id?: number; quantity?: number; kamas?: number; occurred_at?: number }[],
+  itemNamesById: Map<number, string>,
+  catalogPrices?: { item_id: number; kamas: number | null }[],
+): Map<string, number> {
+  const prices = new Map<string, number>();
+
+  // Base fallback: priced items from active catalog
+  if (catalogPrices) {
+    for (const entry of catalogPrices) {
+      if (entry.kamas && entry.kamas > 0) {
+        const name = itemNamesById.get(entry.item_id);
+        if (name) {
+          const key = normalizeItemKey(name);
+          if (key) prices.set(key, Math.round(entry.kamas));
+        }
+      }
+    }
+  }
+
+  // User's own Market Ledger trades take precedence (most recent first)
+  const sortedTrades = records
+    .filter(r => (r.kind === 'sale' || r.kind === 'purchase') && r.item_id && r.quantity && r.quantity > 0 && r.kamas && r.kamas > 0)
+    .sort((a, b) => (a.occurred_at ?? 0) - (b.occurred_at ?? 0));
+
+  for (const trade of sortedTrades) {
+    const name = itemNamesById.get(trade.item_id!);
+    if (!name) continue;
+    const key = normalizeItemKey(name);
+    if (!key) continue;
+    const unit = Math.round(trade.kamas! / trade.quantity!);
+    if (unit > 0) prices.set(key, unit);
+  }
+
+  return prices;
+}
+
+export function estimateFightLootValue(
+  fight: NativeFight,
+  priceBook: Map<string, number>,
+): FightLootValuation {
+  const byName: Record<string, LootValuationItem> = {};
+  let totalEstimatedKamas = 0;
+  let pricedCount = 0;
+
+  for (const drop of fight.loot) {
+    const unitPrice = priceBook.get(normalizeItemKey(drop.name)) ?? null;
+    const totalPrice = unitPrice !== null ? unitPrice * drop.quantity : null;
+    if (totalPrice !== null) {
+      totalEstimatedKamas += totalPrice;
+      pricedCount += 1;
+    }
+    byName[drop.name] = {
+      name: drop.name,
+      quantity: drop.quantity,
+      unitPrice,
+      totalPrice,
+    };
+  }
+
+  return {
+    totalEstimatedKamas,
+    pricedCount,
+    totalCount: fight.loot.length,
+    byName,
+  };
+}
+
+export interface FightComparisonMetric {
+  label: string;
+  a: number;
+  b: number;
+  delta: number;
+  deltaPct: number | null;
+  unit?: string;
+}
+
+export interface SpellComparisonRow {
+  name: string;
+  icon: string | null;
+  damageA: number;
+  damageB: number;
+  delta: number;
+}
+
+export interface FightComparison {
+  metrics: FightComparisonMetric[];
+  spells: SpellComparisonRow[];
+}
+
+function summarizeFightForCompare(fight: NativeFight) {
+  const allies = fight.fighters.filter(f => f.isAlly);
+  const pool = allies.length > 0 ? allies : fight.fighters;
+  const maxTurns = Math.max(1, ...pool.map(f => f.turns.length));
+  const casts = pool.reduce((s, f) => s + f.casts, 0);
+  const crits = pool.reduce((s, f) => s + f.crits, 0);
+  const critPct = casts > 0 ? Math.round((crits / casts) * 100) : 0;
+  const dmgPerTurn = Math.round(fight.totalDamage / maxTurns);
+
+  const spellMap = new Map<string, { icon: string | null; damage: number }>();
+  for (const f of pool) {
+    for (const sp of aggregateFighterSpells(f)) {
+      const prev = spellMap.get(sp.name);
+      spellMap.set(sp.name, {
+        icon: prev?.icon ?? sp.icon,
+        damage: (prev?.damage ?? 0) + sp.damage,
+      });
+    }
+  }
+  return { dmgPerTurn, critPct, spellMap };
+}
+
+export function compareFights(fightA: NativeFight, fightB: NativeFight): FightComparison {
+  const a = summarizeFightForCompare(fightA);
+  const b = summarizeFightForCompare(fightB);
+
+  const makeMetric = (label: string, va: number, vb: number, unit?: string): FightComparisonMetric => ({
+    label,
+    a: va,
+    b: vb,
+    delta: va - vb,
+    deltaPct: vb > 0 ? Math.round(((va - vb) / vb) * 1000) / 10 : null,
+    unit,
+  });
+
+  const metrics: FightComparisonMetric[] = [
+    makeMetric('Daño total', fightA.totalDamage, fightB.totalDamage, 'PdV'),
+    makeMetric('Daño / turno', a.dmgPerTurn, b.dmgPerTurn, 'PdV/t'),
+    makeMetric('% Crítico', a.critPct, b.critPct, '%'),
+    makeMetric('Curas', fightA.totalHealing, fightB.totalHealing, 'PdV'),
+    makeMetric('Armadura', fightA.totalArmor, fightB.totalArmor),
+    makeMetric('Duración', fightA.durationSec, fightB.durationSec, 's'),
+  ];
+
+  const allSpellNames = new Set([...a.spellMap.keys(), ...b.spellMap.keys()]);
+  const spells: SpellComparisonRow[] = [...allSpellNames]
+    .map(name => {
+      const sa = a.spellMap.get(name);
+      const sb = b.spellMap.get(name);
+      const damageA = sa?.damage ?? 0;
+      const damageB = sb?.damage ?? 0;
+      return {
+        name,
+        icon: sa?.icon ?? sb?.icon ?? null,
+        damageA,
+        damageB,
+        delta: damageA - damageB,
+      };
+    })
+    .filter(row => row.damageA > 0 || row.damageB > 0)
+    .sort((x, y) => Math.max(y.damageA, y.damageB) - Math.max(x.damageA, x.damageB))
+    .slice(0, 10);
+
+  return { metrics, spells };
 }
 
 export type TauriCombatBridge = {

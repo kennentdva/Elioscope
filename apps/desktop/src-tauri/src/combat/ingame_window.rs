@@ -180,11 +180,31 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 break;
             }
 
-            let should_show = if !settings.only_over_wakfu || DRAGGING.load(Ordering::Relaxed) {
+            let own_in_front = foreground::own_in_front(&window);
+            let front_ok = if !settings.only_over_wakfu || DRAGGING.load(Ordering::Relaxed) {
                 true
             } else {
                 foreground::wakfu_or_own_in_front(&window).unwrap_or(true)
             };
+
+            let combat_ok = if !settings.auto_hide_out_of_combat
+                || own_in_front
+                || DRAGGING.load(Ordering::Relaxed)
+            {
+                true
+            } else {
+                let (live, last_ended_at) = state.hud_activity_state();
+                if live {
+                    true
+                } else if let Some(ended_at) = last_ended_at {
+                    let now = super::saved_fights::now_ms();
+                    now.saturating_sub(ended_at) <= 20_000
+                } else {
+                    false
+                }
+            };
+
+            let should_show = front_ok && combat_ok;
             foreground::set_shown(&window, should_show);
 
             if !should_show {
@@ -268,6 +288,22 @@ mod foreground {
             IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
         };
 
+        pub fn own_in_front(window: &WebviewWindow) -> bool {
+            let Ok(overlay) = window.hwnd() else { return false };
+            unsafe {
+                let hwnd = GetForegroundWindow();
+                if hwnd.is_null() {
+                    return false;
+                }
+                if hwnd == overlay.0 {
+                    return true;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                pid == std::process::id()
+            }
+        }
+
         pub fn wakfu_or_own_in_front(window: &WebviewWindow) -> Option<bool> {
             let overlay = window.hwnd().ok()?.0;
             unsafe {
@@ -312,6 +348,9 @@ mod foreground {
     #[cfg(not(windows))]
     mod imp {
         use tauri::WebviewWindow;
+        pub fn own_in_front(_window: &WebviewWindow) -> bool {
+            false
+        }
         pub fn wakfu_or_own_in_front(_window: &WebviewWindow) -> Option<bool> {
             Some(true)
         }

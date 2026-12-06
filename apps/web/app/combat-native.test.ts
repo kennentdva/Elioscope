@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   aggregateFighterSpells,
+  buildMarketPriceBook,
   buildNativeFightJournalInput,
+  compareFights,
+  estimateFightLootValue,
   fightTitle,
   formatFightDuration,
   type NativeFight,
@@ -103,4 +106,40 @@ test('fightTitle, formatFightDuration and journal handoff summarize enemies and 
   assert.equal(journal.outcome, 'victory');
   assert.match(journal.notes, /2× Gorkoko, Kokoko/);
   assert.match(journal.notes, /Tsunami \(Fallado\)/);
+});
+
+test('buildMarketPriceBook and estimateFightLootValue price drops from user ledger without inventing unknown prices', () => {
+  const names = new Map<number, string>([[501, 'Pluma de Kokoko']]);
+  const book = buildMarketPriceBook(
+    [
+      { kind: 'sale', item_id: 501, quantity: 10, kamas: 45_000, occurred_at: 1000 },
+      { kind: 'sale', item_id: 501, quantity: 5, kamas: 25_000, occurred_at: 2000 },
+    ],
+    names,
+  );
+  assert.equal(book.get('pluma de kokoko'), 5000);
+  const val = estimateFightLootValue(sampleFight, book);
+  assert.equal(val.totalEstimatedKamas, 15_000);
+  assert.equal(val.pricedCount, 1);
+  assert.equal(val.totalCount, 1);
+});
+
+test('compareFights computes percentage deltas and per-spell damage diffs', () => {
+  const fightB: NativeFight = {
+    ...sampleFight,
+    id: 2,
+    totalDamage: 10_000,
+    fighters: [
+      {
+        ...sampleFighter,
+        damage: 10_000,
+        damageOutside: [{ label: 'Hemofilia', amount: 5_000, element: 'light' }],
+      },
+    ],
+  };
+  const cmp = compareFights(sampleFight, fightB);
+  assert.equal(cmp.metrics[0].delta, 3118);
+  assert.equal(cmp.metrics[0].deltaPct, 31.2);
+  const hemo = cmp.spells.find(s => s.name === 'Hemofilia');
+  assert.equal(hemo?.delta, 3946);
 });

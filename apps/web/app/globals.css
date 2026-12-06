@@ -788,8 +788,37 @@ input::placeholder { color: #a3b0c1; }
 .rc-mini-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rc-loot-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .rc-loot-item img { border-radius: 4px; background: #0f1518; flex-shrink: 0; }
+.rc-loot-right { display: inline-flex; align-items: baseline; gap: 8px; }
+.rc-loot-est { color: #f2ad4e; font-family: var(--mono); font-size: .71rem; }
+
+.rc-compare-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.rc-compare-pick { display: inline-flex; align-items: center; gap: 8px; font-size: .75rem; color: #8fa1a9; }
+.rc-compare-pick select {
+  height: 29px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid #2a363d; background: #182127; color: #e8eef0; font-size: .75rem;
+}
+.rc-compare-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.rc-compare-card {
+  padding: 8px 10px; border-radius: 7px; border: 1px solid #222e35; background: #161f25;
+  display: grid; gap: 3px;
+}
+.rc-compare-card > span:first-child { font-size: .69rem; color: #8fa1a9; }
+.rc-compare-vals { display: flex; align-items: baseline; gap: 6px; font-family: var(--mono); }
+.rc-compare-vals strong { font-size: .88rem; color: #e8eef0; }
+.rc-compare-vals small { font-size: .68rem; color: #6f8089; }
+.rc-delta { font-family: var(--mono); font-size: .7rem; font-weight: 700; color: #8fa1a9; }
+.rc-delta.pos { color: #4ade80; }
+.rc-delta.neg { color: #f07565; }
+.rc-compare-spells { display: grid; gap: 4px; margin-top: 4px; }
+.rc-compare-spell-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; border-radius: 6px; background: #161f25; font-size: .76rem;
+}
+.rc-compare-spell-nums { display: inline-flex; align-items: baseline; gap: 8px; font-family: var(--mono); }
+.rc-compare-spell-nums small { color: #6f8089; font-size: .7rem; }
 
 @media (max-width: 900px) {
+  .rc-compare-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rc-shell { grid-template-columns: minmax(0, 1fr); }
   .rc-side { border-right: 0; border-bottom: 1px solid #1d272d; max-height: 240px; }
   .rc-drawer, .rc-foot-grid { grid-template-columns: minmax(0, 1fr); }

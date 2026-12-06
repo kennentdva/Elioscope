@@ -24,7 +24,29 @@ export const BREED_NAMES: Record<number, string> = {
   20: 'Bellaphone',
 };
 
-const KNOWN_BREED_ICONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19]);
+const ANKAMA_BREED_CDN = 'https://static.ankama.com/wakfu/ng/modules/mmorpg/encyclopedia/breeds/assets';
+
+const BREED_CLASS_KEYS: Record<number, string> = {
+  1: 'feca',
+  2: 'osamodas',
+  3: 'enutrof',
+  4: 'sram',
+  5: 'xelor',
+  6: 'ecaflip',
+  7: 'eniripsa',
+  8: 'iop',
+  9: 'cra',
+  10: 'sadida',
+  11: 'sacrieur',
+  12: 'pandawa',
+  13: 'roublard',
+  14: 'zobal',
+  15: 'ouginak',
+  16: 'steamer',
+  18: 'eliotrope',
+  19: 'huppermage',
+  20: 'bellaphone',
+};
 
 const ELEMENT_ICON_FILE: Record<string, string> = {
   fire: 'elements/FIRE.png',
@@ -138,12 +160,12 @@ export function WakfuBreedIcon({
   isAi?: boolean;
   size?: number;
 }) {
-  const hasBreed = breedId !== undefined && KNOWN_BREED_ICONS.has(breedId);
-  const src = hasBreed
-    ? `${WAKASSETS}/breedsIcons/${breedId}.png`
+  const classKey = breedId !== undefined ? BREED_CLASS_KEYS[breedId] : undefined;
+  const src = classKey
+    ? `${ANKAMA_BREED_CDN}/logo-${classKey}.png`
     : `${WAKASSETS}/${isAi ? 'elements/enemy.png' : 'elements/ally.png'}`;
-  const title = hasBreed
-    ? BREED_NAMES[breedId] ?? `Clase ${breedId}`
+  const title = classKey
+    ? BREED_NAMES[breedId!] ?? `Clase ${breedId}`
     : isAi ? 'Enemigo / IA' : 'Luchador';
   return (
     <img

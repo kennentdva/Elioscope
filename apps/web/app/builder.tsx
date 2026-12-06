@@ -77,7 +77,7 @@ import {
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
-import { getTauriBridge, type NativeCombatState } from './combat-native';
+import { buildMarketPriceBook, getTauriBridge, type NativeCombatState } from './combat-native';
 import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
@@ -1097,6 +1097,20 @@ export default function Builder() {
           <CombatAnalyzer
             desktop={desktop}
             nativeState={nativeCombat}
+            priceBook={(() => {
+              const idNames = new Map<number, string>();
+              for (const eq of catalog.equipment) {
+                if (eq.name.es) idNames.set(eq.item_id, eq.name.es);
+              }
+              for (const item of marketItems) {
+                if (!idNames.has(item.id)) idNames.set(item.id, item.name);
+              }
+              return buildMarketPriceBook(
+                workspace.records,
+                idNames,
+                catalog.candidates.map(c => ({ item_id: c.item_id, kamas: c.option.kamas })),
+              );
+            })()}
             onNativeStateChange={setNativeCombat}
             onStatus={setMessage}
             onSaveToJournal={addJournalEntry}

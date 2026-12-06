@@ -615,6 +615,14 @@ impl FightRecorder {
         self.changed = true;
     }
 
+    pub fn hud_activity_state(&self) -> (bool, Option<i64>) {
+        if self.current.is_some() {
+            return (true, None);
+        }
+        let ended = self.history.last().and_then(|f| f.ended_at);
+        (false, ended)
+    }
+
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }

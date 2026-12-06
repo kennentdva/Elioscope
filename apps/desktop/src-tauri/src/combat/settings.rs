@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub struct CombatSettings {
     pub hud_enabled: bool,
     pub only_over_wakfu: bool,
+    pub auto_hide_out_of_combat: bool,
     /// "simple" | "comfortable" | "complete"
     pub hud_preset: String,
     /// "turn" | "fight"
@@ -33,6 +34,7 @@ impl Default for CombatSettings {
         Self {
             hud_enabled: false,
             only_over_wakfu: true,
+            auto_hide_out_of_combat: true,
             hud_preset: "comfortable".to_string(),
             counter_mode: "turn".to_string(),
             show_combo: true,

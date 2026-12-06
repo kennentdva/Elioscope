@@ -20,7 +20,8 @@ const SPELL_DESCS_JSON: &str = include_str!("../../data/spell-descriptions-es.js
 
 pub const ANKAMA_SPELL_CDN: &str = "https://static.ankama.com/wakfu/portal/game/spell";
 pub const ANKAMA_ITEM_CDN: &str = "https://static.ankama.com/wakfu/portal/game/item/42";
-pub const WAKASSETS_CDN: &str = "https://vertylo.github.io/wakassets";
+pub const ANKAMA_BREED_CDN: &str =
+    "https://static.ankama.com/wakfu/ng/modules/mmorpg/encyclopedia/breeds/assets";
 
 const BREEDS: [(u32, &str); 19] = [
     (1, "feca"),
@@ -214,10 +215,7 @@ impl IconCatalog {
         prefer_local: bool,
         local_base: Option<&str>,
     ) -> Option<String> {
-        // Bellaphone (20) is not on vertylo/wakassets yet — skip broken 404.
-        if breed_id == 0 || breed_id > 19 || breed_id == 17 {
-            return None;
-        }
+        let class_key = Self::class_key_of_breed(breed_id)?;
         if prefer_local {
             if let Some(base) = local_base {
                 if self.local_breed_path(breed_id).is_file() {
@@ -225,7 +223,7 @@ impl IconCatalog {
                 }
             }
         }
-        Some(format!("{WAKASSETS_CDN}/breedsIcons/{breed_id}.png"))
+        Some(format!("{ANKAMA_BREED_CDN}/logo-{class_key}.png"))
     }
 
     pub fn local_spell_path(&self, icon_id: &str) -> PathBuf {
@@ -237,7 +235,7 @@ impl IconCatalog {
     }
 
     pub fn local_breed_path(&self, breed_id: u32) -> PathBuf {
-        self.cache_dir.join("breeds").join(format!("{breed_id}.png"))
+        self.cache_dir.join("breeds-v2").join(format!("{breed_id}.png"))
     }
 
     pub fn read_cached_icon(&self, kind: &str, filename: &str) -> Option<Vec<u8>> {
@@ -255,7 +253,7 @@ impl IconCatalog {
         let subdir = match kind {
             "spell" => "spells",
             "item" => "items",
-            "breed" => "breeds",
+            "breed" => "breeds-v2",
             _ => return None,
         };
         let path = self.cache_dir.join(subdir).join(filename);
@@ -289,7 +287,7 @@ impl IconCatalog {
             cache_dir: self.cache_dir.display().to_string(),
             cached_spells: count_pngs("spells"),
             total_spells: self.unique_spell_ids().len(),
-            cached_breeds: count_pngs("breeds"),
+            cached_breeds: count_pngs("breeds-v2"),
             cached_items: count_pngs("items"),
             downloading: progress.active.load(Ordering::Relaxed),
             downloaded_now: progress.done.load(Ordering::Relaxed),
@@ -309,17 +307,15 @@ impl IconCatalog {
         let catalog = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let spells_dir = catalog.cache_dir.join("spells");
-            let breeds_dir = catalog.cache_dir.join("breeds");
+            let breeds_dir = catalog.cache_dir.join("breeds-v2");
             let _ = fs::create_dir_all(&spells_dir);
             let _ = fs::create_dir_all(&breeds_dir);
 
             let mut jobs: Vec<(String, PathBuf)> = Vec::new();
-            for (breed_id, _) in BREEDS {
-                if breed_id <= 19 && breed_id != 17 {
-                    let target = breeds_dir.join(format!("{breed_id}.png"));
-                    if !target.is_file() {
-                        jobs.push((format!("{WAKASSETS_CDN}/breedsIcons/{breed_id}.png"), target));
-                    }
+            for (breed_id, class_key) in BREEDS {
+                let target = breeds_dir.join(format!("{breed_id}.png"));
+                if !target.is_file() {
+                    jobs.push((format!("{ANKAMA_BREED_CDN}/logo-{class_key}.png"), target));
                 }
             }
             for id in catalog.unique_spell_ids() {

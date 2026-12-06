@@ -186,7 +186,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     opacity: var(--hud-opacity);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   }
-  .lead-icon img { width: 34px; height: 34px; object-fit: contain; display: block; }
+  .lead-icon img { width: 38px; height: 38px; object-fit: contain; display: block; }
   .lead-icon .ph { font: 700 13px / 1 "IBM Plex Mono", monospace; color: #c8d6dc; }
 
   /* Floating spell combo strip */
@@ -307,7 +307,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .m-who { min-width: 0; font-weight: 700; color: #ffffff; }
   .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; }
-  .m-who img { width: 15px; height: 15px; object-fit: contain; flex-shrink: 0; }
+  .m-who img {
+    width: 19px; height: 19px; object-fit: contain; flex-shrink: 0;
+    border-radius: 4px; background: rgba(10, 14, 18, 0.72); padding: 1px;
+  }
   .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 700; }
   .m-pct { color: #d6e4ea; font-weight: 600; }
 </style>
