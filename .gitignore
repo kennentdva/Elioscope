@@ -4,7 +4,10 @@ node_modules/
 /.elioscope/
 /packages/core/pkg/
 /apps/web/public/gamedata/
-/apps/web/public/engine/
+/apps/web/public/engine/*
+!/apps/web/public/engine/catalog-index.json
+!/apps/web/public/engine/market-items.json
+!/apps/web/public/engine/professions-index.json
 /apps/web/next-env.d.ts
 *.tsbuildinfo
 /apps/web/.next/

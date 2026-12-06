@@ -822,6 +822,24 @@ input::placeholder { color: #a3b0c1; }
 .rc-compare-spell-nums { display: inline-flex; align-items: baseline; gap: 8px; font-family: var(--mono); }
 .rc-compare-spell-nums small { color: #6f8089; font-size: .7rem; }
 
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid #2b6b64;
+  background: #132729;
+  color: #e8eef0;
+}
+.update-banner-text { display: grid; gap: 2px; font-size: .8rem; }
+.update-banner-text strong { color: #43d1c1; font-size: .84rem; }
+.update-banner-text span { color: #a0b0b7; font-size: .75rem; }
+.update-banner-actions { display: flex; align-items: center; gap: 6px; }
+
 @media (max-width: 900px) {
   .rc-compare-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rc-shell { grid-template-columns: minmax(0, 1fr); }

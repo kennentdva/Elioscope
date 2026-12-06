@@ -1,0 +1,83 @@
+name: Build & Release Elioscope
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Setup Rust with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo builds
+        uses: swatinem/rust-cache@v2
+
+      - name: Install wasm-bindgen-cli (exact Cargo.lock version)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build WASM core and stage engine
+        shell: pwsh
+        run: |
+          cargo build -p elioscope-core --target wasm32-unknown-unknown --release --locked
+          wasm-bindgen --target web --out-dir packages/core/pkg target/wasm32-unknown-unknown/release/elioscope_core.wasm
+          node apps/web/scripts/stage-engine.mjs
+
+      - name: Run quality gates (JS tests, Rust tests, TypeScript, Next build)
+        shell: pwsh
+        run: |
+          node --test scripts/*.test.ts apps/web/app/*.test.ts
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cargo test --workspace --locked
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Push-Location apps/web
+          .\node_modules\.bin\tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
+          .\node_modules\.bin\next build
+          $exit = $LASTEXITCODE
+          Pop-Location
+          if ($exit -ne 0) { exit 1 }
+
+      - name: Build signed Windows installer & publish GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          projectPath: apps/desktop
+          tagName: v__VERSION__
+          releaseName: Elioscope v__VERSION__
+          releaseBody: |
+            Actualización automática de **Elioscope** para Wakfu 1.94.
+
+            - Si ya tienes Elioscope instalado, se actualizará automáticamente desde la app.
+            - Si es tu primera instalación, descarga y ejecuta el instalador `Elioscope_*_x64-setup.exe`.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

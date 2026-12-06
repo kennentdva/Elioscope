@@ -10,6 +10,7 @@ const MAX_BYTES: u64 = 25_000_000;
 mod combat;
 #[cfg(windows)]
 mod ocr;
+mod updater;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FighterRosterEntry {
@@ -287,11 +288,26 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let update_item = MenuItem::with_id(
+        app,
+        "tray_check_update",
+        "Buscar actualizaciones",
+        true,
+        None::<&str>,
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de Elioscope", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&open_item, &hide_item, &sep1, &hud_item, &sep2, &quit_item],
+        &[
+            &open_item,
+            &hide_item,
+            &sep1,
+            &hud_item,
+            &update_item,
+            &sep2,
+            &quit_item,
+        ],
     )?;
 
     let mut builder = TrayIconBuilder::with_id("elioscope-tray")
@@ -312,6 +328,13 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                     let mut next = state.settings();
                     next.hud_enabled = !next.hud_enabled;
                     let _ = state.apply_settings_from_tray(&handle, next);
+                });
+            }
+            "tray_check_update" => {
+                combat::ingame_window::focus_main_window(app);
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = updater::perform_check(&handle, true).await;
                 });
             }
             "tray_quit" => {
@@ -349,11 +372,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
     use tauri::{Manager, WindowEvent};
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(combat::CombatState::new())
         .setup(|app| {
+            let version = app.package_info().version.to_string();
+            app.manage(updater::UpdaterState::new(version));
             let state = app.state::<combat::CombatState>();
             state.start_background(app.handle().clone());
             let _ = setup_tray(app);
+            updater::spawn_startup_check(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -380,6 +407,9 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        updater::updater_get_status,
+        updater::updater_check,
+        updater::updater_install_and_restart,
         combat::combat_get_state,
         combat::combat_set_paused,
         combat::combat_reset_session,
@@ -401,6 +431,9 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        updater::updater_get_status,
+        updater::updater_check,
+        updater::updater_install_and_restart,
         combat::combat_get_state,
         combat::combat_set_paused,
         combat::combat_reset_session,

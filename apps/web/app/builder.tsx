@@ -11,6 +11,7 @@ import {
   Coins,
   Compass,
   Crosshair,
+  Download,
   Flame,
   Footprints,
   Hammer,
@@ -139,6 +140,15 @@ export default function Builder() {
   const [desktop, setDesktop] = useState(false);
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [nativeCombat, setNativeCombat] = useState<NativeCombatState | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<{
+    state: string;
+    currentVersion: string;
+    availableVersion: string | null;
+    notes: string | null;
+    progress: number | null;
+    error: string | null;
+  } | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [titleDraft, setTitleDraft] = useState(initialWorkspace.title);
   const [titleFocused, setTitleFocused] = useState(false);
   const [pendingLogImport, setPendingLogImport] = useState<{
@@ -182,6 +192,7 @@ export default function Builder() {
     let cancelled = false;
     let unlistenUpdate: (() => void) | undefined;
     let unlistenFocus: (() => void) | undefined;
+    let unlistenAppUpdate: (() => void) | undefined;
 
     const refresh = async () => {
       try {
@@ -193,6 +204,17 @@ export default function Builder() {
     };
 
     void refresh();
+    void bridge.core
+      .invoke<{
+        state: string;
+        currentVersion: string;
+        availableVersion: string | null;
+        notes: string | null;
+        progress: number | null;
+        error: string | null;
+      }>('updater_get_status')
+      .then(st => { if (!cancelled) setUpdateStatus(st); })
+      .catch(() => {});
 
     if (bridge.event?.listen) {
       bridge.event
@@ -214,6 +236,31 @@ export default function Builder() {
           else unlistenFocus = fn;
         })
         .catch(() => {});
+
+      bridge.event
+        .listen<{
+          state: string;
+          currentVersion: string;
+          availableVersion: string | null;
+          notes: string | null;
+          progress: number | null;
+          error: string | null;
+        }>('updater:status', event => {
+          if (!cancelled && event?.payload) {
+            setUpdateStatus(event.payload);
+            if (event.payload.state === 'available') setUpdateDismissed(false);
+            if (event.payload.state === 'up_to_date') {
+              setMessage(`Elioscope v${event.payload.currentVersion} ya está actualizado.`);
+            } else if (event.payload.state === 'error' && event.payload.error) {
+              setMessage(event.payload.error);
+            }
+          }
+        })
+        .then(fn => {
+          if (cancelled) fn();
+          else unlistenAppUpdate = fn;
+        })
+        .catch(() => {});
     }
 
     // Gentle safety poll in case WebView event listeners drop across reloads
@@ -226,6 +273,7 @@ export default function Builder() {
       window.clearInterval(timer);
       if (unlistenUpdate) unlistenUpdate();
       if (unlistenFocus) unlistenFocus();
+      if (unlistenAppUpdate) unlistenAppUpdate();
     };
   }, [desktop]);
 
@@ -708,6 +756,22 @@ export default function Builder() {
               <button
                 type="button"
                 className="icon-button"
+                title="Buscar actualizaciones de Elioscope"
+                aria-label="Buscar actualizaciones"
+                onClick={() => {
+                  const bridge = getTauriBridge();
+                  if (bridge) {
+                    setUpdateDismissed(false);
+                    setMessage('Buscando actualizaciones…');
+                    void bridge.core.invoke('updater_check');
+                  }
+                }}
+              >
+                <Download size={15} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
                 title="Ocultar en la bandeja del sistema (mantiene activo el HUD sobre Wakfu)"
                 aria-label="Ocultar en bandeja"
                 onClick={() => {
@@ -724,6 +788,48 @@ export default function Builder() {
       </header>
 
       <main className="page">
+        {desktop &&
+          updateStatus &&
+          !updateDismissed &&
+          (updateStatus.state === 'available' ||
+            updateStatus.state === 'downloading' ||
+            updateStatus.state === 'installing') && (
+            <div className="update-banner" role="status">
+              <div className="update-banner-text">
+                <strong>
+                  {updateStatus.state === 'installing'
+                    ? `Instalando Elioscope v${updateStatus.availableVersion}…`
+                    : updateStatus.state === 'downloading'
+                      ? `Descargando v${updateStatus.availableVersion} (${updateStatus.progress ?? 0}%)…`
+                      : `Nueva versión disponible: v${updateStatus.availableVersion}`}
+                </strong>
+                {updateStatus.state === 'available' && (
+                  <span>Tu versión actual es v{updateStatus.currentVersion}. Se actualizará y reiniciará sola.</span>
+                )}
+              </div>
+              {updateStatus.state === 'available' && (
+                <div className="update-banner-actions">
+                  <button
+                    type="button"
+                    className="rc-btn primary"
+                    onClick={() => {
+                      const bridge = getTauriBridge();
+                      if (bridge) void bridge.core.invoke('updater_install_and_restart');
+                    }}
+                  >
+                    <Download size={13} /> Actualizar y reiniciar
+                  </button>
+                  <button
+                    type="button"
+                    className="rc-btn"
+                    onClick={() => setUpdateDismissed(true)}
+                  >
+                    Después
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         {(tab === 'builder' || tab === 'market') && (
           <form className="ledger-actions" onSubmit={event => {
             event.preventDefault();
