@@ -1029,6 +1029,7 @@ export function CombatAnalyzer({
                                         width={26}
                                         height={26}
                                         className="rc-spell-ico"
+                                        referrerPolicy="no-referrer"
                                         loading="lazy"
                                       />
                                     ) : (
@@ -1074,7 +1075,7 @@ export function CombatAnalyzer({
                                         title={`${sp.name}${sp.crit ? ' (Crítico)' : ''}`}
                                       >
                                         {sp.icon ? (
-                                          <img src={sp.icon} alt={sp.name} width={22} height={22} loading="lazy" />
+                                          <img src={sp.icon} alt={sp.name} width={22} height={22} referrerPolicy="no-referrer" loading="lazy" />
                                         ) : (
                                           <span>{sp.name}</span>
                                         )}
@@ -1117,7 +1118,7 @@ export function CombatAnalyzer({
                       {activeFight.loot.map(item => (
                         <li key={item.name}>
                           <span className="rc-loot-item">
-                            {item.icon && <img src={item.icon} alt="" width={20} height={20} loading="lazy" />}
+                            {item.icon && <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" />}
                             <span>{item.name}</span>
                           </span>
                           <strong className="rc-num">×{item.quantity}</strong>

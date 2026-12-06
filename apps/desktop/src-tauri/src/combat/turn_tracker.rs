@@ -129,7 +129,7 @@ struct CastGroup {
 pub struct TurnTracker {
     pub recorder: FightRecorder,
     fight_id: Option<String>,
-    fight_started_clock: Option<i64>,
+    last_wave_clock: Option<i64>,
     turn: Option<Turn>,
     last_turn: Option<Turn>,
     next_turn_id: u64,
@@ -156,7 +156,7 @@ impl TurnTracker {
         Self {
             recorder: FightRecorder::default(),
             fight_id: None,
-            fight_started_clock: None,
+            last_wave_clock: None,
             turn: None,
             last_turn: None,
             next_turn_id: 1,
@@ -176,7 +176,7 @@ impl TurnTracker {
     pub fn reset(&mut self) {
         self.recorder.reset();
         self.fight_id = None;
-        self.fight_started_clock = None;
+        self.last_wave_clock = None;
         self.forget_fighters();
         self.copies = 1;
         self.cast_groups.clear();
@@ -207,7 +207,7 @@ impl TurnTracker {
 
             if self.fight_id.as_deref() != Some(fight_id.as_str()) {
                 self.fight_id = Some(fight_id.clone());
-                self.fight_started_clock = clock;
+                self.last_wave_clock = clock;
                 self.forget_fighters();
                 self.recorder.start(Some(fight_id));
             }
@@ -221,9 +221,16 @@ impl TurnTracker {
                     .is_some_and(|p| self.allies.contains_key(&p.owner));
                 if !summoned_by_ally {
                     self.enemy_breeds.insert(breed_id);
-                    // Enemies arriving > 6s after fight start (not summoned by allies) signal a new wave!
-                    let is_reinforcement = match (self.fight_started_clock, clock) {
-                        (Some(s), Some(now)) if now > s + 6000 => true,
+                    // Only count a new wave when non-summoned mobs spawn > 8s after the previous wave.
+                    let is_reinforcement = match (self.last_wave_clock, clock) {
+                        (Some(prev), Some(now)) if now > prev + 8000 => {
+                            self.last_wave_clock = Some(now);
+                            true
+                        }
+                        (None, Some(now)) => {
+                            self.last_wave_clock = Some(now);
+                            false
+                        }
                         _ => false,
                     };
                     self.recorder.add_enemy(&name, breed_id, is_reinforcement);
@@ -498,7 +505,7 @@ impl TurnTracker {
         self.close_turn();
         self.recorder.finish();
         self.fight_id = None;
-        self.fight_started_clock = None;
+        self.last_wave_clock = None;
         self.forget_fighters();
     }
 

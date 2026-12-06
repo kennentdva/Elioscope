@@ -34,9 +34,9 @@ impl Default for CombatSettings {
             hud_enabled: false,
             only_over_wakfu: true,
             hud_preset: "comfortable".to_string(),
-            counter_mode: "fight".to_string(),
+            counter_mode: "turn".to_string(),
             show_combo: true,
-            show_meter: true,
+            show_meter: false,
             show_heals: true,
             show_armor: true,
             only_allies: true,
@@ -57,7 +57,7 @@ impl CombatSettings {
             "simple" => {
                 self.hud_preset = "simple".to_string();
                 self.show_combo = false;
-                self.show_meter = true;
+                self.show_meter = false;
                 self.show_heals = false;
                 self.show_armor = false;
             }
@@ -71,9 +71,9 @@ impl CombatSettings {
             _ => {
                 self.hud_preset = "comfortable".to_string();
                 self.show_combo = true;
-                self.show_meter = true;
+                self.show_meter = false;
                 self.show_heals = true;
-                self.show_armor = false;
+                self.show_armor = true;
             }
         }
     }

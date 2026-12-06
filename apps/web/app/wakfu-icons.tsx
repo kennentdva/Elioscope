@@ -21,6 +21,7 @@ export const BREED_NAMES: Record<number, string> = {
   16: 'Steamer',
   18: 'Selotrop',
   19: 'Hipermago',
+  20: 'Bellaphone',
 };
 
 const KNOWN_BREED_ICONS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19]);
@@ -154,6 +155,7 @@ export function WakfuBreedIcon({
       className="wakfu-breed-icon"
       loading="lazy"
       decoding="async"
+      referrerPolicy="no-referrer"
       onError={event => { event.currentTarget.style.display = 'none'; }}
     />
   );

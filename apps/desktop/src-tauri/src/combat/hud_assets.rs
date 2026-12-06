@@ -1,31 +1,32 @@
-//! Embedded transparent HUD & OBS Browser Source UI.
-//! Minimalist flat-slate design inspired by TakTik (MIT) with Elioscope's
-//! 3 customizable presets (Simple / Cómoda / Completa) and individual toggles.
+//! Embedded sleek floating transparent HUD & OBS Browser Source UI.
+//! Adapted from TakTik's K1 "Énergie Wakfu" floating chamfered overlay (MIT, Copyright (c) 2026 Utruna):
+//! - Zero bulky opaque box: every element floats transparently over Wakfu.
+//! - Simple: chamfered Turn/Fight damage counter + class emblem.
+//! - Cómoda (default): adds compact Heal/Armor micro-badges (hidden at 0) + floating spell combo strip.
+//! - Completa: adds sleek floating compact team bars below.
 
 pub const HUD_HTML: &str = r#"<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8" />
+<meta name="referrer" content="no-referrer" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Elioscope HUD</title>
 <style>
   :root {
-    --bg: #0f1518;
-    --surface: #182127;
-    --border: rgba(47, 61, 69, 0.88);
-    --text: #e8eef0;
-    --muted: #8fa1a9;
-    --accent: #43d1c1;
-    --gold: #f2ad4e;
-    --heal: #4ade80;
-    --armor: #60a5fa;
+    --td-rgb: 67, 209, 193;
+    --td-light: 175, 245, 237;
+    --heal-rgb: 255, 92, 138;
+    --heal-light: 255, 184, 203;
+    --armor-rgb: 52, 210, 123;
+    --armor-light: 174, 242, 202;
     --hud-opacity: 0.92;
     --hud-scale: 1;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
     background: transparent !important;
-    color: var(--text);
+    color: #f4f4f6;
     font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
@@ -33,209 +34,284 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   #root {
     display: inline-flex;
     flex-direction: column;
+    align-items: flex-end;
     gap: 6px;
     padding: 4px;
-    width: 316px;
     transform-origin: top right;
     transform: scale(var(--hud-scale));
   }
+
+  /* Ultra-slim translucent control pill (in-game only, invisible in OBS) */
   .bar {
     display: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    background: rgba(15, 21, 24, 0.94);
-    border: 1px solid var(--border);
-    font-size: 11px;
-    color: var(--muted);
+    gap: 4px;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(12, 16, 20, 0.74);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 10px;
+    color: #b4c2c9;
   }
-  body.ingame .bar { display: flex; }
-  .bar-left { display: flex; align-items: center; gap: 6px; }
+  body.ingame .bar { display: inline-flex; }
   .drag {
     cursor: grab;
-    padding: 2px 5px;
-    border-radius: 5px;
-    color: var(--text);
+    padding: 1px 4px;
+    color: #e6eef2;
     font-weight: 700;
     letter-spacing: 1px;
   }
-  .drag:hover { background: rgba(255,255,255,0.08); }
-  .bar-actions { display: flex; align-items: center; gap: 4px; }
-  .chip {
-    border: 1px solid rgba(255,255,255,0.1);
-    background: rgba(24, 33, 39, 0.9);
-    color: var(--text);
-    font-size: 10.5px;
+  .drag:hover { color: #43d1c1; }
+  .sep { width: 1px; height: 10px; background: rgba(255, 255, 255, 0.14); }
+  .pill {
+    border: 0;
+    background: transparent;
+    color: #b4c2c9;
+    font-size: 10px;
     font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 5px;
+    padding: 2px 5px;
+    border-radius: 4px;
     cursor: pointer;
   }
-  .chip:hover { border-color: var(--accent); color: var(--accent); }
-  .chip.on { background: rgba(67, 209, 193, 0.16); border-color: var(--accent); color: var(--accent); }
+  .pill:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+  .pill.on { color: #43d1c1; }
 
-  .card {
-    background: rgba(15, 21, 24, var(--hud-opacity));
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 9px 10px;
+  /* Floating K1 lead row: chamfered damage counter + heal/armor micro-badges + class emblem */
+  .lead-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Chamfered Wakfu K1 counter frame */
+  .k1-counter {
+    position: relative;
+    min-width: 118px;
+    height: 44px;
+    filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36));
+    opacity: var(--hud-opacity);
+  }
+  .k1-counter.hit { animation: k1-flare 0.45s ease-out; }
+  @keyframes k1-flare {
+    from { filter: drop-shadow(0 0 14px rgba(var(--td-rgb), 0.85)); }
+    to { filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36)); }
+  }
+  .k1-frame, .k1-fill { position: absolute; pointer-events: none; }
+  .k1-frame {
+    inset: 0;
+    clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+    background: linear-gradient(135deg, rgb(var(--td-light)), rgb(var(--td-rgb)) 52%, rgb(var(--td-light)));
+  }
+  .k1-fill {
+    inset: 1.5px;
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+    background: radial-gradient(120% 140% at 100% 0%, rgba(var(--td-rgb), 0.28), rgba(10, 12, 16, 0.94) 64%);
+  }
+  .k1-body {
+    position: relative;
+    height: 100%;
+    padding: 0 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    justify-content: center;
+    align-items: flex-end;
+    gap: 1px;
   }
-  .head {
+  .k1-tag {
+    font: 600 9px / 1.1 "IBM Plex Mono", Consolas, monospace;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgb(var(--td-light));
+    white-space: nowrap;
+  }
+  .k1-val {
+    font: 700 18px / 1.1 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: #f4f4f6;
+    white-space: nowrap;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  }
+
+  /* Compact Heal (pink) & Armor (emerald) micro-badges — hidden when 0 */
+  .support-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    opacity: var(--hud-opacity);
+  }
+  .support-col[hidden] { display: none; }
+  .sp {
+    position: relative;
+    height: 20px;
+    min-width: 70px;
+    filter: drop-shadow(0 0 3px rgba(var(--sp-rgb), 0.3));
+  }
+  .sp[hidden] { display: none; }
+  .sp-heal { --sp-rgb: var(--heal-rgb); --sp-light: var(--heal-light); }
+  .sp-armor { --sp-rgb: var(--armor-rgb); --sp-light: var(--armor-light); }
+  .sp-frame, .sp-fill { position: absolute; pointer-events: none; }
+  .sp-frame {
+    inset: 0;
+    clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+    background: linear-gradient(135deg, rgb(var(--sp-light)), rgb(var(--sp-rgb)) 52%, rgb(var(--sp-light)));
+  }
+  .sp-fill {
+    inset: 1.5px;
+    clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
+    background: radial-gradient(120% 160% at 100% 0%, rgba(var(--sp-rgb), 0.28), rgba(10, 12, 16, 0.94) 64%);
+  }
+  .sp-body {
+    position: relative;
+    height: 100%;
+    padding: 0 7px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-  }
-  .title-wrap { min-width: 0; display: flex; align-items: center; gap: 6px; }
-  .dot {
-    width: 7px; height: 7px; border-radius: 50%;
-    background: #6f8089; flex-shrink: 0;
-  }
-  .dot.live { background: #ff5c5c; box-shadow: 0 0 8px rgba(255, 92, 92, 0.7); }
-  .title {
-    font-size: 12.5px; font-weight: 600; color: var(--text);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .meta {
-    font-family: "IBM Plex Mono", Consolas, monospace;
-    font-size: 11px; color: var(--muted); white-space: nowrap;
-  }
-  .total-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 8px;
-    border-radius: 7px;
-    background: rgba(24, 33, 39, 0.72);
-    border: 1px solid rgba(47, 61, 69, 0.55);
-  }
-  .total-label {
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-  }
-  .total-num {
-    font-family: "IBM Plex Mono", Consolas, monospace;
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--text);
+    gap: 5px;
+    font: 700 11px / 1 "IBM Plex Sans", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
+    color: #f4f4f6;
   }
+  .sp-body svg { width: 10px; height: 10px; color: rgb(var(--sp-light)); flex-shrink: 0; }
+
+  /* Class emblem square (right side of lead row, like TakTik) */
+  .lead-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    border: 2px solid rgba(var(--td-rgb), 0.65);
+    background: rgba(14, 18, 22, 0.88);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    opacity: var(--hud-opacity);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  }
+  .lead-icon img { width: 34px; height: 34px; object-fit: contain; display: block; }
+  .lead-icon .ph { font: 700 13px / 1 "IBM Plex Mono", monospace; color: #c8d6dc; }
+
+  /* Floating spell combo strip — zero outer box */
   .combo-strip {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 5px;
     flex-wrap: nowrap;
-    overflow: hidden;
   }
-  .spell-tile {
+  .combo-strip[hidden] { display: none; }
+  .cast-tile {
     position: relative;
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
-    background: #182127;
-    border: 1px solid rgba(255,255,255,0.12);
+    width: 36px;
+    height: 36px;
+    padding: 2px;
+    border-radius: 6px;
+    background: rgba(16, 20, 24, 0.88);
+    border: 1.5px solid rgba(67, 209, 193, 0.72);
     overflow: hidden;
     flex-shrink: 0;
     display: grid;
     place-items: center;
+    opacity: var(--hud-opacity);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    animation: cast-pop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .spell-tile.crit { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(242, 173, 78, 0.35); }
-  .spell-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .spell-fallback { font-size: 10px; font-weight: 700; color: var(--muted); }
-  .crit-dot {
-    position: absolute; top: 1px; right: 2px;
-    font-size: 9px; font-weight: 800; color: var(--gold);
-    text-shadow: 0 1px 2px #000;
+  .cast-tile.crit {
+    border-color: #f2ad4e;
+    box-shadow: 0 0 10px rgba(242, 173, 78, 0.45);
   }
-  .rows { display: flex; flex-direction: column; gap: 5px; }
-  .row {
+  .cast-tile.older { opacity: calc(var(--hud-opacity) * 0.78); }
+  .cast-tile img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
+  .cast-fb { font: 700 10px / 1 "IBM Plex Mono", monospace; color: #b4c2c9; }
+  @keyframes cast-pop {
+    from { transform: translateX(8px) scale(0.88); opacity: 0; }
+    to { transform: none; }
+  }
+
+  /* Optional floating compact team bars (Completa view only — no bulky outer box!) */
+  .meter-list {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    width: 238px;
+    opacity: var(--hud-opacity);
   }
-  .row-top {
+  .meter-list[hidden] { display: none; }
+  .m-row {
+    position: relative;
+    height: 22px;
+    border-radius: 5px;
+    background: rgba(12, 16, 20, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    font-size: 12px;
+    padding: 0 7px;
+    font-size: 11px;
   }
-  .who {
-    display: flex; align-items: center; gap: 6px; min-width: 0;
+  .m-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: rgba(67, 209, 193, 0.22);
+    pointer-events: none;
+    transition: width 140ms ease;
   }
-  .who img {
-    width: 18px; height: 18px; border-radius: 4px;
-    background: #10171a; flex-shrink: 0;
-  }
-  .who-name {
-    font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .nums {
-    display: flex; align-items: baseline; gap: 6px;
-    font-family: "IBM Plex Mono", Consolas, monospace;
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .dmg { font-weight: 700; color: var(--text); }
-  .sub-heal { color: var(--heal); font-size: 10.5px; }
-  .sub-armor { color: var(--armor); font-size: 10.5px; }
-  .pct { color: var(--muted); font-size: 10.5px; }
-  .track {
-    height: 5px;
-    border-radius: 999px;
-    background: rgba(255,255,255,0.07);
-    overflow: hidden;
-    display: flex;
-  }
-  .fill { height: 100%; background: var(--accent); transition: width 140ms ease; }
-  .empty {
-    font-size: 11.5px;
-    color: var(--muted);
-    padding: 4px 2px;
-  }
+  .m-who, .m-val { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; }
+  .m-who { min-width: 0; font-weight: 600; color: #eef4f6; }
+  .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 115px; }
+  .m-who img { width: 15px; height: 15px; object-fit: contain; flex-shrink: 0; }
+  .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #f4f4f6; font-weight: 700; }
+  .m-pct { color: #8fa1a9; font-weight: 500; }
 </style>
 </head>
 <body>
 <div id="root">
   <div id="bar" class="bar">
-    <div class="bar-left">
-      <span id="drag" class="drag" title="Arrastrar HUD">⋮⋮</span>
-      <span id="preset-label">Cómoda</span>
-    </div>
-    <div class="bar-actions">
-      <button id="btn-mode" class="chip" title="Alternar daño de turno o combate">Combate</button>
-      <button id="btn-preset" class="chip" title="Cambiar vista">Vista</button>
-      <button id="btn-recap" class="chip" title="Abrir recap completo">Recap</button>
-    </div>
+    <span id="drag" class="drag" title="Arrastrar HUD">⋮⋮</span>
+    <span class="sep"></span>
+    <button id="btn-mode" class="pill" title="Alternar Turno / Combate">Turno</button>
+    <button id="btn-preset" class="pill" title="Cambiar vista: Simple / Cómoda / Completa">Cómoda</button>
+    <button id="btn-recap" class="pill" title="Abrir Recap en Elioscope">Recap</button>
   </div>
-  <div id="card" class="card">
-    <div class="head">
-      <div class="title-wrap">
-        <span id="dot" class="dot"></span>
-        <span id="title" class="title">Esperando combate…</span>
+
+  <div class="lead-row">
+    <div id="support" class="support-col" hidden>
+      <div id="sp-heal" class="sp sp-heal" hidden>
+        <div class="sp-frame"></div><div class="sp-fill"></div>
+        <div class="sp-body">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7-4.4-9.5-8.5C.5 9 2.5 5 6.5 5c2.2 0 3.6 1.2 5.5 3.2C13.9 6.2 15.3 5 17.5 5c4 0 6 4 4 7.5C19 16.6 12 21 12 21z"/></svg>
+          <span id="val-heal">0</span>
+        </div>
       </div>
-      <span id="meta" class="meta">0:00</span>
+      <div id="sp-armor" class="sp sp-armor" hidden>
+        <div class="sp-frame"></div><div class="sp-fill"></div>
+        <div class="sp-body">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 3v6c0 5-3.5 9.5-8 11-4.5-1.5-8-6-8-11V5z"/></svg>
+          <span id="val-armor">0</span>
+        </div>
+      </div>
     </div>
-    <div class="total-row">
-      <span id="total-label" class="total-label">Daño combate</span>
-      <span id="total-num" class="total-num">0</span>
+
+    <div id="counter" class="k1-counter">
+      <div class="k1-frame"></div>
+      <div class="k1-fill"></div>
+      <div class="k1-body">
+        <span id="k1-tag" class="k1-tag">Turno</span>
+        <span id="k1-val" class="k1-val">0</span>
+      </div>
     </div>
-    <div id="combo" class="combo-strip"></div>
-    <div id="rows" class="rows">
-      <div class="empty">En cuanto entres en combate en Wakfu aparecerá aquí automáticamente.</div>
+
+    <div id="lead-icon" class="lead-icon" title="Luchador activo">
+      <span class="ph">W</span>
     </div>
   </div>
+
+  <div id="combo" class="combo-strip" hidden></div>
+  <div id="meter" class="meter-list" hidden></div>
 </div>
+
 <script>
 (function() {
   const isIngame = location.search.includes('ingame');
@@ -244,14 +320,17 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const fmt = new Intl.NumberFormat('es-CO');
   const root = document.getElementById('root');
   const bar = document.getElementById('bar');
-  const dot = document.getElementById('dot');
-  const titleEl = document.getElementById('title');
-  const metaEl = document.getElementById('meta');
-  const totalLabel = document.getElementById('total-label');
-  const totalNum = document.getElementById('total-num');
+  const counterEl = document.getElementById('counter');
+  const k1Tag = document.getElementById('k1-tag');
+  const k1Val = document.getElementById('k1-val');
+  const supportEl = document.getElementById('support');
+  const spHeal = document.getElementById('sp-heal');
+  const spArmor = document.getElementById('sp-armor');
+  const valHeal = document.getElementById('val-heal');
+  const valArmor = document.getElementById('val-armor');
+  const leadIcon = document.getElementById('lead-icon');
   const comboEl = document.getElementById('combo');
-  const rowsEl = document.getElementById('rows');
-  const presetLabel = document.getElementById('preset-label');
+  const meterEl = document.getElementById('meter');
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
@@ -259,34 +338,29 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 
   let cfg = {
     hudPreset: 'comfortable',
-    counterMode: 'fight',
+    counterMode: 'turn',
     showCombo: true,
-    showMeter: true,
+    showMeter: false,
     showHeals: true,
-    showArmor: false,
+    showArmor: true,
     onlyAllies: true,
     hudOpacity: 0.92,
     hudScale: 1.0,
   };
   let latestSnapshot = null;
   let recentCasts = [];
+  let lastTotal = -1;
 
   function hudCall(path) {
     if (!isIngame) return;
     fetch(path, { headers: { 'x-elioscope-hud': '1' } }).catch(() => {});
   }
 
-  function formatDur(sec) {
-    const s = Math.max(0, Math.floor(sec || 0));
-    const m = Math.floor(s / 60);
-    return m + ':' + String(s % 60).padStart(2, '0');
-  }
-
   function reportGeometry() {
     if (!isIngame) return;
     const rect = root.getBoundingClientRect();
-    const w = Math.max(240, Math.ceil(rect.width) + 6);
-    const h = Math.max(80, Math.ceil(rect.height) + 6);
+    const w = Math.max(220, Math.ceil(rect.width) + 8);
+    const h = Math.max(76, Math.ceil(rect.height) + 8);
     hudCall('/hud/size?w=' + w + '&h=' + h);
     const br = bar.getBoundingClientRect();
     if (br.width > 0 && br.height > 0) {
@@ -304,108 +378,137 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     document.documentElement.style.setProperty('--hud-scale', String(cfg.hudScale ?? 1.0));
 
     const presetNames = { simple: 'Simple', comfortable: 'Cómoda', complete: 'Completa' };
-    presetLabel.textContent = presetNames[cfg.hudPreset] || 'Cómoda';
+    btnPreset.textContent = presetNames[cfg.hudPreset] || 'Cómoda';
     btnMode.textContent = cfg.counterMode === 'turn' ? 'Turno' : 'Combate';
     btnMode.classList.toggle('on', cfg.counterMode === 'turn');
 
     const fight = latestSnapshot && latestSnapshot.fight;
-    if (!fight) {
-      dot.classList.remove('live');
-      titleEl.textContent = 'Esperando combate…';
-      metaEl.textContent = '—';
-      totalLabel.textContent = cfg.counterMode === 'turn' ? 'Daño turno' : 'Daño combate';
-      totalNum.textContent = '0';
-      comboEl.style.display = 'none';
-      rowsEl.innerHTML = '<div class="empty">Escuchando wakfu.log en vivo.</div>';
-      requestAnimationFrame(reportGeometry);
-      return;
+    const fighters = fight && Array.isArray(fight.fighters)
+      ? fight.fighters.filter((f) => !cfg.onlyAllies || f.isAlly)
+      : [];
+    const sorted = [...fighters].sort((a, b) => (b.damage || 0) - (a.damage || 0));
+
+    const activeName = (latestSnapshot && latestSnapshot.turnOwner) || (sorted[0] && sorted[0].name) || null;
+    const activeFighter = fighters.find((f) => f.name === activeName) || sorted[0] || null;
+
+    // Damage counter value
+    const val = !fight
+      ? 0
+      : cfg.counterMode === 'turn'
+        ? (latestSnapshot.turnDamage || 0)
+        : (fight.totalDamage || 0);
+    k1Tag.textContent = cfg.counterMode === 'turn' ? 'Turno' : 'Combate';
+    k1Val.textContent = fmt.format(val);
+    if (lastTotal >= 0 && val > lastTotal) {
+      counterEl.classList.remove('hit');
+      void counterEl.offsetWidth;
+      counterEl.classList.add('hit');
     }
+    lastTotal = val;
 
-    dot.classList.toggle('live', Boolean(fight.live));
-    const foeTitle = (fight.foes && fight.foes.length > 0)
-      ? fight.foes[0] + (fight.mobCount > 1 ? ' (' + fight.mobCount + ')' : '')
-      : 'Combate #' + fight.id;
-    titleEl.textContent = foeTitle;
-    metaEl.textContent = formatDur(fight.durationSec) + (fight.waves > 1 ? ' · Ol.' + fight.waves : '');
-
-    if (cfg.counterMode === 'turn') {
-      const turnOwner = latestSnapshot.turnOwner;
-      totalLabel.textContent = turnOwner ? ('Turno · ' + turnOwner) : 'Daño turno';
-      totalNum.textContent = fmt.format(latestSnapshot.turnDamage || 0);
+    // Lead class icon
+    leadIcon.innerHTML = '';
+    if (activeFighter && activeFighter.classIcon) {
+      const img = document.createElement('img');
+      img.src = activeFighter.classIcon;
+      img.alt = activeFighter.name || '';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => {
+        leadIcon.innerHTML = '<span class="ph">' + (activeFighter.name || 'W').slice(0, 2).toUpperCase() + '</span>';
+      };
+      leadIcon.appendChild(img);
+      leadIcon.title = activeFighter.name;
     } else {
-      totalLabel.textContent = 'Daño combate';
-      totalNum.textContent = fmt.format(fight.totalDamage || 0);
+      const ph = document.createElement('span');
+      ph.className = 'ph';
+      ph.textContent = activeFighter ? activeFighter.name.slice(0, 2).toUpperCase() : 'W';
+      leadIcon.appendChild(ph);
+      leadIcon.title = activeFighter ? activeFighter.name : 'Elioscope';
     }
 
-    // Combo strip
-    if (cfg.showCombo && recentCasts.length > 0) {
-      comboEl.style.display = 'flex';
+    // Support micro-badges (hidden when 0 or disabled)
+    const healAmt = fight ? (cfg.counterMode === 'turn' && activeFighter ? activeFighter.healing : fight.totalHealing) : 0;
+    const armorAmt = fight ? (cfg.counterMode === 'turn' && activeFighter ? activeFighter.armor : fight.totalArmor) : 0;
+    const showH = Boolean(cfg.showHeals && healAmt > 0);
+    const showA = Boolean(cfg.showArmor && armorAmt > 0);
+    spHeal.hidden = !showH;
+    spArmor.hidden = !showA;
+    supportEl.hidden = !(showH || showA);
+    if (showH) valHeal.textContent = fmt.format(healAmt);
+    if (showA) valArmor.textContent = fmt.format(armorAmt);
+
+    // Floating spell combo icons
+    const casts = recentCasts.slice(-6);
+    if (cfg.showCombo && casts.length > 0) {
+      comboEl.hidden = false;
       comboEl.innerHTML = '';
-      for (const c of recentCasts.slice(-8)) {
+      casts.forEach((c, idx) => {
         const tile = document.createElement('div');
-        tile.className = 'spell-tile' + (c.crit ? ' crit' : '');
+        tile.className = 'cast-tile' + (c.crit ? ' crit' : '') + (idx < casts.length - 2 ? ' older' : '');
         tile.title = c.fighter + ' · ' + c.spell + (c.crit ? ' (Crítico)' : '');
         if (c.icon) {
           const img = document.createElement('img');
           img.src = c.icon;
-          img.alt = c.spell;
-          img.onerror = () => { img.remove(); };
+          img.alt = c.spell || '';
+          img.referrerPolicy = 'no-referrer';
+          img.onerror = () => {
+            img.remove();
+            const fb = document.createElement('span');
+            fb.className = 'cast-fb';
+            fb.textContent = (c.spell || '?').slice(0, 2).toUpperCase();
+            tile.appendChild(fb);
+          };
           tile.appendChild(img);
         } else {
           const fb = document.createElement('span');
-          fb.className = 'spell-fallback';
+          fb.className = 'cast-fb';
           fb.textContent = (c.spell || '?').slice(0, 2).toUpperCase();
           tile.appendChild(fb);
         }
-        if (c.crit) {
-          const star = document.createElement('span');
-          star.className = 'crit-dot';
-          star.textContent = '★';
-          tile.appendChild(star);
-        }
         comboEl.appendChild(tile);
-      }
+      });
     } else {
-      comboEl.style.display = 'none';
+      comboEl.hidden = true;
     }
 
-    // Fighter meter
-    if (cfg.showMeter) {
-      rowsEl.style.display = 'flex';
-      const fighters = (fight.fighters || [])
-        .filter((f) => !cfg.onlyAllies || f.isAlly)
-        .sort((a, b) => (b.damage || 0) - (a.damage || 0))
-        .slice(0, cfg.hudPreset === 'simple' ? 3 : 6);
-      const maxDmg = Math.max(1, ...fighters.map((f) => f.damage || 0));
-      const sumDmg = Math.max(1, fighters.reduce((s, f) => s + (f.damage || 0), 0));
-      rowsEl.innerHTML = '';
-      if (fighters.length === 0) {
-        rowsEl.innerHTML = '<div class="empty">Sin golpes registrados aún.</div>';
-      } else {
-        for (const f of fighters) {
-          const pct = Math.round(((f.damage || 0) / sumDmg) * 100);
-          const barW = Math.max(3, Math.round(((f.damage || 0) / maxDmg) * 100));
-          const row = document.createElement('div');
-          row.className = 'row';
-          const healTag = (cfg.showHeals && f.healing > 0)
-            ? '<span class="sub-heal">+' + fmt.format(f.healing) + '</span>'
-            : '';
-          const armorTag = (cfg.showArmor && f.armor > 0)
-            ? '<span class="sub-armor">🛡' + fmt.format(f.armor) + '</span>'
-            : '';
-          const iconHtml = f.classIcon ? '<img src="' + f.classIcon + '" alt="" />' : '';
-          row.innerHTML =
-            '<div class="row-top">' +
-              '<div class="who">' + iconHtml + '<span class="who-name"></span></div>' +
-              '<div class="nums">' + healTag + armorTag + '<span class="dmg">' + fmt.format(f.damage || 0) + '</span><span class="pct">' + pct + '%</span></div>' +
-            '</div>' +
-            '<div class="track"><div class="fill" style="width:' + barW + '%"></div></div>';
-          row.querySelector('.who-name').textContent = f.name;
-          rowsEl.appendChild(row);
+    // Optional compact floating team meter (Completa preset or manual toggle)
+    if (cfg.showMeter && sorted.length > 0) {
+      meterEl.hidden = false;
+      meterEl.innerHTML = '';
+      const maxDmg = Math.max(1, sorted[0].damage || 1);
+      const sumDmg = Math.max(1, sorted.reduce((s, f) => s + (f.damage || 0), 0));
+      for (const f of sorted.slice(0, 6)) {
+        const pct = Math.round(((f.damage || 0) / sumDmg) * 100);
+        const w = Math.max(3, Math.round(((f.damage || 0) / maxDmg) * 100));
+        const row = document.createElement('div');
+        row.className = 'm-row';
+        const fill = document.createElement('div');
+        fill.className = 'm-fill';
+        fill.style.width = w + '%';
+        row.appendChild(fill);
+
+        const who = document.createElement('div');
+        who.className = 'm-who';
+        if (f.classIcon) {
+          const img = document.createElement('img');
+          img.src = f.classIcon;
+          img.alt = '';
+          img.referrerPolicy = 'no-referrer';
+          who.appendChild(img);
         }
+        const nm = document.createElement('span');
+        nm.textContent = f.name;
+        who.appendChild(nm);
+        row.appendChild(who);
+
+        const right = document.createElement('div');
+        right.className = 'm-val';
+        right.innerHTML = fmt.format(f.damage || 0) + ' <span class="m-pct">' + pct + '%</span>';
+        row.appendChild(right);
+        meterEl.appendChild(row);
       }
     } else {
-      rowsEl.style.display = 'none';
+      meterEl.hidden = true;
     }
 
     requestAnimationFrame(reportGeometry);
@@ -415,13 +518,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     if (e.button === 0) hudCall('/hud/drag');
   });
   btnMode.addEventListener('click', () => {
-    const next = cfg.counterMode === 'turn' ? 'fight' : 'turn';
-    hudCall('/hud/counter?mode=' + next);
+    hudCall('/hud/counter?mode=' + (cfg.counterMode === 'turn' ? 'fight' : 'turn'));
   });
   btnPreset.addEventListener('click', () => {
     const order = ['simple', 'comfortable', 'complete'];
-    const idx = order.indexOf(cfg.hudPreset);
-    const next = order[(idx + 1) % order.length];
+    const next = order[(order.indexOf(cfg.hudPreset) + 1) % order.length];
     hudCall('/hud/preset?name=' + next);
   });
   btnRecap.addEventListener('click', () => hudCall('/hud/recap'));
