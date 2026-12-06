@@ -135,6 +135,7 @@ pub struct TurnTracker {
     next_turn_id: u64,
     allies: HashMap<String, u32>,
     enemy_breeds: HashSet<u32>,
+    enemy_names: HashSet<String>,
     summons: HashMap<String, Summon>,
     pending_summon: Option<Summon>,
     last_spell: HashMap<String, String>,
@@ -162,6 +163,7 @@ impl TurnTracker {
             next_turn_id: 1,
             allies: HashMap::new(),
             enemy_breeds: TARGET_DUMMY_BREEDS.iter().copied().collect(),
+            enemy_names: HashSet::new(),
             summons: HashMap::new(),
             pending_summon: None,
             last_spell: HashMap::new(),
@@ -221,6 +223,7 @@ impl TurnTracker {
                     .is_some_and(|p| self.allies.contains_key(&p.owner));
                 if !summoned_by_ally {
                     self.enemy_breeds.insert(breed_id);
+                    self.enemy_names.insert(name.clone());
                     // Only count a new wave when non-summoned mobs spawn > 8s after the previous wave.
                     let is_reinforcement = match (self.last_wave_clock, clock) {
                         (Some(prev), Some(now)) if now > prev + 8000 => {
@@ -402,6 +405,18 @@ impl TurnTracker {
             let Some(turn_owner) = turn_owner else {
                 return None;
             };
+            // Defense-in-depth: if wakfu.log rotated before we saw initial ally [_FL_] lines,
+            // a non-enemy fighter hitting a known AI enemy is an ally!
+            let owner_is_ally = if !owner_is_ally
+                && !self.enemy_names.contains(&turn_owner)
+                && self.enemy_names.contains(target)
+            {
+                self.allies.entry(turn_owner.clone()).or_insert(0);
+                self.recorder.add_ally(&turn_owner, 0);
+                true
+            } else {
+                owner_is_ally
+            };
             if owner_is_ally && target_is_ally {
                 return None;
             }
@@ -514,6 +529,7 @@ impl TurnTracker {
         self.last_turn = None;
         self.allies.clear();
         self.enemy_breeds = TARGET_DUMMY_BREEDS.iter().copied().collect();
+        self.enemy_names.clear();
         self.summons.clear();
         self.pending_summon = None;
         self.last_spell.clear();
@@ -650,5 +666,29 @@ mod tests {
         let icons = IconCatalog::load(PathBuf::from("."));
         let json = tracker.recorder.to_json(&icons, false, None);
         assert_eq!(json["fights"][0]["totalDamage"], 1000);
+    }
+
+    #[test]
+    fn infers_ally_when_log_rotated_mid_breach_without_initial_ally_join_line() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 16:12:00,100 - [_FL_] fightId=777 Kokoloso breed : 3860 [-1] isControlledByAI=true",
+            " INFO 16:12:02,000 - [Información (combate)] Lena Atreides lanza el hechizo Talaso.",
+            " INFO 16:12:02,050 - [Información (combate)] Kokoloso: -15.400 PdV (Agua)",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(json["fights"][0]["totalDamage"], 15400);
+        let lena = json["fights"][0]["fighters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Lena Atreides")
+            .unwrap();
+        assert_eq!(lena["isAlly"], true);
+        assert_eq!(lena["damage"], 15400);
     }
 }

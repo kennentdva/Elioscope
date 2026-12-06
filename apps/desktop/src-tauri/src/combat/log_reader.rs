@@ -53,14 +53,18 @@ impl LogTail {
         if !self.initialized {
             self.initialized = true;
             self.head = current_head;
+
+            // If Wakfu rotated wakfu.log -> wakfu.log.1 during a long fight (e.g. a Breach),
+            // replay wakfu.log.1 first so Turn 1, ally breeds ([_FL_]), and earlier waves are preserved.
+            let mut lines = read_rotated_backup_lines(&self.path);
+
             if len > BOOTSTRAP_TAIL_BYTES {
                 self.offset = len - BOOTSTRAP_TAIL_BYTES;
             } else {
                 self.offset = 0;
             }
-            // If we jumped into the middle of a huge log, discard the first partial line.
             let drop_first_partial = self.offset > 0;
-            let lines = self.read_from_offset(&mut file, len, drop_first_partial);
+            lines.extend(self.read_from_offset(&mut file, len, drop_first_partial));
             return (lines, false);
         }
 
@@ -132,6 +136,46 @@ impl LogTail {
             self.initialized = true;
         }
     }
+}
+
+fn read_rotated_backup_lines(main_path: &Path) -> Vec<String> {
+    let mut backup_os = main_path.as_os_str().to_os_string();
+    backup_os.push(".1");
+    let backup = PathBuf::from(backup_os);
+    let Ok(meta) = fs::metadata(&backup) else {
+        return Vec::new();
+    };
+    // Only stitch wakfu.log.1 if it is from the same recent session (within 12 hours).
+    if let Ok(modified) = meta.modified() {
+        if let Ok(age) = std::time::SystemTime::now().duration_since(modified) {
+            if age.as_secs() > 12 * 3600 {
+                return Vec::new();
+            }
+        }
+    }
+    let Ok(bytes) = fs::read(&backup) else {
+        return Vec::new();
+    };
+    let slice = if bytes.len() as u64 > BOOTSTRAP_TAIL_BYTES {
+        &bytes[bytes.len() - BOOTSTRAP_TAIL_BYTES as usize..]
+    } else {
+        &bytes[..]
+    };
+    let mut out = Vec::new();
+    let mut skip_first = bytes.len() as u64 > BOOTSTRAP_TAIL_BYTES;
+    for raw in slice.split(|&b| b == b'\n') {
+        if skip_first {
+            skip_first = false;
+            continue;
+        }
+        if let Ok(s) = std::str::from_utf8(raw) {
+            let trimmed = s.trim_end_matches(['\r', '\n']);
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn read_head(file: &mut File, len: u64) -> Vec<u8> {

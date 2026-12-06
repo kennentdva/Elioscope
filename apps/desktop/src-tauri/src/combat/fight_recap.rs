@@ -257,7 +257,14 @@ impl FightRecorder {
     }
 
     pub fn add_ally(&mut self, name: &str, breed_id: u32) {
-        self.fight().allies.insert(name.to_string(), breed_id);
+        let entry = self
+            .fight()
+            .allies
+            .entry(name.to_string())
+            .or_insert(breed_id);
+        if breed_id != 0 {
+            *entry = breed_id;
+        }
         self.changed = true;
     }
 
