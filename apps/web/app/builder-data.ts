@@ -75,6 +75,31 @@ export type ProfessionsIndex = {
   items: ProfessionItem[];
   recipes: ProfessionRecipe[];
 };
+export type MarketItem = {
+  id: number;
+  name: string;
+  level: number;
+};
+export type MarketItemsIndex = {
+  version: string;
+  items: MarketItem[];
+};
+export type OcrWord = {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+export type OcrLine = {
+  text: string;
+  words: OcrWord[];
+};
+export type OcrCapture = {
+  width: number;
+  height: number;
+  lines: OcrLine[];
+};
 export type Workspace = {
   inventoryTrades?: Record<string, boolean>;
   jobLevels?: Record<number, number>;
@@ -244,4 +269,18 @@ export function loadProfessionsIndex() {
       throw error;
     });
   return professionsIndexPromise;
+}
+
+let marketItemsPromise: Promise<MarketItemsIndex> | undefined;
+export function loadMarketItems() {
+  marketItemsPromise ??= fetch('/engine/market-items.json')
+    .then(async response => {
+      if (!response.ok) throw new Error('Catálogo local de artículos comerciables no disponible.');
+      return await response.json() as MarketItemsIndex;
+    })
+    .catch(error => {
+      marketItemsPromise = undefined;
+      throw error;
+    });
+  return marketItemsPromise;
 }

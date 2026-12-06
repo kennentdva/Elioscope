@@ -61,7 +61,30 @@ function Read-MarketBitmap($bitmap) {
         $decoder = Await-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($random)) ([Windows.Graphics.Imaging.BitmapDecoder])
         $pixels = Await-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime])
         $result = Await-Result ($engine.RecognizeAsync($pixels)) ([Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime])
-        foreach ($line in $result.Lines) { $line.Text }
+        $lines = @()
+        foreach ($line in $result.Lines) {
+            if ([string]::IsNullOrWhiteSpace($line.Text)) { continue }
+            $words = @()
+            foreach ($word in $line.Words) {
+                if ([string]::IsNullOrWhiteSpace($word.Text)) { continue }
+                $rect = $word.BoundingRect
+                $words += [ordered]@{
+                    text = $word.Text
+                    x = [math]::Round($rect.X, 1)
+                    y = [math]::Round($rect.Y, 1)
+                    w = [math]::Round($rect.Width, 1)
+                    h = [math]::Round($rect.Height, 1)
+                }
+            }
+            if ($words.Count -gt 0) {
+                $lines += [ordered]@{ text = $line.Text; words = $words }
+            }
+        }
+        [ordered]@{
+            width = $bitmap.Width
+            height = $bitmap.Height
+            lines = $lines
+        } | ConvertTo-Json -Depth 5 -Compress
     } finally {
         if ($pixels) { $pixels.Dispose() }
         if ($random) { $random.Dispose() }

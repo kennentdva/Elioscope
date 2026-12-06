@@ -353,6 +353,8 @@ input::placeholder { color: #a3b0c1; }
 .reverse-box { border: 1px solid var(--accent); border-radius: 6px; padding: 12px; background: color-mix(in srgb, var(--raised) 60%, var(--deep)); }
 .plan-header-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .plan-header-row small { display: block; color: var(--muted); }
+.ocr-rows-box { display: grid; gap: 8px; max-height: 290px; overflow-y: auto; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--deep); }
+.market-item-picker { grid-column: 1 / -1; display: grid; gap: 6px; }
 @media (max-width: 930px) {
   .professions-columns { grid-template-columns: minmax(0, 1fr); }
   .route-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }

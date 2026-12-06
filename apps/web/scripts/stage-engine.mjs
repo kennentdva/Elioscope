@@ -121,4 +121,14 @@ if (latest) {
     JSON.stringify({ version, items: compactItems, recipes: compactRecipes }),
     'utf8',
   );
+
+  // Stage full tradeable item directory (equipment + resources + consumables) for MarketReview & history names.
+  const marketItems = [...itemMeta.values()]
+    .map(item => ({ id: item.id, name: item.name, level: item.level }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
+  await writeFile(
+    new URL('market-items.json', to),
+    JSON.stringify({ version, items: marketItems }),
+    'utf8',
+  );
 }

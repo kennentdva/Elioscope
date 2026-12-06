@@ -3,7 +3,7 @@
 import { ArrowDownToLine, ArrowUpFromLine, Coins, FileText, Receipt, TrendingUp } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Stat } from './builder-controls';
-import type { Catalog, Movement, Trade, TradeCorrection } from './builder-data';
+import type { Catalog, MarketItem, Movement, OcrCapture, Trade, TradeCorrection } from './builder-data';
 import { MarketReview } from './market-review';
 import { currency, fmt, formatCount, localMidnightUtcMs, localOffsetString } from './builder-logic';
 
@@ -12,7 +12,7 @@ declare global {
   interface Window {
     __TAURI__?: { core: {
       invoke(command: 'preview_market_log', args: { midnight: number }): Promise<SaleNotice[]>;
-      invoke(command: 'review_market_window'): Promise<string[]>;
+      invoke(command: 'review_market_window'): Promise<OcrCapture>;
       invoke(command: 'read_active_combat_log'): Promise<string>;
     } };
   }
@@ -35,6 +35,7 @@ export function MarketPanel({
   records,
   buildTitle,
   catalog,
+  marketItems,
   ledgerScope,
   inventory,
   inventoryTrades,
@@ -54,6 +55,7 @@ export function MarketPanel({
   records: Movement[];
   buildTitle: string;
   catalog: Catalog;
+  marketItems: MarketItem[];
   onTrade: (trade: Trade, slot?: string, deductStock?: boolean, allowDuplicate?: boolean) => Promise<void>;
   onCorrectTrade: (previous: Trade, correction: TradeCorrection, adjustUnknown: boolean) => Promise<void>;
   ledgerScope: { server: string; profile: string } | undefined;
@@ -144,7 +146,7 @@ export function MarketPanel({
       </div>
 
       <div className="columns">
-        <MarketReview catalog={catalog} desktop={desktop} confirm={onTrade} inventory={inventory} notices={records.filter(record => record.kind === 'sale_notice')} />
+        <MarketReview catalog={catalog} marketItems={marketItems} desktop={desktop} confirm={onTrade} inventory={inventory} notices={records.filter(record => record.kind === 'sale_notice')} />
         <section className="panel">
           <div className="section-heading"><h2>Más vendidos por unidades</h2></div>
           {ranking.length ? <ol className="item-list">{ranking.slice(0, 10).map(row => <li className="result-item" key={row.item_id}>

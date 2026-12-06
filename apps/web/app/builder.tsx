@@ -34,6 +34,7 @@ import {
   exampleCatalog,
   initialWorkspace,
   loadEngine,
+  loadMarketItems,
   legacyBuildId,
   readWorkspace,
   changeWorkspace,
@@ -41,6 +42,7 @@ import {
   type BuildResult,
   type DungeonEntry,
   type IndexItem,
+  type MarketItem,
   type Movement,
   type Trade,
   type TradeCorrection,
@@ -139,8 +141,19 @@ export default function Builder() {
     dateIso: string;
     offset: string;
   } | null>(null);
+  const [marketItems, setMarketItems] = useState<MarketItem[]>([]);
   const catalogPanel = useRef<HTMLElement>(null);
   const revision = useRef(0);
+
+  useEffect(() => {
+    if (tab !== 'market' && workspace.records.length === 0) return;
+    if (marketItems.length > 0) return;
+    let active = true;
+    loadMarketItems()
+      .then(index => { if (active) setMarketItems(index.items); })
+      .catch(() => { /* Fallback gracefully to active catalog equipment names. */ });
+    return () => { active = false; };
+  }, [tab, workspace.records.length, marketItems.length]);
 
   useEffect(() => {
     if (!titleFocused) setTitleDraft(workspace.title);
@@ -169,8 +182,9 @@ export default function Builder() {
   const activeBuildId = workspace.activeBuildId ?? legacyBuildId;
   const builds = listBuilds(workspace);
   const names = new Map(catalog.equipment.map(item => [item.item_id, item.name.es ?? `Objeto ${item.item_id}`]));
+  const marketItemNames = new Map(marketItems.map(item => [item.id, item.name]));
   const graphics = new Map(catalog.equipment.map(item => [item.item_id, item.gfx_id]));
-  const name = (id: number) => names.get(id) ?? `Objeto ${id}`;
+  const name = (id: number) => names.get(id) ?? marketItemNames.get(id) ?? `Objeto ${id}`;
   const visible = catalog.candidates.filter(
     item =>
       (!slot || item.option.slot === slot)
@@ -930,6 +944,7 @@ export default function Builder() {
             key={activeBuildId}
             buildTitle={workspace.title}
             catalog={catalog}
+            marketItems={marketItems}
             ranking={ranking}
             ledgerScope={workspace.ledgerScope}
             inventory={workspace.inventory}
