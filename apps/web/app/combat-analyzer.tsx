@@ -1,12 +1,13 @@
 'use client';
 
-import { Activity, ArrowDownToLine, Calculator, Crosshair, Flame, Heart, Play, Shield, Sparkles } from 'lucide-react';
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { Activity, ArrowDownToLine, BookOpen, Calculator, Crosshair, Flame, Heart, Pause, Play, Radio, RotateCcw, Shield, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Stat } from './builder-controls';
-import { loadEngine } from './builder-data';
-import { fmt, formatCount } from './builder-logic';
+import { loadEngine, type DungeonEntry } from './builder-data';
+import { createDungeonEntry, fmt, formatCount } from './builder-logic';
 import {
   analyzeCombatText,
+  buildSessionJournalInput,
   computeAttackMetrics,
   computeSurvivability,
   elementLabels,
@@ -17,13 +18,114 @@ import {
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
-export function CombatAnalyzer({ onStatus }: { onStatus: (message: string) => void }) {
+export function CombatAnalyzer({
+  onStatus,
+  onSaveToJournal,
+}: {
+  onStatus: (message: string) => void;
+  onSaveToJournal?: (entry: DungeonEntry) => Promise<void>;
+}) {
   const [rawLog, setRawLog] = useState('');
   const [truncatedPreview, setTruncatedPreview] = useState(false);
   const [report, setReport] = useState<CombatReport | null>(null);
   const [parsing, setParsing] = useState(false);
   const [desktop, setDesktop] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [sessionLabel, setSessionLabel] = useState('Sesión en vivo');
+  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
+  const [savingJournal, setSavingJournal] = useState(false);
+  const liveOffset = useRef<number | null>(null);
+  const liveBuffer = useRef('');
   useEffect(() => setDesktop(Boolean(window.__TAURI__?.core)), []);
+
+  useEffect(() => {
+    if (!liveActive) return;
+    let cancelled = false;
+    const poll = async () => {
+      const bridge = window.__TAURI__;
+      if (!bridge || cancelled) return;
+      try {
+        const delta = await bridge.core.invoke('read_combat_log_delta', { offset: liveOffset.current });
+        if (cancelled) return;
+        liveOffset.current = delta.next_offset;
+        if (delta.rotated) {
+          onStatus('Rotación de wakfu_chat.log detectada: continuando la sesión desde el nuevo archivo.');
+        }
+        if (delta.text) {
+          liveBuffer.current += delta.text;
+          const { preview, truncated } = truncateLogPreview(liveBuffer.current);
+          setRawLog(preview);
+          setTruncatedPreview(truncated);
+          const engine = await loadEngine();
+          if (!cancelled) setReport(analyzeCombatText(engine, liveBuffer.current));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLiveActive(false);
+          onStatus(`Sesión en vivo pausada. ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    };
+    const timer = window.setInterval(() => { void poll(); }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [liveActive, onStatus]);
+
+  async function toggleLiveSession() {
+    const bridge = window.__TAURI__;
+    if (!bridge) return;
+    if (liveActive) {
+      setLiveActive(false);
+      onStatus('Sesión en vivo pausada.');
+      return;
+    }
+    try {
+      if (liveOffset.current === null) {
+        const anchor = await bridge.core.invoke('read_combat_log_delta', { offset: null });
+        liveOffset.current = anchor.next_offset;
+        liveBuffer.current = '';
+        setSessionStartedAt(Date.now());
+      }
+      setLiveActive(true);
+      onStatus('Sesión en vivo activa: leyendo nuevas líneas de combate cada 3 s.');
+    } catch (error) {
+      onStatus(`No se pudo iniciar la sesión en vivo. ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function resetLiveSession() {
+    const bridge = window.__TAURI__;
+    liveBuffer.current = '';
+    setRawLog('');
+    setTruncatedPreview(false);
+    setReport(null);
+    setSessionStartedAt(liveActive ? Date.now() : null);
+    if (bridge && liveActive) {
+      try {
+        const anchor = await bridge.core.invoke('read_combat_log_delta', { offset: null });
+        liveOffset.current = anchor.next_offset;
+      } catch { /* keep current offset */ }
+    } else {
+      liveOffset.current = null;
+    }
+    onStatus('Sesión de combate reiniciada.');
+  }
+
+  async function saveReportToJournal() {
+    if (!report || !onSaveToJournal || savingJournal) return;
+    setSavingJournal(true);
+    try {
+      const elapsedMin = sessionStartedAt ? Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60_000)) : 0;
+      const entry = createDungeonEntry(buildSessionJournalInput(report, elapsedMin, sessionLabel));
+      await onSaveToJournal(entry);
+    } catch (error) {
+      onStatus(`No se pudo guardar en el diario. ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setSavingJournal(false);
+    }
+  }
 
   // Attack / inverse resistance calculator state
   const [baseDamage, setBaseDamage] = useState('100');
@@ -200,9 +302,22 @@ export function CombatAnalyzer({ onStatus }: { onStatus: (message: string) => vo
               <button type="button" className="button primary" disabled={parsing} onClick={() => runParser(rawLog)}>
                 <Play size={15} /> {parsing ? 'Analizando…' : 'Analizar combate'}
               </button>
-              {desktop && <button type="button" className="button secondary" disabled={parsing} onClick={readActiveLog}>
-                <Activity size={15} /> Leer combate del registro activo
-              </button>}
+              {desktop && (
+                <>
+                  <button type="button" className={liveActive ? 'button primary' : 'button secondary'} onClick={() => void toggleLiveSession()}>
+                    {liveActive ? <Pause size={15} /> : <Radio size={15} />}
+                    {liveActive ? 'Pausar sesión en vivo' : 'Iniciar sesión en vivo'}
+                  </button>
+                  <button type="button" className="button secondary" disabled={parsing || liveActive} onClick={readActiveLog}>
+                    <Activity size={15} /> Leer registro completo
+                  </button>
+                  {(liveActive || sessionStartedAt !== null) && (
+                    <button type="button" className="button ghost" onClick={() => void resetLiveSession()}>
+                      <RotateCcw size={15} /> Reiniciar sesión
+                    </button>
+                  )}
+                </>
+              )}
               <label className="button secondary import">
                 <ArrowDownToLine size={15} /> <span>Cargar wakfu_chat.log</span>
                 <input type="file" accept=".log,.txt,text/plain" onChange={loadFile} aria-label="Cargar archivo de combate wakfu_chat.log" />
@@ -220,6 +335,28 @@ export function CombatAnalyzer({ onStatus }: { onStatus: (message: string) => vo
                 <Sparkles size={15} /> Cargar ejemplo
               </button>
             </div>
+            {report && onSaveToJournal && (
+              <div className="ledger-actions">
+                <label className="field">
+                  <span>Etiqueta para el diario</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={sessionLabel}
+                    onChange={event => setSessionLabel(event.target.value)}
+                    placeholder="Ej. Brecha Moon 171"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={savingJournal}
+                  onClick={() => void saveReportToJournal()}
+                >
+                  <BookOpen size={15} /> {savingJournal ? 'Guardando…' : 'Guardar resumen en Diario'}
+                </button>
+              </div>
+            )}
           </div>
 
           {report && report.support.length > 0 && (

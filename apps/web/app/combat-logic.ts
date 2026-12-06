@@ -277,3 +277,34 @@ export function computeSurvivability(
     flatForNextPercent,
   };
 }
+
+export function buildSessionJournalInput(
+  report: CombatReport,
+  durationMin: number,
+  label = 'Sesión en vivo',
+): {
+  dungeon: string;
+  stasis: number;
+  durationMin: number;
+  outcome: 'victory' | 'defeat';
+  kamasLoot: number;
+  notes: string;
+} {
+  const totalXp = report.support.reduce((sum, row) => sum + row.experience, BigInt(0));
+  const totalHealing = report.support.reduce((sum, row) => sum + row.healing, 0);
+  const parts = [
+    `${report.combatsEnded} combates`,
+    `${report.hitCount} golpes (${report.totalDamage.toLocaleString('es-CO')} PdV)`,
+    `${report.castCount} hechizos`,
+  ];
+  if (totalHealing > 0) parts.push(`${totalHealing.toLocaleString('es-CO')} PdV curados`);
+  if (totalXp > BigInt(0)) parts.push(`${totalXp.toLocaleString('es-CO')} XP`);
+  return {
+    dungeon: label.trim().slice(0, 80) || 'Sesión en vivo',
+    stasis: 1,
+    durationMin: Math.max(0, Math.min(999, Math.round(durationMin))),
+    outcome: 'victory',
+    kamasLoot: 0,
+    notes: parts.join(' · ').slice(0, 240),
+  };
+}

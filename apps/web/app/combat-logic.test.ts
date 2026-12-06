@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   analyzeCombatText,
+  buildSessionJournalInput,
   computeAttackMetrics,
   computeSurvivability,
   sampleCombatLog,
@@ -132,4 +133,14 @@ test('truncateLogPreview keeps full text under limit and slices cleanly at line 
     preview: 'segunda\ntercera',
     truncated: true,
   });
+});
+
+test('buildSessionJournalInput summarizes combats, damage, casts and XP for Diario', async () => {
+  const engine = await loadWasmEngine();
+  const report = analyzeCombatText(engine, sampleCombatLog);
+  const draft = buildSessionJournalInput(report, 14, 'Brecha Moon 171');
+  assert.equal(draft.dungeon, 'Brecha Moon 171');
+  assert.equal(draft.durationMin, 14);
+  assert.ok(draft.notes.includes('1 combates'));
+  assert.ok(draft.notes.includes('4 golpes'));
 });

@@ -134,6 +134,8 @@ export default function Builder() {
   const [price, setPrice] = useState('');
   const [recording, setRecording] = useState(false);
   const [palette, setPalette] = useState<Palette>('astrub');
+  const [desktop, setDesktop] = useState(false);
+  const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [titleDraft, setTitleDraft] = useState(initialWorkspace.title);
   const [titleFocused, setTitleFocused] = useState(false);
   const [pendingLogImport, setPendingLogImport] = useState<{
@@ -161,11 +163,24 @@ export default function Builder() {
   }, [titleFocused, workspace.title]);
 
   useEffect(() => {
+    setDesktop(Boolean(window.__TAURI__?.core));
     try {
       const stored = localStorage.getItem('elioscope-palette');
       if (stored && Object.hasOwn(palettes, stored)) setPalette(stored as Palette);
     } catch { /* The default palette is available without local storage. */ }
   }, []);
+
+  async function toggleAlwaysOnTop() {
+    const bridge = window.__TAURI__;
+    if (!bridge) return;
+    try {
+      const next = await bridge.core.invoke('set_always_on_top', { enabled: !pinnedOnTop });
+      setPinnedOnTop(next);
+      setMessage(next ? 'Ventana fijada encima de Wakfu (modo overlay).' : 'Ventana en modo normal.');
+    } catch (error) {
+      setMessage(errorText(error));
+    }
+  }
 
   function changePalette(palette: Palette) {
     setPalette(palette);
@@ -616,6 +631,18 @@ export default function Builder() {
               {Object.entries(palettes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
+          {desktop && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-pressed={pinnedOnTop}
+              title={pinnedOnTop ? 'Desfijar ventana de encima' : 'Fijar Elioscope encima de Wakfu (overlay)'}
+              aria-label={pinnedOnTop ? 'Desfijar ventana' : 'Fijar ventana encima'}
+              onClick={() => void toggleAlwaysOnTop()}
+            >
+              <Pin size={15} />
+            </button>
+          )}
           <span className="storage"><CircleDot size={13} /> {storage}</span>
         </div>
       </header>
@@ -991,7 +1018,7 @@ export default function Builder() {
         )}
 
         {tab === 'combat' && (
-          <CombatAnalyzer onStatus={setMessage} />
+          <CombatAnalyzer onStatus={setMessage} onSaveToJournal={addJournalEntry} />
         )}
 
         {tab === 'journal' && (
