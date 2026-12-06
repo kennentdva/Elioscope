@@ -259,14 +259,117 @@ fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<bool, Strin
     Ok(enabled)
 }
 
-fn main() {
+#[tauri::command]
+fn hide_to_tray(window: tauri::Window) -> Result<(), String> {
+    window
+        .hide()
+        .map_err(|_| "No se pudo ocultar Elioscope en la bandeja del sistema.".to_string())
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
+
+    let open_item = MenuItem::with_id(app, "tray_open", "Abrir Elioscope", true, None::<&str>)?;
+    let hide_item = MenuItem::with_id(
+        app,
+        "tray_hide",
+        "Ocultar en segundo plano",
+        true,
+        None::<&str>,
+    )?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let hud_item = MenuItem::with_id(
+        app,
+        "tray_toggle_hud",
+        "Mostrar / ocultar HUD sobre Wakfu",
+        true,
+        None::<&str>,
+    )?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de Elioscope", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&open_item, &hide_item, &sep1, &hud_item, &sep2, &quit_item],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("elioscope-tray")
+        .tooltip("Elioscope · Wakfu")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "tray_open" => combat::ingame_window::focus_main_window(app),
+            "tray_hide" => {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.hide();
+                }
+            }
+            "tray_toggle_hud" => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<combat::CombatState>();
+                    let mut next = state.settings();
+                    next.hud_enabled = !next.hud_enabled;
+                    let _ = state.apply_settings_from_tray(&handle, next);
+                });
+            }
+            "tray_quit" => {
+                combat::ingame_window::close(app);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(main) = app.get_webview_window("main") {
+                    let visible = main.is_visible().unwrap_or(false);
+                    if visible {
+                        let _ = main.hide();
+                    } else {
+                        combat::ingame_window::focus_main_window(app);
+                    }
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    let _ = builder.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    use tauri::{Manager, WindowEvent};
     let builder = tauri::Builder::default()
         .manage(combat::CombatState::new())
         .setup(|app| {
             let state = app.state::<combat::CombatState>();
             state.start_background(app.handle().clone());
+            let _ = setup_tray(app);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let state = window.state::<combat::CombatState>();
+                    if state.settings().hud_enabled {
+                        // Keep running in system tray so the in-game HUD stays alive over Wakfu.
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        combat::ingame_window::close(window.app_handle());
+                        window.app_handle().exit(0);
+                    }
+                }
+            }
         });
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -276,6 +379,7 @@ fn main() {
         read_live_combat_bootstrap,
         read_live_combat_tick,
         set_always_on_top,
+        hide_to_tray,
         combat::combat_get_state,
         combat::combat_set_paused,
         combat::combat_reset_session,
@@ -296,6 +400,7 @@ fn main() {
         read_live_combat_bootstrap,
         read_live_combat_tick,
         set_always_on_top,
+        hide_to_tray,
         combat::combat_get_state,
         combat::combat_set_paused,
         combat::combat_reset_session,

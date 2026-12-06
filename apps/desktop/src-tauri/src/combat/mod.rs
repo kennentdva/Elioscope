@@ -95,6 +95,34 @@ impl CombatState {
             .set_position(x, y);
     }
 
+    pub fn apply_settings_from_tray(
+        &self,
+        app: &AppHandle,
+        next: CombatSettings,
+    ) -> Result<Value, String> {
+        let prev_hud = self.settings().hud_enabled;
+        let updated = self
+            .core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .settings
+            .update(next);
+
+        self.hub.set_obs_enabled(updated.obs_enabled);
+        self.hub.broadcast_config(&updated);
+        self.push_overlay_snapshot();
+
+        if updated.hud_enabled && !prev_hud {
+            ingame_window::open(app)?;
+        } else if !updated.hud_enabled && prev_hud {
+            ingame_window::close(app);
+        }
+
+        let snap = self.full_state_json();
+        let _ = app.emit("combat:update", snap.clone());
+        Ok(snap)
+    }
+
     fn local_base(&self) -> Option<String> {
         let port = self.overlay_port();
         (port > 0).then(|| format!("http://127.0.0.1:{port}"))

@@ -15,6 +15,7 @@ import {
   Footprints,
   Hammer,
   Layers3,
+  Minimize2,
   Palette as PaletteIcon,
   Pin,
   Receipt,
@@ -693,16 +694,30 @@ export default function Builder() {
             </select>
           </label>
           {desktop && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-pressed={pinnedOnTop}
-              title={pinnedOnTop ? 'Desfijar ventana de encima' : 'Fijar Elioscope encima de Wakfu (overlay)'}
-              aria-label={pinnedOnTop ? 'Desfijar ventana' : 'Fijar ventana encima'}
-              onClick={() => void toggleAlwaysOnTop()}
-            >
-              <Pin size={15} />
-            </button>
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                aria-pressed={pinnedOnTop}
+                title={pinnedOnTop ? 'Desfijar ventana de encima' : 'Fijar Elioscope encima de Wakfu'}
+                aria-label={pinnedOnTop ? 'Desfijar ventana' : 'Fijar ventana encima'}
+                onClick={() => void toggleAlwaysOnTop()}
+              >
+                <Pin size={15} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                title="Ocultar en la bandeja del sistema (mantiene activo el HUD sobre Wakfu)"
+                aria-label="Ocultar en bandeja"
+                onClick={() => {
+                  const bridge = getTauriBridge();
+                  if (bridge) void bridge.core.invoke('hide_to_tray');
+                }}
+              >
+                <Minimize2 size={15} />
+              </button>
+            </>
           )}
           <span className="storage"><CircleDot size={13} /> {storage}</span>
         </div>
