@@ -88,9 +88,82 @@ pub async fn review_market_window() -> Result<OcrCapture, String> {
     parse_ocr_capture(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// The Wakfu window as a PNG plus its OCR text, to read equipment by icon.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct WakfuCapture {
+    #[serde(flatten)]
+    pub capture: OcrCapture,
+    /// Base64 PNG of the client area.
+    pub png: String,
+}
+
+/// A 4K window is about 12 MB as base64 PNG; refuse anything far beyond.
+const MAX_PNG_BASE64: usize = 48 * 1024 * 1024;
+
+pub(crate) fn parse_wakfu_capture(raw: &str) -> Result<WakfuCapture, String> {
+    #[derive(Deserialize)]
+    struct Raw {
+        png: String,
+    }
+    let trimmed = raw.trim();
+    if trimmed.len() > MAX_PNG_BASE64 {
+        return Err("La captura de Wakfu es demasiado grande.".into());
+    }
+    let image: Raw = serde_json::from_str(trimmed)
+        .map_err(|_| "La captura de Wakfu no tiene un formato válido.")?;
+    if image.png.is_empty() || !image.png.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) {
+        return Err("La captura de Wakfu no trae una imagen válida.".into());
+    }
+    Ok(WakfuCapture { capture: parse_ocr_capture(trimmed)?, png: image.png })
+}
+
+#[tauri::command]
+pub async fn capture_wakfu_window() -> Result<WakfuCapture, String> {
+    use std::{os::windows::process::CommandExt, process::Command, time::Duration};
+    let system = std::env::var_os("SystemRoot").ok_or("Windows no está disponible.")?;
+    let executable =
+        std::path::PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script = concat!(
+        include_str!("market-ocr.ps1"),
+        "
+try { $image = Get-MarketBitmap; try { $read = Read-MarketBitmap $image | ConvertFrom-Json; $png = New-Object IO.MemoryStream; try { $image.Save($png, [Drawing.Imaging.ImageFormat]::Png); $read | Add-Member -NotePropertyName png -NotePropertyValue ([Convert]::ToBase64String($png.ToArray())); $read | ConvertTo-Json -Depth 6 -Compress } finally { $png.Dispose() } } finally { $image.Dispose() } } catch { [Console]::Error.WriteLine($_.Exception.GetBaseException().Message); exit 1 }"
+    );
+    let mut command = Command::new(executable);
+    command
+        .creation_flags(0x08000000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        tokio::process::Command::from(command)
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| "La captura tardó demasiado. Vuelve a intentarlo.")?
+    .map_err(|_| "No se pudo iniciar el lector de Windows.")?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .trim()
+            .chars()
+            .take(400)
+            .collect());
+    }
+    parse_wakfu_capture(&String::from_utf8_lossy(&output.stdout))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_ocr_capture;
+    use super::{parse_ocr_capture, parse_wakfu_capture};
+
+    #[test]
+    fn a_wakfu_capture_keeps_its_png_and_text() {
+        let json = r#"{"width":2,"height":1,"png":"iVBORw0KGgo=","lines":[{"text":"Equipables (3)","words":[{"text":"Equipables","x":1.0,"y":2.0,"w":3.0,"h":4.0}]}]}"#;
+        let capture = parse_wakfu_capture(json).unwrap();
+        assert_eq!(capture.png, "iVBORw0KGgo=");
+        assert_eq!(capture.capture.lines[0].text, "Equipables (3)");
+        assert!(parse_wakfu_capture(r#"{"width":1,"height":1,"png":"<script>","lines":[]}"#).is_err());
+        assert!(parse_wakfu_capture(r#"{"width":1,"height":1,"lines":[]}"#).is_err());
+    }
 
     #[test]
     fn parses_valid_word_coordinates_and_drops_empty_entries() {

@@ -72,6 +72,13 @@ test('a class template fills the form from the nearest sampled level', () => {
   assert.deepEqual(form.targets, { ap: 13, mp: 5, range: 3, wp: 8, critical: 60, resistance: 0 });
 });
 
+test('shards and sublimations the player types in are added to the base', async () => {
+  const index = await loadIndex();
+  const aptitudes = { ap: 0, mp: 0, critical: 0, resistance: 40 };
+  const request = buildForgeRequest({ ...defaultForm, bonus: { mastery: 300, resistance: 60, hp: 500, critical: 5 } }, index, { level: 200, aptitudes });
+  assert.deepEqual(request.base, { hp: 2550, ap: 6, mp: 3, wp: 6, critical: 8, res_elemental: 100, mastery_elemental: 300 });
+});
+
 test('prices come from the reviewed catalog, then the latest own trade per unit', () => {
   const catalog = { version: 'x', equipment: [], candidates: [{ item_id: 7, option: { kamas: 1000 } }, { item_id: 8, option: { kamas: null } }] } as never;
   const prices = knownPrices([

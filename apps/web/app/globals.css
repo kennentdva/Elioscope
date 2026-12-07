@@ -1408,3 +1408,17 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .forge-pieces em.owned { color: var(--up); }
 .forge-pieces em.priced { color: var(--gold); }
 .forge-pieces em.unpriced { color: var(--muted); }
+.inventory-scan { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .15); }
+.inventory-scan summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.inventory-scan summary small { font-weight: 400; color: var(--muted); text-transform: uppercase; font-size: .62rem; letter-spacing: .06em; }
+.inventory-scan kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font-size: .75rem; }
+.inventory-scan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.inventory-kamas { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--gold); font-variant-numeric: tabular-nums; }
+.inventory-read { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; max-height: 340px; overflow: auto; }
+.inventory-read li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line); }
+.inventory-read li.check { border-color: #d9a23a; }
+.inventory-read li.unknown { border-color: #b8553e; opacity: .85; }
+.inventory-read img { border-radius: 4px; image-rendering: auto; }
+.inventory-read select { flex: 1; min-width: 0; font-size: .78rem; }
+.inventory-read small { font-variant-numeric: tabular-nums; color: var(--muted); width: 3.2em; text-align: right; }
+.forge-pieces .price-input { width: 86px; font-size: .7rem; padding: 2px 4px; }

@@ -7,7 +7,7 @@ function Get-MarketBitmap {
         $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match '\bWAKFU\b' -and
         ($_.ProcessName -eq 'Wakfu' -or $_.Path -match '[\\/]wakfu[\\/]')
     })
-    if ($clients.Count -eq 0) { throw 'Abre Wakfu y muestra el historial de mercado en su ventana.' }
+    if ($clients.Count -eq 0) { throw 'Abre Wakfu y muestra en su ventana lo que quieras leer.' }
     if ($clients.Count -gt 1) { throw 'Se encontraron varios clientes de Wakfu. Deja abierto el cliente que quieras revisar.' }
     Add-Type @'
 using System;
@@ -21,7 +21,7 @@ public static class MarketCapture {
 }
 '@
     $window = $clients[0].MainWindowHandle
-    if ([MarketCapture]::IsIconic($window)) { throw 'Restaura la ventana de Wakfu para leer el mercado.' }
+    if ([MarketCapture]::IsIconic($window)) { throw 'Restaura la ventana de Wakfu para poder leerla.' }
     [void][MarketCapture]::SetThreadDpiAwarenessContext([IntPtr](-4))
     $rect = New-Object MarketCapture+Rect
     if (![MarketCapture]::GetClientRect($window, [ref]$rect) -or $rect.Right -lt 1 -or $rect.Bottom -lt 1 -or

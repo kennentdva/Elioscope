@@ -445,7 +445,6 @@ export default function Builder() {
   [tab, workspace.catalog, equipmentIndex, workspace.level, slot, search]);
   const equipmentMaxLevel = useMemo(() => (equipmentIndex?.items ?? []).reduce((max, item) => Math.max(max, item.level), 0), [equipmentIndex]);
   const uniqueItems = [...new Map(catalog.candidates.map(item => [item.item_id, item])).values()];
-  const selected = result?.build;
   const equipped = workspace.equipped ?? {};
   const savedProposal = workspace.savedProposal;
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
@@ -464,10 +463,9 @@ export default function Builder() {
     .find(c => c.item_id === id && c.option.slot === position && !c.option.rune_level)?.option.stats ?? indexStats.get(`${id}:${position}`);
   const currentSetStats = tab === 'builder'
     ? summarizeEquippedSet(workspace, workspace.catalog ?? { version: '', candidates: [], equipment: [] }, equipmentIndex) : null;
-  const canCompareProposal = Boolean(selected || (savedProposal
+  const canCompareProposal = Boolean((savedProposal
     && savedProposal.catalogVersion === catalog.version
     && savedProposal.sample === !workspace.catalog && savedProposal.level === workspace.level));
-  const waiting = selected?.items.filter(item => item.source === 'pending_quote').length ?? 0;
   const purchaseSlots = [...new Set(catalog.candidates.filter(item => item.item_id === purchase).map(item => item.option.slot))];
   const currentPurchase = catalog.candidates.find(item => item.item_id === purchase && item.option.slot === purchaseSlot);
   const recentPurchases = workspace.records.filter(record => record.kind === 'purchase').slice(-3).reverse();
@@ -557,49 +555,6 @@ export default function Builder() {
       setMessage(errorText(error));
     } finally {
       setSwitchingBuild(false);
-    }
-  }
-
-  async function optimize() {
-    if (!workspace.catalog?.candidates.length) {
-      setMessage('Marca al menos una pieza como revisada para que el optimizador pueda usarla.');
-      return;
-    }
-    const submitted = revision.current;
-    solvedInput.current = null;
-    setBusy(true);
-    setMessage('');
-    try {
-      const payload = buildSolvePayload(workspace, catalog);
-      const [next, engine] = await Promise.all([solveInWorker(payload), loadEngine()]);
-      if (submitted !== revision.current) return;
-      solvedInput.current = JSON.stringify([catalog.version, !workspace.catalog, payload]);
-      setResult(next);
-      if (next.build) setResistance(engine.resistancePercent(Math.min(...next.build.stats.resistance)));
-    } catch (error) {
-      if (submitted === revision.current) setMessage(`No se pudo calcular el conjunto. ${errorText(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function keepProposal(build: NonNullable<BuildResult['build']>) {
-    const expected = solvedInput.current;
-    setSavingProposal(true);
-    try {
-      await persist(current => {
-        const currentCatalog = current.catalog ?? exampleCatalog;
-        if ((current.activeBuildId ?? legacyBuildId) !== activeBuildId
-            || !expected || JSON.stringify([currentCatalog.version, !current.catalog, buildSolvePayload(current, currentCatalog)]) !== expected) {
-          throw new Error('El conjunto cambió. Vuelve a calcular la propuesta antes de guardarla.');
-        }
-        return saveSetProposal(current, currentCatalog, build);
-      }, true);
-      setMessage('Propuesta guardada en este conjunto.');
-    } catch (error) {
-      setMessage(errorText(error));
-    } finally {
-      setSavingProposal(false);
     }
   }
 
@@ -1172,9 +1127,6 @@ export default function Builder() {
                 <ArrowDownToLine size={16} />
                 <input type="file" accept=".json,application/json" onChange={importCatalog} aria-label="Importar catálogo revisado" />
               </label>
-              <button className="button primary" type="button" onClick={optimize} disabled={!ready || busy || recording}>
-                {busy ? <RunningJalato /> : <Sparkles size={17} />} {busy ? 'Calculando…' : 'Optimizar'}
-              </button>
             </div>
           </div>
         )}
@@ -1234,115 +1186,35 @@ export default function Builder() {
             onAptitudes={next => update(value => ({ ...value, aptitudes: next }))}
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
             name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))}
-            inventory={workspace.inventory} prices={forgePrices} />
+            inventory={workspace.inventory} prices={forgePrices}
+            onInventory={ids => {
+              update(value => {
+                const inventory = { ...value.inventory };
+                for (const id of ids) inventory[id] = Math.max(inventory[id] ?? 0, 1);
+                return { ...value, inventory };
+              });
+              setMessage(`${ids.length} piezas guardadas como tuyas.`);
+            }}
+            onSaveAsSet={(pieces, title) => void (async () => {
+              setSwitchingBuild(true);
+              try {
+                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, level: current.level }));
+                setMessage(`Conjunto «${title}» creado con la propuesta.`);
+              } catch (error) {
+                setMessage(errorText(error));
+              } finally {
+                setSwitchingBuild(false);
+              }
+            })()} />
           <div className="columns builder-columns builder-lower">
 
             <div className="right-column">
             <div className="stats-grid">
-              <Stat icon={<Zap size={15} />} label="Puntos de acción" value={selected ? fmt(selected.stats.ap) : '—'} detail={`Meta · ${workspace.ap} PA`} />
-              <Stat icon={<Footprints size={15} />} label="Puntos de movimiento" value={selected ? fmt(selected.stats.mp) : '—'} detail={`Meta · ${workspace.mp} PM`} />
-              <Stat icon={<Flame size={15} />} label="Golpe crítico" value={selected ? `${fmt(selected.stats.critical)}%` : '—'} detail={workspace.critical > 0 ? `Meta · ${workspace.critical}%` : 'Sin meta'} />
-              <Stat icon={<Shield size={15} />} label="Resistencia mínima" value={selected ? `${resistance}%` : '—'} detail={`Meta · ${workspace.resistance}%`} />
               <Stat wide icon={<Coins size={15} />} label="Gasto confirmado" value={currency(ledger.setSpent)} detail="Compras de este conjunto" />
             </div>
 
-            <SetComparison equipped={equipped} current={currentSetStats} proposal={selected ?? savedProposal}
+            <SetComparison equipped={equipped} current={currentSetStats} proposal={savedProposal}
               compatible={canCompareProposal} name={name} onRemove={position => setEquipped(position)} />
-
-            <section className="panel goals-panel" aria-label="Metas, aptitudes y presupuesto">
-              <div className="goals">
-                <NumberField label="PA objetivo" value={workspace.ap} max={99} change={ap => update(value => ({ ...value, ap: ap ?? 0 }))} />
-                <NumberField label="PM objetivo" value={workspace.mp} max={99} change={mp => update(value => ({ ...value, mp: mp ?? 0 }))} />
-                <NumberField label="Crítico (%)" value={workspace.critical} max={100} change={critical => update(value => ({ ...value, critical: critical ?? 0 }))} />
-                <NumberField label="Resistencia (%)" value={workspace.resistance} max={90} change={resistance => update(value => ({ ...value, resistance: resistance ?? 0 }))} />
-                <NumberField label="Presupuesto (K)" value={workspace.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={budget => update(value => ({ ...value, budget }))} />
-              </div>
-              <details className="aptitudes">
-                <summary>
-                  <span className="aptitudes-title"><SlidersHorizontal size={14} /> Aptitudes fijas</span>
-                  <span className="aptitudes-summary">{activeAptitudes.length ? activeAptitudes.join(' · ') : 'Sin bonos de aptitudes'}</span>
-                </summary>
-                <div className="aptitudes-grid">
-                  <NumberField label="Aptitud PA" value={workspace.aptitudes.ap} max={10} change={ap => update(value => ({ ...value, aptitudes: { ...value.aptitudes, ap: ap ?? 0 } }))} />
-                  <NumberField label="Aptitud PM" value={workspace.aptitudes.mp} max={10} change={mp => update(value => ({ ...value, aptitudes: { ...value.aptitudes, mp: mp ?? 0 } }))} />
-                  <NumberField label="Aptitud crítico (%)" value={workspace.aptitudes.critical} max={100} change={critical => update(value => ({ ...value, aptitudes: { ...value.aptitudes, critical: critical ?? 0 } }))} />
-                  <NumberField label="Aptitud res. plana" value={workspace.aptitudes.resistance} max={500} change={resistance => update(value => ({ ...value, aptitudes: { ...value.aptitudes, resistance: resistance ?? 0 } }))} />
-                </div>
-                {aptitudeWarnings.length > 0 && (
-                  <p className="callout" role="note">
-                    Simulación sin validar por nivel: {aptitudeWarnings.join(' ')}
-                  </p>
-                )}
-              </details>
-            </section>
-              <section className="panel outcome">
-                <div className="section-heading">
-                  <div>
-                    <h2><Swords size={19} /> Conjunto propuesto</h2>
-                    <p>{selected ? formatCount(selected.items.length, 'pieza propuesta', 'piezas propuestas')
-                      : savedProposal ? 'Propuesta guardada en este conjunto' : 'Resultado del optimizador'}</p>
-                  </div>
-                  {selected && (
-                    <button type="button" className="button secondary compact" disabled={busy || savingProposal}
-                      onClick={() => void keepProposal(selected)}>
-                      {savingProposal ? 'Guardando…' : 'Guardar propuesta'}
-                    </button>
-                  )}
-                </div>
-                {aptitudeWarnings.length > 0 && selected && (
-                  <p className="callout" role="note">
-                    Resultado en modo simulación: los aportes manuales exceden las aptitudes del nivel {workspace.level}. {aptitudeWarnings.join(' ')}
-                  </p>
-                )}
-                {result?.assessments.filter(item => item.adjusted).map(item => (
-                  <p className="callout" key={item.metric}>{formatAdjustment(item)}</p>
-                ))}
-                {result?.status === 'limit_reached' && (
-                  <p className="callout">La búsqueda alcanzó su límite. El resultado puede mejorar.</p>
-                )}
-                {selected ? (
-                  <>
-                    {selected.items.map(item => (
-                      <div className="result-item" key={item.slot}>
-                        <div>
-                          <strong>{name(item.item_id)}</strong>
-                          <small>{slotNames[item.slot]}</small>
-                        </div>
-                        <span className={item.source === 'pending_quote' ? 'tag quote' : 'tag'}>
-                          {item.source === 'owned' ? 'En inventario' : item.source === 'market' ? 'Comprar' : 'Por cotizar'}
-                        </span>
-                      </div>
-                    ))}
-                    {!selected.items.length && <p className="empty">El conjunto alcanza estas metas con sus estadísticas base.</p>}
-                    <div className="totals">
-                      <span>Coste adicional {waiting > 0 && '(parcial)'}</span>
-                      <strong>{currency(selected.known_kamas)}</strong>
-                    </div>
-                    {waiting > 0 && (
-                      <p className="callout">
-                        {formatCount(waiting, 'pieza sin precio', 'piezas sin precio')}. Presupuesto por confirmar.
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <div className="empty result-empty">
-                    <Crosshair size={27} />
-                    {result?.status === 'infeasible' ? (
-                      <p>
-                        {result.condition_failure
-                          ? `La condición de ${name(result.condition_failure.item_id)} impide una combinación.`
-                          : 'No se encontró un conjunto compatible con estas restricciones.'}
-                      </p>
-                    ) : (
-                      <p>
-                        {result?.status === 'limit_reached'
-                          ? 'No se encontró un conjunto antes del límite.'
-                          : savedProposal ? 'Consulta la propuesta guardada en Comparar equipo.' : 'Ajusta tus metas y pulsa Optimizar conjunto.'}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </section>
 
               <section className="panel purchase">
                 <div className="section-heading">

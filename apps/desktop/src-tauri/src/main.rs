@@ -436,7 +436,8 @@ fn main() {
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
         combat::combat_parse_manual_log,
-        ocr::review_market_window
+        ocr::review_market_window,
+        ocr::capture_wakfu_window
     ]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![

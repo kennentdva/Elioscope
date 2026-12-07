@@ -13,6 +13,7 @@ declare global {
     __TAURI__?: { core: {
       invoke(command: 'preview_market_log', args: { midnight: number }): Promise<SaleNotice[]>;
       invoke(command: 'review_market_window'): Promise<OcrCapture>;
+      invoke(command: 'capture_wakfu_window'): Promise<OcrCapture & { png: string }>;
       invoke(command: 'read_active_combat_log'): Promise<string>;
       invoke(command: 'read_combat_log_delta', args: { offset: number | null }): Promise<{ text: string; next_offset: number; rotated: boolean }>;
       invoke(command: 'read_live_combat_bootstrap'): Promise<{

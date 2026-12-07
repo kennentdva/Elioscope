@@ -29,7 +29,10 @@ export type ForgeForm = {
   budget: number | null;
   /** Only pieces the player has a copy of. */
   onlyOwned: boolean;
+  /** What shards (engarces) and sublimations add, read from the game sheet; the engine doesn't pick them. */
+  bonus: Bonus;
 };
+export type Bonus = { mastery: number; resistance: number; hp: number; critical: number };
 
 export const defaultForm: ForgeForm = {
   elements: [0, 2],
@@ -41,6 +44,7 @@ export const defaultForm: ForgeForm = {
   floor: 30,
   budget: null,
   onlyOwned: false,
+  bonus: { mastery: 0, resistance: 0, hp: 0, critical: 0 },
 };
 
 export type ClassRole = {
@@ -61,14 +65,16 @@ export type ClassTemplates = {
 };
 
 /** Character without equipment, as in the game: 50 + 10 HP per level, 6 AP, 3 MP, 6 WP, 3 % critical. */
-export function baseCharacter(level: number, aptitudes: Aptitudes) {
+export function baseCharacter(level: number, aptitudes: Aptitudes, bonus?: Partial<Bonus>) {
+  const resistance = aptitudes.resistance + (bonus?.resistance ?? 0);
   return {
-    hp: 50 + 10 * level,
+    hp: 50 + 10 * level + (bonus?.hp ?? 0),
     ap: 6 + aptitudes.ap,
     mp: 3 + aptitudes.mp,
     wp: 6,
-    critical: 3 + aptitudes.critical,
-    ...(aptitudes.resistance ? { res_elemental: aptitudes.resistance } : {}),
+    critical: 3 + aptitudes.critical + (bonus?.critical ?? 0),
+    ...(resistance ? { res_elemental: resistance } : {}),
+    ...(bonus?.mastery ? { mastery_elemental: bonus.mastery } : {}),
   };
 }
 
@@ -129,7 +135,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
     min_level: Math.max(0, options.level - form.floor),
     elements: [...form.elements].sort(),
     damage_masteries: damageMasteries(form),
-    base: baseCharacter(options.level, options.aptitudes),
+    base: baseCharacter(options.level, options.aptitudes, form.bonus),
     minimums,
     priorities: form.priorities.map(priorityTarget),
     pieces: index.items.filter(item => item.characteristics && (!form.onlyOwned || owned(item.item_id) || pinnedIds.has(item.item_id))).map(item => ({

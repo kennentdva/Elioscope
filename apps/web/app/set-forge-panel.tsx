@@ -1,12 +1,13 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, Plus, Sparkles, Undo2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Plus, Sparkles, Undo2, Wand2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
 import { slotNames, type Aptitudes, type CatalogIndex, type IndexItem } from './builder-data';
 import { fmt } from './builder-logic';
 import templatesData from './class-templates.json';
+import { InventoryScan } from './inventory-scan';
 import {
   applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
   priorityNames, roleNames, setSheet, styleNames, typicalAt,
@@ -15,6 +16,7 @@ import {
 
 const templates = templatesData as ClassTemplates;
 const formKey = 'elioscope-forge-form';
+const pricesKey = 'elioscope-forge-prices';
 const elementColors = ['#e9672f', '#3cb4f6', '#7fb72a', '#b07cff'];
 
 function forgeInWorker(request: ReturnType<typeof buildForgeRequest>): Promise<ForgeResult> {
@@ -65,7 +67,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices }: {
+export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet }: {
   index: CatalogIndex | null;
   level: number;
   aptitudes: Aptitudes;
@@ -79,6 +81,9 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   onEquipSet: (equipped: Record<number, number>) => void;
   inventory: Record<number, number>;
   prices: Map<number, number>;
+  /** Pieces read from the game: counted as owned. */
+  onInventory: (ids: number[]) => void;
+  onSaveAsSet: (equipped: Record<number, number>, title: string) => void;
 }) {
   const [form, setForm] = useState<ForgeForm>(defaultForm);
   const [job, setJob] = useState<number | ''>('');
@@ -88,14 +93,20 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   const [result, setResult] = useState<{ proposals: ForgeProposal[]; ms: number; form: ForgeForm } | null>(null);
   const [undo, setUndo] = useState<Record<number, number> | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** Prices the player typed for pieces nobody had priced; they win over everything else. */
+  const [typedPrices, setTypedPrices] = useState<Record<number, number>>({});
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(formKey) ?? 'null');
-      if (saved && typeof saved === 'object') setForm({ ...defaultForm, ...saved.form, targets: { ...defaultForm.targets, ...saved.form?.targets } });
+      if (saved && typeof saved === 'object') setForm({ ...defaultForm, ...saved.form, targets: { ...defaultForm.targets, ...saved.form?.targets }, bonus: { ...defaultForm.bonus, ...saved.form?.bonus } });
       if (saved?.job) setJob(saved.job);
       if (saved?.role) setRole(saved.role);
     } catch { /* a broken saved form starts fresh */ }
+    try {
+      const typed = JSON.parse(localStorage.getItem(pricesKey) ?? '{}');
+      if (typed && typeof typed === 'object') setTypedPrices(Object.fromEntries(Object.entries(typed).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)])));
+    } catch { /* ignore */ }
     setLoaded(true);
   }, []);
   useEffect(() => {
@@ -107,8 +118,17 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   const jobTemplates = templates.classes.find(entry => entry.id === job);
   const roleTemplate = jobTemplates?.roles.find(entry => entry.role === role);
   const typical = templates.typical.length ? typicalAt(templates, level) : null;
-  const base = baseCharacter(level, aptitudes);
   const shown = result?.form ?? form;
+  const base = baseCharacter(level, aptitudes, shown.bonus);
+  const allPrices = useMemo(() => new Map([...prices, ...Object.entries(typedPrices).map(([id, kamas]) => [Number(id), kamas] as const)]), [prices, typedPrices]);
+  function typePrice(id: number, kamas: number | null) {
+    setTypedPrices(before => {
+      const next = { ...before };
+      if (kamas && kamas > 0) next[id] = kamas; else delete next[id];
+      localStorage.setItem(pricesKey, JSON.stringify(next));
+      return next;
+    });
+  }
   const current = Object.keys(equipped).length ? setSheet(Object.values(equipped).map(id => byId.get(id)), shown, base) : null;
 
   const patch = (next: Partial<ForgeForm>) => setForm(value => ({ ...value, ...next }));
@@ -128,7 +148,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     setRunning(true);
     setError('');
     try {
-      const request = buildForgeRequest(form, index, { level, aptitudes, pinned: pins, banned: excluded, verified, inventory, prices });
+      const request = buildForgeRequest(form, index, { level, aptitudes, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
       const started = performance.now();
       const answer = await forgeInWorker(request);
       setResult({ proposals: answer.proposals, ms: performance.now() - started, form });
@@ -139,9 +159,10 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     }
   }
 
+  const piecesOf = (proposal: ForgeProposal) => Object.fromEntries(proposal.items.map(item => [item.slot, item.item_id]));
   function equipProposal(proposal: ForgeProposal) {
     setUndo(equipped);
-    onEquipSet(Object.fromEntries(proposal.items.map(item => [item.slot, item.item_id])));
+    onEquipSet(piecesOf(proposal));
   }
 
   const unused = (Object.keys(priorityNames) as Priority[]).filter(p => !form.priorities.includes(p));
@@ -150,8 +171,11 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     <section className="panel set-forge" aria-label="Armar set desde cero">
       <div className="set-forge-head">
         <h2><Wand2 size={18} /> Armar set desde cero</h2>
-        <p>Dime qué quieres en la ficha y el motor busca entre {fmt(index?.items.length ?? 0)} piezas. Los números son como en el juego: base, tus características y el equipo (sin engarces ni sublimaciones).</p>
+        <p>Dime qué quieres en la ficha y el motor busca entre {fmt(index?.items.length ?? 0)} piezas. Los números son como en el juego: base, tus características, el equipo y lo que pongas de engarces y sublimaciones.</p>
       </div>
+
+      <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
+        onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />
 
       <div className="set-forge-form">
         <fieldset>
@@ -213,6 +237,13 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
             <NumberField label="+Crít. %" value={aptitudes.critical} max={100} change={v => onAptitudes({ ...aptitudes, critical: v ?? 0 })} />
             <NumberField label="+Res." value={aptitudes.resistance} max={500} change={v => onAptitudes({ ...aptitudes, resistance: v ?? 0 })} />
           </div>
+          <small className="hint">Engarces y sublimaciones suman (míralo en la ficha del juego):</small>
+          <div className="mini-grid">
+            <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
+            <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
+            <NumberField label="+PdV" value={form.bonus.hp} max={20000} change={v => patch({ bonus: { ...form.bonus, hp: v ?? 0 } })} />
+            <NumberField label="+Crít. %" value={form.bonus.critical} max={100} change={v => patch({ bonus: { ...form.bonus, critical: v ?? 0 } })} />
+          </div>
         </fieldset>
 
         <fieldset>
@@ -241,7 +272,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
           <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
           <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
           <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
-          <small className="hint">Precios conocidos: {fmt(prices.size)} piezas (tus compras y ventas del Mercado y el catálogo revisado).</small>
+          <small className="hint">Precios conocidos: {fmt(allPrices.size)} piezas (Mercado, catálogo revisado y los que escribas en las propuestas).</small>
           <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
         </fieldset>
       </div>
@@ -281,13 +312,20 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
                       <li key={item.slot} title={item.unverified ? 'Condiciones de uso sin verificar' : undefined}>
                         <span className="item-frame"><EquipmentIcon itemId={item.item_id} slot={item.slot} graphic={graphics.get(item.item_id)} /></span>
                         <span>{name(item.item_id)}<small>{slotNames[item.slot]} · Nv. {piece?.level ?? '?'}{piece?.rarity === 'epic' ? ' · épica' : piece?.rarity === 'relic' ? ' · reliquia' : ''}</small></span>
-                        <em className={item.owned ? 'owned' : item.kamas ? 'priced' : 'unpriced'}>{item.owned ? 'La tienes' : item.kamas ? kamasText(item.kamas) : 'Sin precio'}</em>
+                        {item.owned ? <em className="owned">La tienes</em>
+                          : item.kamas ? <em className="priced">{kamasText(item.kamas)}</em>
+                          : <input className="price-input" type="number" min={0} step={1000} inputMode="numeric" placeholder="Precio"
+                            aria-label={`Precio de ${name(item.item_id)} en kamas`} title="Escribe lo que cuesta en el mercado; se usa al volver a armar"
+                            defaultValue={typedPrices[item.item_id] ?? ''}
+                            onBlur={event => typePrice(item.item_id, event.target.value ? Number(event.target.value) : null)} />}
                       </li>
                     );
                   })}
                 </ul>
                 <footer>
                   <button type="button" className="button primary compact" onClick={() => equipProposal(proposal)}>Equipar este set</button>
+                  <button type="button" className="button secondary compact" title="Crea un conjunto nuevo con estas piezas y deja el actual como está"
+                    onClick={() => onSaveAsSet(piecesOf(proposal), `${styleNames[proposal.style].title} · Nv. ${level}`)}><CopyPlus size={14} /> Guardar como conjunto nuevo</button>
                   {proposal.unverified_pieces > 0 && <small>Revisa en el juego las condiciones de {proposal.unverified_pieces} piezas.</small>}
                 </footer>
               </article>
