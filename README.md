@@ -1,95 +1,175 @@
+<div align="center">
+
+<img src="branding/png/elioscope-app-icon-256.png" alt="Elioscope" width="112">
+
 # Elioscope
 
-Aplicación de escritorio para Wakfu. Prepara conjuntos, calcula materiales, lleva el gasto en kamas y revisa el registro de combate.
+**El compañero de escritorio para Wakfu.** Daño en vivo sobre el juego, sets armados en segundos,
+rutas de oficio y el diario de tus mazmorras. Todo en tu PC.
 
-## Instalar en Windows
+[![Última versión](https://img.shields.io/github/v/release/kennentdva/Elioscope?label=versi%C3%B3n&color=e0a83a)](https://github.com/kennentdva/Elioscope/releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/kennentdva/Elioscope/total?label=descargas&color=43d1c1)](https://github.com/kennentdva/Elioscope/releases)
+[![Wakfu](https://img.shields.io/badge/Wakfu-1.94-7c4dff)](https://www.wakfu.com)
+[![Windows](https://img.shields.io/badge/Windows-x64-0078d4?logo=windows&logoColor=white)](#sistemas-compatibles)
 
-[**↓ Descargar Elioscope para Windows x64**](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe)
+### [↓ Descargar para Windows](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe)
 
-1. Descarga `Elioscope-Windows-x64-setup.exe` y ejecútalo.
-2. Completa la instalación y busca **Elioscope** en el menú Inicio.
-3. Abre Wakfu. En Elioscope, entra en **Combate** para comprobar la lectura del registro local.
+<sub>Herramienta comunitaria no oficial. No está afiliada a Ankama.</sub>
 
-Si ya tienes Elioscope, pulsa **Buscar actualizaciones** en la barra superior. Cuando aparezca una versión, pulsa **Actualizar y reiniciar**. También puedes ejecutar el instalador enlazado arriba con la misma cuenta de Windows.
+</div>
 
-En [Publicaciones](https://github.com/kennentdva/Elioscope/releases) puedes consultar las versiones y sus notas.
+---
+
+## Contenido
+
+- [Qué hace](#qué-hace)
+- [Instalar y primer uso](#instalar-y-primer-uso)
+- [El orbe](#el-orbe)
+- [Combate y HUD](#combate-y-hud)
+- [Constructor](#constructor)
+- [Oficios, Libro y Diario](#oficios-libro-y-diario)
+- [Privacidad](#privacidad)
+- [Si algo no va](#si-algo-no-va)
+- [Sistemas compatibles](#sistemas-compatibles)
+- [Desarrollo](#desarrollo)
+
+## Qué hace
+
+| | |
+| --- | --- |
+| **HUD de combate** | Daño de tu equipo por turno o por combate, hechizos lanzados, estados y la tarjeta del enemigo, encima de Wakfu. |
+| **Recap** | Cada combate desglosado: daño directo e indirecto, curas, armadura, pasivas y comparación con peleas anteriores contra el mismo grupo. |
+| **Constructor** | La ficha completa del personaje como en el juego, y un armador que busca el mejor set entre ~8.000 piezas para tu clase, rol y nivel. |
+| **Oficios** | Qué puedes fabricar ya con tu stock y la ruta más cómoda para subir cada oficio. |
+| **Libro** | Compras, ventas y gasto por conjunto, en kamas. |
+| **Diario** | Tus salidas de mazmorra: tiempos, victorias, retos, botín, XP y objetos rotos. |
+
+Elioscope **no toca el juego**: solo lee los registros que Wakfu escribe en tu PC y, para la tarjeta del enemigo y el Diario, hace una captura de la ventana.
+
+## Instalar y primer uso
+
+1. Descarga **[Elioscope-Windows-x64-setup.exe](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe)** y ejecútalo.
+2. Abre **Elioscope** desde el menú Inicio. Aparece como una bolita flotante.
+3. Abre Wakfu, en cualquier orden, desde Steam o desde Ankama Launcher. No hace falta configurar nada: Elioscope encuentra sola la carpeta de registros.
+4. Entra en un combate. El HUD aparece sobre el juego en cuanto alguien golpea.
+
+**Actualizaciones:** cuando hay versión nueva, el orbe muestra un punto dorado. Pulsa **Buscar actualizaciones → Actualizar y reiniciar**. Las notas de cada versión están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
 ## El orbe
 
-Elioscope se abre como una bolita flotante. Haz clic en ella para ver las secciones en círculo (Combate, Constructor, Catálogo, Oficios, Libro y Diario) y elige una para abrir el panel. El orbe de la esquina del panel lo recoge de nuevo. Arrastra el orbe para moverlo: la próxima vez aparecerá en el mismo sitio. Un aro verde que late indica un combate en curso y un punto dorado, una actualización.
+<img src="docs/img/orbe.png" alt="El orbe abierto con sus seis secciones" width="260" align="right">
 
-## Combate en vivo en Windows
+Elioscope vive en una bolita que puedes dejar en cualquier rincón de la pantalla.
 
-Abre Elioscope y Wakfu en cualquier orden, desde Steam o desde Ankama Launcher. No hace falta configurar rutas. Elioscope vigila todas las carpetas donde puede escribir Wakfu y usa la que recibe líneas nuevas mientras juegas. Si tienes Steam y Ankama instalados a la vez, una carpeta solo se usa cuando Wakfu escribe en ella. Que el archivo exista o tenga una fecha reciente no basta. El contador empieza con los eventos nuevos y no importa peleas anteriores al abrirse. Si abres Elioscope en medio de un combate, relee ese combate desde su inicio, así que no pierdes a tus aliados ni el daño hecho hasta ese momento. Para revisar peleas anteriores usa la importación manual.
+- **Clic:** abre las secciones en círculo: Combate, Constructor, Catálogo, Oficios, Libro y Diario.
+- **Arrastrar:** la mueve. La próxima vez aparece en el mismo sitio.
+- **Aro verde que late:** hay un combate en curso.
+- **Punto dorado:** hay una actualización.
 
-Si juegas en un solo monitor, pulsa **Combate → HUD compacto · 1 pantalla**. Para recuperar el panel principal, abre Elioscope desde la bandeja de Windows.
+El orbe de la esquina del panel lo vuelve a recoger.
 
-### Tamaño del HUD
+<br clear="right">
 
-Para cambiar el tamaño del HUD, arrastra su esquina inferior derecha. Al ensancharlo caben más hechizos en su fila y hasta 12 luchadores. Con doble clic en esa esquina, o con **Combate → HUD / OBS / Iconos → Tamaño automático**, vuelve a ajustarse a su contenido. En ese mismo panel puedes cambiar por separado el **Tamaño de letra** (80–180 %) y el **Tamaño de iconos** (80–200 %). El HUD siempre se mantiene dentro de la pantalla. Cuando su contenido crece, se amplía hacia la izquierda. La tira de hechizos se vacía al empezar otro combate.
+## Combate y HUD
 
-En la barra superior del HUD, el botón **Aliados / Enemigos / Todos** elige qué luchadores aparecen en la lista. Los enemigos se marcan con un borde rojo. El contador grande y la barra de elementos siempre muestran el daño de tu equipo. Al pasar el ratón sobre un hechizo de la tira aparece su ficha encima del resto, sin mover nada.
+El HUD es una ventana transparente encima de Wakfu que deja pasar los clics al juego. Solo se muestra cuando Wakfu está delante y se oculta fuera de combate.
 
-Los personajes se muestran con la cara de su clase de la pantalla de creación de personaje, y los enemigos con la imagen del monstruo, también en **Objetivos golpeados**. Elioscope las toma de tu instalación de Wakfu (solo lectura) y de las imágenes públicas de Ankama. El log no dice el sexo del personaje: elígelo una vez en **Combate → HUD / OBS / Iconos → Tus personajes** (♂ / ♀), o al desplegar al personaje en el Recap.
+- **Contador:** daño del turno o del combate. Debajo: **Dir** (hechizos), **Ind** (sangrados, venenos, glifos, balizas, pasivas) y **Ant.** (turno anterior).
+- **Tarjeta del enemigo:** haz clic derecho sobre un enemigo en Wakfu y Elioscope la lee sola: nivel, PdV, PA/PM, resistencias, su elemento más débil y cuáles de tus hechizos son de ese elemento. La vida baja con el daño de tu equipo; los valores estimados llevan «≈».
+- **Estados y pasivas:** iconos con su nivel (Afiladura 140…). Si uno termina, sale tachado unos segundos.
+- **Hechizos:** los últimos lanzados. Al pasar el ratón aparece su ficha.
+- **Lista:** daño de aliados, enemigos o todos.
 
-### Qué muestra el HUD
+**Moverlo:** arrastra el asa **⋮⋮** de su barra superior. **Tamaño:** arrastra la esquina inferior derecha; doble clic en ella vuelve al tamaño automático. Letra (80–180 %) e iconos (80–200 %) se ajustan en **Combate → HUD / OBS / Iconos**.
 
-- **Contador**: daño del turno o del combate. Debajo, **Dir** (hechizos lanzados), **Ind** (sangrados, venenos, glifos, balizas, pasivas) y **Ant.** (total del turno anterior).
-- **Tarjeta del enemigo**: en combate, haz clic derecho sobre un enemigo en Wakfu y Elioscope la lee sola de una captura de la ventana: nivel, PdV, PA/PM, resistencias, a qué elemento es más débil y cuáles de tus hechizos son de ese elemento. Sus estados aparecen dentro de la tarjeta. Después de leerla, la vida baja con el daño que le hace tu equipo y las resistencias cambian con las líneas «-40 resistencia elemental» del registro; esos valores llevan «≈» porque el registro no incluye las curas al enemigo ni avisa cuando termina un debuff. Vuelve a leer la tarjeta para tener el valor exacto. Se puede desactivar en **Leer la tarjeta del enemigo con clic derecho**. El botón ▣ la lee a mano.
-- **Estados y pasivas**: iconos con su nivel (Afiladura 140…); el nombre aparece al pasar el ratón. Si un estado tuyo termina, sale tachado unos segundos. Se ocultan con **Mostrar estados y pasivas en el HUD**.
-- **Hechizos**: los últimos lanzados, en una fila.
-- **Lista**: daño de aliados, enemigos o todos; quien no ha hecho daño no aparece.
+La barra del HUD cambia entre **Turno / Combate**, **Aliados / Enemigos / Todos**, la vista **Simple / Cómoda / Completa** y el diseño **Compacto / Clásico**. **▣** lee la tarjeta a mano y **☰** abre el Recap.
 
-La barra superior tiene **Turno/Combate**, **Aliados/Enemigos/Todos**, la vista (**Simple / Cómoda / Completa**; la Completa incluye las barras de daño), el diseño (**Compacto / Clásico**) y dos botones pequeños: ▣ tarjeta y ☰ Recap. El diseño **Clásico** es el de antes: Dir/Ind/Ant. en recuadros, estados con su nombre, dos filas de hechizos y todos los luchadores en la lista, aunque no hayan hecho daño. La primera vez, la ventana principal explica cada parte del HUD.
+> El registro de Wakfu no anota cuándo empieza un turno. El HUD cambia de personaje cuando este lanza su primer hechizo; mientras tanto muestra **Últ. turno**. El daño indirecto que cae al inicio del turno enemigo se suma al aliado que lo causó.
 
-El HUD solo se muestra sobre Wakfu. Al cambiar de ventana con Alt+Tab (también a Discord o a la ventana de Elioscope) se oculta.
+Si juegas en un solo monitor, usa **Combate → HUD compacto · 1 pantalla**. El panel principal se recupera desde la bandeja de Windows.
 
-El daño indirecto que se produce después de tu turno (sangrados, venenos, glifos o balizas que golpean al inicio del turno enemigo) se suma al último turno del aliado que lo causó, así que también aparece en el modo **Turno**.
+### Recap
 
-### En el Recap
+- **Valor de cada hechizo:** directo más indirecto, y su media la 1.ª, 2.ª y 3.ª vez que lo lanzas en un turno, para ver combos que crecen.
+- **Pasivas y efectos:** cuántas veces se activaron y cuánto daño hicieron.
+- **Sesión** y **Contra este grupo:** totales desde que abriste Elioscope y tu mejor marca contra los mismos monstruos.
+- **Imagen:** un resumen del combate listo para pegar en Discord. Se crea en tu PC.
 
-- **Valor de cada hechizo**: su daño directo más el indirecto que el registro marca con su nombre (por ejemplo, los golpes de una baliza), y el daño medio de la 1.ª, 2.ª y 3.ª vez que lo lanzas en un turno, para ver combos que crecen al repetirse. El coste en PA no está en el registro, así que no se calcula daño por PA.
-- **Pasivas y efectos**: cuántas veces se activó cada uno y cuánto daño hizo.
-- **Sesión** y **Contra este grupo**: totales desde que abriste Elioscope y comparación con combates anteriores contra los mismos monstruos (mejor, media y récord).
-- **Imagen**: copia un resumen del combate para pegarlo en Discord. Se crea en tu PC y no se sube a ningún sitio.
-- **Objetivos golpeados**: bajo cada enemigo aparecen el nivel y las resistencias de su tarjeta, si la leíste en ese combate.
+## Constructor
 
-### Qué indica el estado de lectura
+![Constructor: equipamiento, lista de piezas y la ficha del personaje con la vista previa de una pieza](docs/img/constructor.png)
 
-El indicador de **Combate** y una nota en el HUD muestran el estado de la lectura:
+- **Equipamiento:** pulsa una ranura, busca la pieza y pulsa **Equipar**. Lo que no puede ir junto (un arma a dos manos y un escudo, dos épicas, el mismo anillo dos veces) sale solo, como en el juego. **Desequipar** la quita.
+- **Ficha:** PdV, PA, PM y PW, dominio y resistencia de cada elemento con su %, combate y dominios secundarios. Pasa el ratón por una pieza y cada valor muestra cuánto cambia.
+- **Filtros:** nivel, «Mi franja», rareza y qué estadística aporta.
+
+### Armar set desde cero
+
+![Armar set: clase, rol y elementos, y tres propuestas con sus estadísticas](docs/img/armar-set.png)
+
+Elige **clase, rol y elementos** y pulsa **Armar set**. La plantilla usa la media de builds reales de tu clase a ese nivel. Salen tres propuestas:
+
+- **Prioridad:** lo máximo en tu primer objetivo.
+- **Equilibrado:** reparte entre objetivos.
+- **Alternativa:** otro set parecido con otras piezas.
+
+Cada propuesta dice qué tienes que comprar y cuánto cuesta, si conoces el precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. En **Ajustes avanzados** están los mínimos (PA, PM, crítico, resistencia), tus características, engarces y sublimaciones, el orden de prioridades, el presupuesto y «Solo piezas que tengo».
+
+**Leer mis piezas desde Wakfu:** con el equipamiento (**O**) abierto en el juego, Elioscope reconoce las piezas de tu lista «Equipables» por su icono y las apunta como tuyas.
+
+## Oficios, Libro y Diario
+
+![Oficios: niveles, ruta más cómoda para subir Joyero](docs/img/oficios.png)
+
+- **Oficios:** apunta tus niveles y tu stock. **Aprovechar mi stock** dice qué puedes fabricar ya y qué te falta por poco; **Ruta más cómoda** propone recetas por tramos de nivel; **Plan paso a paso** calcula el árbol de materiales.
+- **Libro:** compras y ventas en kamas, gasto por conjunto y lo que ganas en el mercadillo.
+- **Diario:** cada combate terminado, agrupado por salida de mazmorra. Lee la torre de mazmorra y la estasis de una captura de la ventana. Guarda tiempos, victorias, retos (y en qué turno se falló), XP con la tabla de niveles 1–230, botín del grupo, objetos rotos con su Polvo y Esquirlas, y la Devoción ganada. El detalle ocupa 2–5 KB por combate y **Borrar historial** lo limpia por periodo.
+
+## Privacidad
+
+- Todo se guarda **en tu PC**. No hay cuenta ni servidor propio.
+- Elioscope lee los registros de Wakfu y, cuando hace falta, captura la ventana del juego. No envía tus registros a ningún sitio.
+- **Comunidad** (opcional, apagado por defecto): si lo activas, comparte de forma anónima la clase, roles, nivel y piezas de tus conjuntos, y de los combates en grupo las clases, el % de daño y curación, el resultado y la mazmorra. Nunca nombres, cuenta ni chat. **Ver lo que se enviará** enseña las líneas exactas antes de mandarlas.
+
+## Si algo no va
+
+El indicador de **Combate** y una nota en el HUD dicen qué está pasando:
 
 | Estado | Qué ocurre | Qué hacer |
 | --- | --- | --- |
-| **Buscando Wakfu** | No hay ningún registro de Wakfu en las carpetas conocidas. | Abre Wakfu y entra con tu personaje. |
-| **Registro sin datos nuevos** | Se encontró un registro, pero no ha recibido líneas desde que abriste Elioscope. Si Wakfu está abierto, Elioscope sigue buscando la carpeta correcta. | Nada. Juega con normalidad. |
-| **Llegan líneas · sin combate** | Wakfu escribe, pero aún no hay eventos de combate reconocidos. | Entra en un combate. |
+| **Buscando Wakfu** | No hay registros de Wakfu en las carpetas conocidas. | Abre Wakfu y entra con tu personaje. |
+| **Registro sin datos nuevos** | Hay un registro, pero no recibe líneas desde que abriste Elioscope. | Nada: sigue buscando la carpeta correcta. |
+| **Llegan líneas · sin combate** | Wakfu escribe, pero no hay combate. | Entra en un combate. |
 | **Recibiendo combate** | El contador suma los golpes. | Nada. |
-| **Error de lectura** | El archivo existe, pero Windows no deja leerlo. | Reinicia Wakfu o elige la carpeta a mano. |
+| **Error de lectura** | Windows no deja leer el archivo. | Reinicia Wakfu o elige la carpeta a mano. |
 
-Mientras la lectura no esté en **Recibiendo combate**, el HUD se mantiene visible sobre Wakfu con la nota de estado, aunque esté activado **Ocultar sin combate**. Cuando ya hay combate, el HUD se oculta fuera de las peleas según el tiempo configurado. El HUD reconoce la ventana de Wakfu por el ejecutable del juego o por el título de la ventana.
+**Sigue en cero después de un golpe:** Elioscope repite una búsqueda amplia cada 2 minutos. Si no la encuentra, pulsa **Combate → Ubicación del registro → Copiar diagnóstico** y envíalo en una [incidencia](https://github.com/kennentdva/Elioscope/issues). El diagnóstico no lleva nombres, rutas ni chat. También puedes pegar la carpeta en **Usar esta ubicación**.
 
-### Sigue en cero después de un golpe
-
-Elioscope busca sola. Si Wakfu está abierto y ninguna carpeta conocida recibe datos, hace una búsqueda amplia en segundo plano en AppData, la carpeta del usuario, Steam y la instalación del juego. Repite la búsqueda cada 2 minutos mientras siga sin datos y usa la carpeta donde Wakfu escribe. Solo mira nombres de carpetas y archivos.
-
-Si después de unos minutos sigue en cero, pulsa **Combate → Ubicación del registro → Copiar diagnóstico** y envía el informe. Contiene conteos, tipos de carpeta y estados, sin nombres, rutas ni contenido del chat. Si conoces la carpeta de registros, puedes pegarla en **Combate → Ubicación del registro → Usar esta ubicación**. Con **Volver a detección automática** se olvida esa carpeta.
+**El HUD no se mueve:** arrástralo desde el asa **⋮⋮** de la barra superior, durante un combate (fuera de combate se oculta).
 
 ## Sistemas compatibles
 
 | Sistema | Estado |
 | --- | --- |
-| **Windows x64** | Instalador por usuario. El cliente incluye el lector de registros y el OCR bajo demanda de Windows. |
-| **macOS** | Pendiente de adaptar el acceso al registro y el OCR, compilar y probar el cliente. |
-| **Linux** | Pendiente de adaptar el acceso al registro y el OCR, compilar y probar el cliente. |
+| **Windows x64** | Instalador por usuario, con lector de registros y OCR de Windows. |
+| **macOS** | Pendiente: acceso al registro y OCR. |
+| **Linux** | Pendiente: acceso al registro y OCR. |
 
-## Qué puedes hacer
+## Desarrollo
 
-- **Constructor** · cambia **Nivel del conjunto** arriba y pulsa **Elegir equipo** para abrir el catálogo local de Wakfu. Busca una pieza por nombre o ID y pulsa **Equipar** para registrarla. **Verificar** habilita la pieza para optimizar después de comprobar sus condiciones en Wakfu. Fija las piezas que quieras conservar, pulsa **Optimizar conjunto** y abre **Comparar equipo**. **Guardar propuesta** conserva el resultado junto al set.
-- **Oficios** · consulta recetas y calcula los materiales que te faltan.
-- **Libro y Logs** · registra compras, ventas y gasto por conjunto.
-- **Diario** · guarda solo cada combate que termina. Al empezar y al terminar cada combate Elioscope mira la esquina superior derecha de la ventana de Wakfu (captura desde fuera, sin mover el ratón): si está la torre de mazmorra, el combate cuenta como sala de mazmorra y lee la estasis del rombo. Las salas de una misma mazmorra forman una salida; los combates fuera de mazmorra quedan en «Combates sueltos». El nombre solo aparece al pasar el ratón por la torre, así que se lo dices una vez y después se reconoce por los monstruos. «Estudiar en Combate» abre la salida con todo el desglose (hechizos, turnos, estados, curas). El detalle se guarda comprimido (2–5 KB por combate) y **Borrar historial** elimina por periodo (última hora, día, semana, mes, todo), como en un navegador: el detalle, las salidas completas o la rotura. En «Equipo» cada personaje tiene dos barras: dorada, su parte del daño; turquesa, su progreso dentro del nivel, con la tabla de XP de los niveles 1–230 (methodwakfu, comprobada contra subidas reales del registro). Wakfu solo escribe el nivel al subir; si no ha subido aún, «Niv. ?» permite decirlo una vez y desde ahí se lleva la cuenta. También: XP ganada, niveles subidos, XP que falta y enemigos aproximados para subir. «Retos» lista los retos de la salida; en un reto fallado se ve de quién era el turno y qué hechizo acababa de lanzar (Wakfu no nombra al culpable; es el momento en que falló). «Rotura» guarda los objetos que rompes y el Polvo y las Esquirlas que salen; también aparece en la salida si rompes justo después. El botín es del grupo: el registro dice «Has recogido» sin nombrar al personaje. «Consumido» muestra los usos y las pérdidas que el registro vincula al combate. La ganancia neta estimada usa los precios del Libro o de un catálogo con precios para valorar el botín y los objetos descontados. Si faltan precios o cantidades, se muestran las cantidades registradas. «Grupo de la salida» incluye compañeros que aparecen en los avisos aunque no hayan atacado. El Diario suma los puntos positivos de ciudadanía por Devoción, incluidos los que se ganan fuera del combate.
-- **Combate** · revisa hechizos, daño, curación y armadura a partir del archivo de Wakfu. Combate y Diario muestran la media de segundos devueltos de los turnos que se pudieron atribuir a cada personaje.
+Elioscope es una app [Tauri](https://tauri.app) con interfaz en Next.js y un motor en Rust compilado a WebAssembly (catálogo, armador de sets y libro de mercado).
 
-Elioscope es un proyecto comunitario independiente. Wakfu y sus recursos pertenecen a Ankama.
+```sh
+pnpm install
+pnpm test                      # tests de la web y del motor
+cargo test --workspace         # tests de Rust
+pnpm --filter @elioscope/web dev
+```
 
-Para compilar o contribuir, consulta la [documentación técnica](CORE.md) y los [avisos de terceros](THIRD_PARTY_NOTICES.md).
+La arquitectura, los formatos del registro y cómo publicar una versión están en la [documentación técnica](CORE.md).
+
+## Créditos
+
+- El lector de combate adapta código de [TakTik](https://github.com/Utruna/TakTik) (MIT, © Utruna). Detalle en [avisos de terceros](THIRD_PARTY_NOTICES.md).
+- Datos de objetos y recetas del CDN público de Ankama. Iconos del juego vía [wakassets](https://github.com/Vertylo/wakassets).
+- Wakfu y sus recursos pertenecen a [Ankama](https://www.ankama.com). Elioscope es un proyecto comunitario independiente.
