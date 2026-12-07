@@ -167,6 +167,8 @@ mod tests {
             unmatched_log_messages: VecDeque::new(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
+            badge_fight: None,
+            live_fight: None,
         };
         core.watcher.refresh(None, &setup.candidates);
         assert_eq!(core.reader_status(), ReaderStatus::Waiting);
@@ -204,6 +206,8 @@ mod tests {
             unmatched_log_messages: VecDeque::new(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
+            badge_fight: None,
+            live_fight: None,
         };
         core.tracker.process_raw_line("12:05:01,200 - [Información (combate)] Jalató: -120 PdV (Fuego)");
         assert!(!core.clear_casts_on_new_fight(), "first fight has nothing to clear");
@@ -235,6 +239,8 @@ mod tests {
             unmatched_log_messages: VecDeque::new(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
+            badge_fight: None,
+            live_fight: None,
         };
         assert_eq!(core.reader_status(), ReaderStatus::Searching);
     }
@@ -330,6 +336,9 @@ struct Core {
     unmatched_log_messages: VecDeque<(String, bool)>,
     paused: bool,
     diagnostics: CombatDiagnostics,
+    /// Fight whose dungeon badge was read at its start, and the fight in progress.
+    badge_fight: Option<u64>,
+    live_fight: Option<u64>,
 }
 
 /// What the live reader can prove right now, from searching to counting combat.
@@ -441,6 +450,24 @@ impl Core {
         })
     }
 
+    /// Dungeon badge reads due now: when a fight starts, and again a moment after it
+    /// ends if the start did not see the badge (it can be hidden during placement).
+    fn badge_reads_due(&mut self) -> Vec<(u64, u64)> {
+        let current = self.tracker.recorder.current_fight_id();
+        let mut due = Vec::new();
+        if let Some(id) = current.filter(|id| Some(*id) != self.badge_fight) {
+            self.badge_fight = Some(id);
+            due.push((id, 0));
+        }
+        if let Some(ended) = self.live_fight.filter(|id| Some(*id) != current) {
+            if !self.tracker.recorder.in_dungeon(ended) {
+                due.push((ended, 2_500));
+            }
+        }
+        self.live_fight = current;
+        due
+    }
+
     /// Entering another fight clears the spell strip of the previous one.
     /// Returns true when casts were removed.
     fn clear_casts_on_new_fight(&mut self) -> bool {
@@ -496,6 +523,8 @@ impl CombatState {
                 unmatched_log_messages: VecDeque::new(),
                 paused: false,
                 diagnostics: CombatDiagnostics::default(),
+                badge_fight: None,
+                live_fight: None,
             }),
             icons,
             pack_progress: Arc::new(PackDownloadProgress::default()),
@@ -593,6 +622,8 @@ impl CombatState {
         };
         json!({
             "fights": recap["fights"],
+            "breaks": recap["breaks"],
+            "devotion": recap["devotion"],
             "paused": core.paused,
             "logAvailable": core.watcher.shown().is_some_and(|s| s.has_files()),
             "logSource": if core.watcher.shown().is_some_and(|s| s.chat_exists()) { "wakfu_chat.log" } else { "wakfu.log" },
@@ -863,6 +894,8 @@ impl CombatState {
                 let mut should_emit = false;
                 let mut new_casts: Vec<Value> = Vec::new();
                 let mut clear_casts = false;
+                // (fight, delay ms): dungeon badge reads to run outside the lock.
+                let mut badge_reads: Vec<(u64, u64)>;
                 let now = Instant::now();
                 // Folder discovery touches the registry and AppData; keep it outside the lock.
                 let candidates = (now >= next_detection).then(|| {
@@ -1002,6 +1035,10 @@ impl CombatState {
                         }
                     }
                     should_emit |= core.reader_status() != status_before;
+                    badge_reads = core.badge_reads_due();
+                }
+                for (fight_id, delay_ms) in badge_reads.drain(..) {
+                    spawn_badge_read(app_for_tail.clone(), fight_id, delay_ms);
                 }
 
                 if should_emit {
@@ -1019,6 +1056,29 @@ impl CombatState {
             }
         });
     }
+}
+
+/// Reads Wakfu's dungeon badge from outside (screen capture + OCR) and stores it
+/// on the fight. Failures (no window, minimised) just leave the fight unmarked.
+fn spawn_badge_read(app: AppHandle, fight_id: u64, delay_ms: u64) {
+    tauri::async_runtime::spawn(async move {
+        if delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
+        let Ok(badge) = enemy_card::read_dungeon_badge().await else { return };
+        let state = app.state::<CombatState>();
+        let changed = state
+            .core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tracker
+            .recorder
+            .set_dungeon(fight_id, badge.in_dungeon, badge.stasis);
+        if changed {
+            state.push_overlay_snapshot();
+            let _ = app.emit("combat:update", state.full_state_json());
+        }
+    });
 }
 
 #[tauri::command]

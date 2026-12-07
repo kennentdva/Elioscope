@@ -14,6 +14,10 @@ Si ya tienes Elioscope, pulsa **Buscar actualizaciones** en la barra superior. C
 
 En [Publicaciones](https://github.com/kennentdva/Elioscope/releases) puedes consultar las versiones y sus notas.
 
+## El orbe
+
+Elioscope se abre como una bolita flotante. Haz clic en ella para ver las secciones en círculo (Combate, Constructor, Catálogo, Oficios, Libro y Diario) y elige una para abrir el panel. El orbe de la esquina del panel lo recoge de nuevo. Arrastra el orbe para moverlo: la próxima vez aparecerá en el mismo sitio. Un aro verde que late indica un combate en curso y un punto dorado, una actualización.
+
 ## Combate en vivo en Windows
 
 Abre Elioscope y Wakfu en cualquier orden, desde Steam o desde Ankama Launcher. No hace falta configurar rutas. Elioscope vigila todas las carpetas donde puede escribir Wakfu y usa la que recibe líneas nuevas mientras juegas. Si tienes Steam y Ankama instalados a la vez, una carpeta solo se usa cuando Wakfu escribe en ella. Que el archivo exista o tenga una fecha reciente no basta. El contador empieza con los eventos nuevos y no importa peleas anteriores al abrirse. Si abres Elioscope en medio de un combate, relee ese combate desde su inicio, así que no pierdes a tus aliados ni el daño hecho hasta ese momento. Para revisar peleas anteriores usa la importación manual.
@@ -80,10 +84,11 @@ Si después de unos minutos sigue en cero, pulsa **Combate → Ubicación del re
 
 ## Qué puedes hacer
 
-- **Constructor** · guarda conjuntos y planifica compras con tu inventario.
+- **Constructor** · cambia **Nivel del conjunto** arriba y pulsa **Elegir equipo** para abrir el catálogo local de Wakfu. Busca una pieza por nombre o ID y pulsa **Equipar** para registrarla. **Verificar** habilita la pieza para optimizar después de comprobar sus condiciones en Wakfu. Fija las piezas que quieras conservar, pulsa **Optimizar conjunto** y abre **Comparar equipo**. **Guardar propuesta** conserva el resultado junto al set.
 - **Oficios** · consulta recetas y calcula los materiales que te faltan.
 - **Libro y Logs** · registra compras, ventas y gasto por conjunto.
-- **Combate** · revisa hechizos, daño, curación y armadura a partir del archivo de Wakfu.
+- **Diario** · guarda solo cada combate que termina. Al empezar y al terminar cada combate Elioscope mira la esquina superior derecha de la ventana de Wakfu (captura desde fuera, sin mover el ratón): si está la torre de mazmorra, el combate cuenta como sala de mazmorra y lee la estasis del rombo. Las salas de una misma mazmorra forman una salida; los combates fuera de mazmorra quedan en «Combates sueltos». El nombre solo aparece al pasar el ratón por la torre, así que se lo dices una vez y después se reconoce por los monstruos. «Estudiar en Combate» abre la salida con todo el desglose (hechizos, turnos, estados, curas). El detalle se guarda comprimido (2–5 KB por combate) y **Borrar historial** elimina por periodo (última hora, día, semana, mes, todo), como en un navegador: el detalle, las salidas completas o la rotura. En «Equipo» cada personaje tiene dos barras: dorada, su parte del daño; turquesa, su progreso dentro del nivel, con la tabla de XP de los niveles 1–230 (methodwakfu, comprobada contra subidas reales del registro). Wakfu solo escribe el nivel al subir; si no ha subido aún, «Niv. ?» permite decirlo una vez y desde ahí se lleva la cuenta. También: XP ganada, niveles subidos, XP que falta y enemigos aproximados para subir. «Retos» lista los retos de la salida; en un reto fallado se ve de quién era el turno y qué hechizo acababa de lanzar (Wakfu no nombra al culpable; es el momento en que falló). «Rotura» guarda los objetos que rompes y el Polvo y las Esquirlas que salen; también aparece en la salida si rompes justo después. El botín es del grupo: el registro dice «Has recogido» sin nombrar al personaje. «Consumido» muestra los usos y las pérdidas que el registro vincula al combate. La ganancia neta estimada usa los precios del Libro o de un catálogo con precios para valorar el botín y los objetos descontados. Si faltan precios o cantidades, se muestran las cantidades registradas. «Grupo de la salida» incluye compañeros que aparecen en los avisos aunque no hayan atacado. El Diario suma los puntos positivos de ciudadanía por Devoción, incluidos los que se ganan fuera del combate.
+- **Combate** · revisa hechizos, daño, curación y armadura a partir del archivo de Wakfu. Combate y Diario muestran la media de segundos devueltos de los turnos que se pudieron atribuir a cada personaje.
 
 Elioscope es un proyecto comunitario independiente. Wakfu y sus recursos pertenecen a Ankama.
 

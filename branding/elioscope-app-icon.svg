@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Elioscope</title>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1a130e"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="50.5" fill="none" stroke="#e2b25a" stroke-opacity=".35" stroke-width="3"/>
+  <g transform="translate(128 131) scale(.74) translate(-128 -131)">
+    <path fill="#e2b25a" fill-rule="evenodd" d="M128 22 L220 75 L128 128 L36 75 Z M128 51 A46 26.5 0 1 0 128 104 A46 26.5 0 1 0 128 51 Z"/>
+    <path fill="#2a2018" d="M128 51 A46 26.5 0 1 0 128 104 A46 26.5 0 1 0 128 51 Z"/>
+    <ellipse cx="128" cy="77.5" rx="17" ry="9.8" fill="#4fd1c0"/>
+    <path fill="#b07d3a" d="M30 86 L122 139 L122 240 L30 187 Z"/>
+    <path fill="#7a5428" d="M226 86 L134 139 L134 240 L226 187 Z"/>
+  </g>
+</svg>

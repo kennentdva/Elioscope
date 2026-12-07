@@ -1,3 +1,5 @@
+import type { ConsumedItem, DevotionEntry, TurnPace } from './builder-data.ts';
+
 export interface NativeCombatSettings {
   hudEnabled: boolean;
   logDirectory?: string | null;
@@ -85,6 +87,7 @@ export interface NativeTurnRecord {
 }
 
 export interface NativeFighter {
+  turnPace?: TurnPace | null;
   name: string;
   isAlly: boolean;
   local: boolean;
@@ -92,7 +95,7 @@ export interface NativeFighter {
   classKey: string | null;
   classIcon: string | null;
   /** Passives and effects: activations and the damage they did. */
-  effects?: { name: string; count: number; damage: number; icon?: string | null }[];
+  effects?: { name: string; count: number; damage: number; icon?: string | null; description?: string | null }[];
   /** Damage from spells cast vs bleeds, poisons, glyphs, beacons and passives. */
   damageDirect?: number;
   damageIndirect?: number;
@@ -113,6 +116,10 @@ export interface NativeFighter {
   kills?: number;
   xp?: number;
   levelsGained?: number;
+  /** XP still missing for the next level after this fight. */
+  xpToNext?: number | null;
+  /** Level reached, when the fight ended with a level-up. */
+  level?: number | null;
   lastTurnDamage?: number;
   lastTurnHealing?: number;
   lastTurnArmor?: number;
@@ -152,11 +159,17 @@ export interface NativeFight {
   enemies: { name: string; breedId: number; count: number; icon?: string | null }[];
   mobCount: number;
   waves: number;
-  challenges: { name: string; passed: boolean }[];
+  /** turnOf/spell: whose turn it was when it failed (the log doesn't name who broke it). */
+  challenges: { name: string; passed: boolean; turnOf?: string | null; spell?: string | null; allyTurn?: boolean }[];
   elements: { element: string; amount: number }[];
   fighters: NativeFighter[];
   loot: { name: string; quantity: number; gfxId: number | null; icon: string | null }[];
+  consumed?: ConsumedItem[];
+  party?: string[];
+  devotionPoints?: number;
   kamas: number;
+  /** Wakfu's dungeon badge, read on screen at the start or end of the fight. */
+  dungeon?: { inDungeon: boolean; stasis: number | null } | null;
 }
 
 export type NativeReaderStatus = 'paused' | 'searching' | 'waiting' | 'error' | 'no_combat' | 'receiving';
@@ -177,8 +190,18 @@ export const READER_LABELS: Record<NativeReaderStatus, string> = {
   receiving: 'Recibiendo combate',
 };
 
+/** Items broken into Polvo / Esquirlas (outside fights). */
+export type NativeBreak = {
+  at: number;
+  objects: number;
+  resources: number;
+  items: { name: string; quantity: number; icon: string | null }[];
+};
+
 export interface NativeCombatState {
   fights: NativeFight[];
+  breaks?: NativeBreak[];
+  devotion?: DevotionEntry[];
   paused: boolean;
   logAvailable: boolean;
   logSource?: string;

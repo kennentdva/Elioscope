@@ -144,6 +144,11 @@ Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `H
 
 ## Sprints
 
+- [x] Sets, persistencia local. Constructor guarda por separado el equipo actual por ranura, las fijaciones y la propuesta aceptada. El comparador muestra los PA, PM, crítico y resistencia mínima de las piezas registradas. El equipo actual cuenta como disponibilidad del set sin modificar el inventario compartido.
+- [x] Sets, acceso al catálogo real. El Constructor busca en el índice local por nombre, ID y ranura, incluso por encima del nivel configurado. Equipar registra un objeto para comparar sus estadísticas base. La revisión del objeto habilita su uso por el optimizador.
+- [ ] Sets, flujo de equipamiento en una sola pantalla. Buscar por ranura, inspeccionar el cambio de estadísticas y equipar con aviso de bloqueos. La [hoja de ruta de Sets](<reports/Hoja de ruta de Sets.md>) define la prueba inicial con un arma de nivel 170 y el orden para Aptitudes, Resumen, Hechizos y Encantamientos.
+- [ ] Diseño visual. Estudiar el estilo artístico de Wakfu el 8 de diciembre y definir cómo llevarlo a Elioscope. Usar el Constructor de Sets como primera pantalla de referencia.
+- [x] Diario de salidas. Los avisos de uso y de pérdida de objetos se conservan por separado dentro del combate y durante la ventana de botín posterior. El saldo estimado requiere cantidades descontadas y precios para las pérdidas y el botín. La salida guarda los compañeros observados, la media ponderada de segundos devueltos por personaje y la ciudadanía por Devoción. Los avisos de Devoción fuera de combate se guardan localmente junto al Diario.
 - [x] Sprint 1, arranque. Workspace pnpm/Turbo/Cargo, migración inicial e ingesta versionada.
 - [x] Sprint 1, catálogo. Carga transaccional y repetible verificada en PostgreSQL local con el parche 1.94.3.65.
 - [x] Sprint 1, Supabase. Migración remota `20261205045042_initial_schema` y carga inicial del parche `1.94.3.65` (10.628 ítems, 295 estados y 5.460 recetas). En remoto el MCP requirió lotes; el parche se activó después de comprobar todas las referencias y conteos.

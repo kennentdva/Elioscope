@@ -160,19 +160,33 @@ if (latest) {
       return harvest ? { ...base, harvest } : base;
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
-  await writeFile(
-    new URL('professions-index.json', to),
-    JSON.stringify({ version, items: compactItems, recipes: compactRecipes }),
-    'utf8',
-  );
+  const hasOptionalSources = jobsItems.length > 0 || collectibleResources.length > 0 || blueprints.length > 0;
+  const readStagedVersion = async (file) => {
+    try {
+      return JSON.parse(await readFile(new URL(file, to), 'utf8'));
+    } catch {
+      return null;
+    }
+  };
+  const existingProfessions = !hasOptionalSources ? await readStagedVersion('professions-index.json') : null;
+  if (!existingProfessions || existingProfessions.version !== version) {
+    await writeFile(
+      new URL('professions-index.json', to),
+      JSON.stringify({ version, items: compactItems, recipes: compactRecipes }),
+      'utf8',
+    );
+  }
 
   // Stage full tradeable item directory (equipment + resources + consumables) for MarketReview & history names.
   const marketItems = [...itemMeta.values()]
     .map(item => ({ id: item.id, name: item.name, level: item.level }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
-  await writeFile(
-    new URL('market-items.json', to),
-    JSON.stringify({ version, items: marketItems }),
-    'utf8',
-  );
+  const existingMarket = !hasOptionalSources ? await readStagedVersion('market-items.json') : null;
+  if (!existingMarket || existingMarket.version !== version || existingMarket.items?.length <= marketItems.length) {
+    await writeFile(
+      new URL('market-items.json', to),
+      JSON.stringify({ version, items: marketItems }),
+      'utf8',
+    );
+  }
 }

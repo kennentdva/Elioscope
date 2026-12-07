@@ -20,7 +20,6 @@ import {
   Palette as PaletteIcon,
   Pin,
   Receipt,
-  RotateCcw,
   Search,
   Shield,
   SlidersHorizontal,
@@ -29,19 +28,25 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell';
+import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, nameSalida } from './journal-logic';
+import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
+import type { NativeFight } from './combat-native';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Armory, EquipmentIcon, RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
 import {
   exampleCatalog,
   initialWorkspace,
   loadEngine,
+  loadCatalogIndex,
   loadMarketItems,
   legacyBuildId,
   readWorkspace,
   changeWorkspace,
   slotNames,
   type BuildResult,
+  type CatalogIndex,
   type DungeonEntry,
   type IndexItem,
   type MarketItem,
@@ -59,6 +64,7 @@ import {
   hasMatchingTrade,
   importScopedLedger,
   listBuilds,
+  listSetEquipment,
   openBuild,
   buildSolvePayload,
   currency,
@@ -75,6 +81,8 @@ import {
   parseLedgerImport,
   promoteIndexItemToCatalog,
   removeCatalogItem,
+  saveSetProposal,
+  summarizeEquippedSet,
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
@@ -82,6 +90,7 @@ import { buildMarketPriceBook, getTauriBridge, type NativeCombatState } from './
 import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
+import { SetComparison } from './set-comparison';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -117,7 +126,10 @@ function downloadJson(filename: string, payload: unknown) {
 }
 
 export default function Builder() {
-  const [tab, setTab] = useState<Tab>('builder');
+  const [tab, setTab] = useState<Tab>('combat');
+  // Desktop: the window is an orb that opens a radial menu and a panel.
+  const [shellMode, setShellMode] = useState<ShellMode>('panel');
+  const openPanelRef = useRef<(next: Tab) => void>(() => {});
   const [workspace, setWorkspace] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const pendingWrite = useRef<Promise<unknown>>(Promise.resolve());
@@ -132,6 +144,9 @@ export default function Builder() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
+  const [equipmentIndex, setEquipmentIndex] = useState<CatalogIndex | null>(null);
+  const [equipmentIndexError, setEquipmentIndexError] = useState('');
+  const [equipmentIndexAttempt, setEquipmentIndexAttempt] = useState(0);
   const [purchase, setPurchase] = useState(0);
   const [purchaseSlot, setPurchaseSlot] = useState(0);
   const [price, setPrice] = useState('');
@@ -160,6 +175,19 @@ export default function Builder() {
   const [marketItems, setMarketItems] = useState<MarketItem[]>([]);
   const catalogPanel = useRef<HTMLElement>(null);
   const revision = useRef(0);
+  const solvedInput = useRef<string | null>(null);
+  const [savingProposal, setSavingProposal] = useState(false);
+
+  useEffect(() => {
+    if (tab !== 'builder' || equipmentIndex) return;
+    let active = true;
+    loadCatalogIndex().then(index => {
+      if (active) setEquipmentIndex(index);
+    }).catch(error => {
+      if (active) setEquipmentIndexError(errorText(error));
+    });
+    return () => { active = false; };
+  }, [tab, equipmentIndex, equipmentIndexAttempt]);
 
   useEffect(() => {
     if (tab !== 'market' && workspace.records.length === 0) return;
@@ -178,6 +206,10 @@ export default function Builder() {
   useEffect(() => {
     const isDesktop = Boolean(window.__TAURI__?.core);
     setDesktop(isDesktop);
+    if (isDesktop) {
+      setShellMode('orb');
+      document.documentElement.classList.add('desktop-shell');
+    }
     try {
       const stored = localStorage.getItem('elioscope-theme');
       if (stored && Object.hasOwn(palettes, stored)) setPalette(stored as Palette);
@@ -229,7 +261,7 @@ export default function Builder() {
 
       bridge.event
         .listen('combat:focus-tab', () => {
-          if (!cancelled) setTab('combat');
+          if (!cancelled) openPanelRef.current('combat');
         })
         .then(fn => {
           if (cancelled) fn();
@@ -277,6 +309,90 @@ export default function Builder() {
     };
   }, [desktop]);
 
+  // Diario: every finished fight is saved on its own, once; a dungeon badge read
+  // after the fight ended marks it later.
+  const journalingRef = useRef(false);
+  useEffect(() => {
+    if (!ready || !nativeCombat || journalingRef.current) return;
+    if (!journalNeeds(workspace.journal, nativeCombat.fights, workspace.journalLearning)) return;
+    journalingRef.current = true;
+    const fights = nativeCombat.fights;
+    void persist(current => ({ ...current, journal: appendFights(current.journal, fights, current.journalLearning) }), true)
+      .catch(() => undefined)
+      .finally(() => { journalingRef.current = false; });
+    // persist is stable enough for this effect; it reads the stored workspace itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, nativeCombat, workspace.journal, workspace.journalLearning]);
+
+  // Breaking items into Polvo / Esquirlas: saved to the Diario as it happens.
+  const breakingRef = useRef(false);
+  useEffect(() => {
+    if (!ready || !nativeCombat?.breaks?.length || breakingRef.current) return;
+    if (appendBreaks(workspace.breaks, nativeCombat.breaks) === workspace.breaks) return;
+    breakingRef.current = true;
+    const live = nativeCombat.breaks;
+    void persist(current => ({ ...current, breaks: appendBreaks(current.breaks, live) }), true)
+      .catch(() => undefined)
+      .finally(() => { breakingRef.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, nativeCombat, workspace.breaks]);
+
+  const savingDevotion = useRef(false);
+  useEffect(() => {
+    const live = nativeCombat?.devotion;
+    if (!ready || !live?.length || savingDevotion.current) return;
+    const next = appendDevotion(workspace.devotion, live, workspace.journalLearning?.ignored);
+    if (next.length === 0 || next === workspace.devotion) return;
+    savingDevotion.current = true;
+    void persist(current => ({
+      ...current,
+      devotion: appendDevotion(current.devotion, live, current.journalLearning?.ignored),
+    }), true).catch(() => undefined).finally(() => { savingDevotion.current = false; });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, nativeCombat?.devotion, workspace.devotion, workspace.journalLearning?.ignored]);
+
+  // Full detail of each finished fight, compressed apart (see fight-archive.ts).
+  // Saved again when late data arrives (loot, XP, the dungeon badge).
+  const archivedRef = useRef(new Map<string, string>());
+  const [archivedKeys, setArchivedKeys] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    void fightArchiveKeys().then(setArchivedKeys).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!ready || !nativeCombat) return;
+    const ignored = new Set(workspace.journalLearning?.ignored ?? []);
+    const due: { key: string; fight: NativeFight; signature: string }[] = [];
+    for (const fight of nativeCombat.fights) {
+      if (!isJournalable(fight)) continue;
+      const key = fightKey(fight);
+      if (ignored.has(key)) continue;
+      const signature = [fight.endedAt, fight.totalDamage, fight.totalXp, fight.kamas, JSON.stringify(fight.loot), JSON.stringify(fight.consumed), fight.devotionPoints,
+        fight.dungeon?.inDungeon, fight.dungeon?.stasis].join('|');
+      if (archivedRef.current.get(key) === signature) continue;
+      archivedRef.current.set(key, signature);
+      due.push({ key, fight, signature });
+    }
+    if (due.length === 0) return;
+    void saveFightDetails(due)
+      .then(() => setArchivedKeys(previous => new Set([...previous, ...due.map(item => item.key)])))
+      .catch(() => { for (const item of due) archivedRef.current.delete(item.key); });
+  }, [ready, nativeCombat, workspace.journalLearning]);
+
+  // A salida opened from the Diario in the Combate view, with every detail.
+  const [journalStudy, setJournalStudy] = useState<{ label: string; fights: NativeFight[]; focus: string | null } | null>(null);
+  async function studyJournalFights(keys: string[], label: string, focusKey?: string) {
+    const loaded = await loadFightDetails(keys);
+    if (loaded.length === 0) {
+      setMessage('No hay detalle guardado de estos combates (son anteriores a esta versión).');
+      return;
+    }
+    const fights = loaded
+      .map(({ key, fight }) => ({ ...fight, id: `diario:${key}`, live: false, isNew: false }))
+      .sort((a, b) => b.startedAt - a.startedAt);
+    setJournalStudy({ label, fights, focus: focusKey ? `diario:${focusKey}` : null });
+    openPanelRef.current('combat');
+  }
+
   async function toggleAlwaysOnTop() {
     const bridge = window.__TAURI__;
     if (!bridge) return;
@@ -304,22 +420,40 @@ export default function Builder() {
   const catalog = workspace.catalog ?? exampleCatalog;
   const activeBuildId = workspace.activeBuildId ?? legacyBuildId;
   const builds = listBuilds(workspace);
-  const names = new Map(catalog.equipment.map(item => [item.item_id, item.name.es ?? `Objeto ${item.item_id}`]));
+  const names = useMemo(() => new Map([
+    ...(equipmentIndex?.items ?? []).map(item => [item.item_id, item.name] as const),
+    ...catalog.equipment.flatMap(item => item.name.es ? [[item.item_id, item.name.es] as const] : []),
+  ]), [catalog, equipmentIndex]);
   const marketItemNames = new Map(marketItems.map(item => [item.id, item.name]));
-  const graphics = new Map(catalog.equipment.map(item => [item.item_id, item.gfx_id]));
+  const combatPriceBook = tab === 'combat' || tab === 'journal'
+    ? buildMarketPriceBook(
+      workspace.records,
+      new Map([...marketItemNames, ...catalog.equipment.flatMap(item => item.name.es ? [[item.item_id, item.name.es] as const] : [])]),
+      (tab === 'combat' ? catalog : workspace.catalog)?.candidates.map(c => ({ item_id: c.item_id, kamas: c.option.kamas })),
+    )
+    : undefined;
+  const graphics = useMemo(() => new Map([
+    ...(equipmentIndex?.items ?? []).map(item => [item.item_id, item.gfx_id] as const),
+    ...catalog.equipment.flatMap(item => item.gfx_id ? [[item.item_id, item.gfx_id] as const] : []),
+  ]), [catalog, equipmentIndex]);
   const name = (id: number) => names.get(id) ?? marketItemNames.get(id) ?? `Objeto ${id}`;
-  const visible = catalog.candidates.filter(
-    item =>
-      (!slot || item.option.slot === slot)
-      && name(item.item_id).toLocaleLowerCase('es').includes(search.trim().toLocaleLowerCase('es')),
-  );
+  const visible = useMemo(() => tab === 'builder'
+    ? listSetEquipment(workspace.catalog, equipmentIndex, workspace.level, slot, search) : [],
+  [tab, workspace.catalog, equipmentIndex, workspace.level, slot, search]);
+  const equipmentMaxLevel = useMemo(() => (equipmentIndex?.items ?? []).reduce((max, item) => Math.max(max, item.level), 0), [equipmentIndex]);
   const uniqueItems = [...new Map(catalog.candidates.map(item => [item.item_id, item])).values()];
   const selected = result?.build;
+  const equipped = workspace.equipped ?? {};
+  const savedProposal = workspace.savedProposal;
+  const currentSetStats = tab === 'builder'
+    ? summarizeEquippedSet(workspace, workspace.catalog ?? { version: '', candidates: [], equipment: [] }, equipmentIndex) : null;
+  const canCompareProposal = Boolean(selected || (savedProposal
+    && savedProposal.catalogVersion === catalog.version
+    && savedProposal.sample === !workspace.catalog && savedProposal.level === workspace.level));
   const waiting = selected?.items.filter(item => item.source === 'pending_quote').length ?? 0;
   const purchaseSlots = [...new Set(catalog.candidates.filter(item => item.item_id === purchase).map(item => item.option.slot))];
   const currentPurchase = catalog.candidates.find(item => item.item_id === purchase && item.option.slot === purchaseSlot);
   const recentPurchases = workspace.records.filter(record => record.kind === 'purchase').slice(-3).reverse();
-  const availableSlots = [...new Set(catalog.candidates.map(item => item.option.slot))].sort((a, b) => a - b);
   const reviewedCount = workspace.catalog ? new Set(workspace.catalog.candidates.map(c => c.item_id)).size : 0;
 
   const activeAptitudes = [
@@ -360,15 +494,18 @@ export default function Builder() {
     return () => { subscribed = false; };
   }, [workspace.records, activeBuildId]);
 
-  function persist(change: (current: Workspace) => Workspace) {
+  /** `quiet`: background saves (the Diario) keep the optimizer result and the message. */
+  function persist(change: (current: Workspace) => Workspace, quiet = false) {
     revision.current++;
-    setResult(null);
-    setMessage('');
+    if (!quiet) {
+      setResult(null);
+      setMessage('');
+    }
     const commit = pendingWrite.current.then(async () => {
       if (!ready) throw new Error('El almacenamiento local no está disponible. Recarga Elioscope para reintentar.');
       const next = await changeWorkspace(stored => change(normalizeWorkspace(stored)));
       revision.current++;
-      setResult(null);
+      if (!quiet) setResult(null);
       setWorkspace(next);
       setStorage('Guardado en este equipo');
     });
@@ -407,13 +544,19 @@ export default function Builder() {
   }
 
   async function optimize() {
+    if (!workspace.catalog?.candidates.length) {
+      setMessage('Marca al menos una pieza como revisada para que el optimizador pueda usarla.');
+      return;
+    }
     const submitted = revision.current;
+    solvedInput.current = null;
     setBusy(true);
     setMessage('');
     try {
       const payload = buildSolvePayload(workspace, catalog);
       const [next, engine] = await Promise.all([solveInWorker(payload), loadEngine()]);
       if (submitted !== revision.current) return;
+      solvedInput.current = JSON.stringify([catalog.version, !workspace.catalog, payload]);
       setResult(next);
       if (next.build) setResistance(engine.resistancePercent(Math.min(...next.build.stats.resistance)));
     } catch (error) {
@@ -421,6 +564,35 @@ export default function Builder() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function keepProposal(build: NonNullable<BuildResult['build']>) {
+    const expected = solvedInput.current;
+    setSavingProposal(true);
+    try {
+      await persist(current => {
+        const currentCatalog = current.catalog ?? exampleCatalog;
+        if ((current.activeBuildId ?? legacyBuildId) !== activeBuildId
+            || !expected || JSON.stringify([currentCatalog.version, !current.catalog, buildSolvePayload(current, currentCatalog)]) !== expected) {
+          throw new Error('El conjunto cambió. Vuelve a calcular la propuesta antes de guardarla.');
+        }
+        return saveSetProposal(current, currentCatalog, build);
+      }, true);
+      setMessage('Propuesta guardada en este conjunto.');
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setSavingProposal(false);
+    }
+  }
+
+  function setEquipped(position: number, itemId?: number) {
+    update(current => {
+      const next = { ...current.equipped };
+      if (itemId === undefined) delete next[position];
+      else next[position] = itemId;
+      return { ...current, equipped: next };
+    });
   }
 
   async function importCatalog(event: ChangeEvent<HTMLInputElement>) {
@@ -440,18 +612,23 @@ export default function Builder() {
     }
   }
 
-  async function resetCatalog() {
+  async function reviewIndexedEquipment(version: string, item: IndexItem) {
     try {
-      await updateAsync(value => ({ ...value, catalog: null, pins: {}, excluded: [] }));
-      setSlot(0);
-      setPurchase(0);
-      setPurchaseSlot(0);
-      setMessage('Catálogo restablecido al equipo de muestra.');
+      await updateAsync(value => {
+        if (value.catalog && value.catalog.version !== version) {
+          throw new Error('El catálogo revisado corresponde a otro parche. Puedes equipar la pieza y conservar tu catálogo actual.');
+        }
+        const existing = value.catalog?.candidates.filter(candidate => candidate.item_id === item.item_id) ?? [];
+        const missingSlots = item.slot_ids.filter(position => !existing.some(candidate => candidate.option.slot === position));
+        if (!missingSlots.length) return value;
+        const catalog = promoteIndexItemToCatalog(value.catalog, version, { ...item, slot_ids: missingSlots }, null);
+        return { ...value, catalog: { ...catalog, candidates: [...catalog.candidates, ...existing] } };
+      });
+      setMessage(`${item.name} disponible para optimizar. Precio pendiente de cotizar.`);
     } catch (error) {
-      setMessage(`Cambios sin guardar. ${errorText(error)}`);
+      setMessage(errorText(error));
     }
   }
-
   async function promoteExplorerItem(version: string, item: IndexItem, kamas: number | null) {
     try {
       await updateAsync(value => ({ ...value, catalog: promoteIndexItemToCatalog(value.catalog, version, item, kamas) }));
@@ -690,51 +867,133 @@ export default function Builder() {
     setMessage(`Carrera en ${entry.dungeon} guardada en el diario local.`);
   }
 
-  function deleteJournalEntry(id: string) {
-    void persist(current => ({ ...current, journal: current.journal.filter(entry => entry.id !== id) }))
-      .then(() => setMessage('Entrada eliminada del diario local.'))
-      .catch(error => setMessage(`Entrada sin eliminar. ${errorText(error)}`));
+  async function nameJournalSalida(entryIds: string[], name: string, stasis: number) {
+    await persist(current => {
+      const named = nameSalida(current.journal, current.journalLearning, entryIds, name, stasis);
+      return { ...current, journal: named.journal, journalLearning: named.learning };
+    }, true);
+  }
+
+  async function deleteJournalSalida(entryIds: string[]) {
+    const keys = workspace.journal
+      .filter(entry => entryIds.includes(entry.id) && entry.fight_key)
+      .map(entry => entry.fight_key as string);
+    await deleteFightDetails(keys).catch(() => undefined);
+    setArchivedKeys(previous => new Set([...previous].filter(key => !keys.includes(key))));
+    await persist(current => {
+      const removed = deleteSalida(current.journal, current.journalLearning, entryIds);
+      return { ...current, journal: removed.journal, journalLearning: removed.learning };
+    }, true);
   }
 
   function exportJournal() {
-    downloadJson('elioscope-diario.json', { entries: workspace.journal });
+    downloadJson('elioscope-diario.json', { entries: workspace.journal, devotion: workspace.devotion });
     setMessage('Diario de mazmorras exportado.');
   }
 
-  return (
-    <div className="app-shell" data-theme={palette}>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <span className="brand-icon"><Layers3 size={20} /></span>
-            <span>Elioscope</span>
+  const shellSections: ShellSection[] = [
+    { id: 'combat', label: 'Combate', icon: <Activity size={18} />, badge: nativeCombat?.fights.length || undefined },
+    { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
+    { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
+    { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
+    { id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined },
+    { id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined },
+  ];
+  const fightLive = nativeCombat?.reader?.status === 'receiving';
+  const updateWaiting = Boolean(updateStatus && updateStatus.state === 'available' && !updateDismissed);
+
+  /** Grow the window before showing bigger content; shrink it after hiding it. */
+  async function goShell(mode: ShellMode) {
+    const bridge = getTauriBridge();
+    if (!desktop || !bridge) {
+      setShellMode(mode === 'orb' ? 'panel' : mode);
+      return;
+    }
+    const order: Record<ShellMode, number> = { orb: 0, menu: 1, panel: 2 };
+    const call = () => bridge.core.invoke('shell_mode', { mode, onTop: mode !== 'panel' || pinnedOnTop }).catch(() => {});
+    if (order[mode] > order[shellMode]) {
+      await call();
+      setShellMode(mode);
+    } else {
+      setShellMode(mode);
+      requestAnimationFrame(() => void call());
+    }
+  }
+  openPanelRef.current = (next: Tab) => {
+    setTab(next);
+    void goShell('panel');
+  };
+
+  if (desktop && shellMode !== 'panel') {
+    return (
+      <div className="shell-compact" data-theme={palette}>
+        {shellMode === 'orb' ? (
+          <div className="orb-window">
+            <Orb
+              live={fightLive}
+              alert={updateWaiting}
+              draggable
+              title={updateWaiting ? 'Elioscope · hay una actualización' : fightLive ? 'Elioscope · combate en curso' : 'Elioscope'}
+              onActivate={() => void goShell('menu')}
+            />
           </div>
-          <span className="topbar-divider" />
+        ) : (
+          <RadialMenu
+            sections={shellSections}
+            active={tab}
+            live={fightLive}
+            alert={updateWaiting}
+            onPick={id => openPanelRef.current(id as Tab)}
+            onClose={() => void goShell('orb')}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const activeSection = shellSections.find(section => section.id === tab);
+
+  return (
+    <div className={desktop ? 'app-shell framed' : 'app-shell'} data-theme={palette}>
+      {!desktop && shellMode === 'menu' && (
+        <RadialMenu
+          floating
+          sections={shellSections}
+          active={tab}
+          live={fightLive}
+          onPick={id => { setTab(id as Tab); setShellMode('panel'); }}
+          onClose={() => setShellMode('panel')}
+        />
+      )}
+      <header className="topbar" data-tauri-drag-region>
+        <div className="topbar-inner" data-tauri-drag-region>
+          <Orb
+            size={40}
+            live={fightLive}
+            alert={updateWaiting}
+            title={desktop ? 'Recoger en el orbe' : 'Secciones'}
+            onActivate={() => void (desktop ? goShell('orb') : setShellMode('menu'))}
+          />
+          <div className="panel-title" data-tauri-drag-region>
+            {activeSection?.icon}
+            <span data-tauri-drag-region>{activeSection?.label ?? 'Elioscope'}</span>
+          </div>
           <nav className="tabs" role="tablist" aria-label="Secciones de Elioscope">
-            <button type="button" role="tab" aria-selected={tab === 'builder'} className={tab === 'builder' ? 'tab active' : 'tab'} onClick={() => setTab('builder')}>
-              <Swords size={14} /> <span>Constructor</span>
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'catalog'} className={tab === 'catalog' ? 'tab active' : 'tab'} onClick={() => setTab('catalog')}>
-              <Compass size={14} /> <span>Catálogo 1.94</span>
-              {reviewedCount > 0 && <span className="tab-badge">{reviewedCount}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'professions'} className={tab === 'professions' ? 'tab active' : 'tab'} onClick={() => setTab('professions')}>
-              <Hammer size={14} /> <span>Oficios</span>
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'market'} className={tab === 'market' ? 'tab active' : 'tab'} onClick={() => setTab('market')}>
-              <Receipt size={14} /> <span>Libro y Logs</span>
-              {workspace.records.length > 0 && <span className="tab-badge">{workspace.records.length}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'combat'} className={tab === 'combat' ? 'tab active' : 'tab'} onClick={() => setTab('combat')}>
-              <Activity size={14} /> <span>Combate</span>
-              {nativeCombat && nativeCombat.fights.length > 0 && (
-                <span className="tab-badge">{nativeCombat.fights.length}</span>
-              )}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'journal'} className={tab === 'journal' ? 'tab active' : 'tab'} onClick={() => setTab('journal')}>
-              <BookOpen size={14} /> <span>Diario</span>
-              {workspace.journal.length > 0 && <span className="tab-badge">{workspace.journal.length}</span>}
-            </button>
+            {shellSections.map(section => (
+              <button
+                key={section.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === section.id}
+                aria-label={section.label}
+                title={section.label}
+                className={tab === section.id ? 'tab active' : 'tab'}
+                onClick={() => setTab(section.id as Tab)}
+              >
+                {section.icon}
+                {section.badge ? <span className="tab-badge">{section.badge}</span> : null}
+              </button>
+            ))}
           </nav>
           <label className="theme-picker"><PaletteIcon size={17} /><span className="sr-only">Paleta</span>
             <select aria-label="Paleta" value={palette} onChange={event => changePalette(event.target.value as Palette)}>
@@ -783,7 +1042,7 @@ export default function Builder() {
               </button>
             </>
           )}
-          <span className="storage"><CircleDot size={13} /> {storage}</span>
+          <span className="storage" title={storage}><CircleDot size={13} /></span>
         </div>
       </header>
 
@@ -853,8 +1112,9 @@ export default function Builder() {
           <>
             <div className="intro">
               <div>
-                <div className="version">WAKFU <span /> {catalog.version}</div>
+                <div className="version">WAKFU <span /> {workspace.catalog?.version ?? equipmentIndex?.version ?? 'Catálogo local'}</div>
                 <h1>Constructor táctico</h1>
+                <div className="set-heading-fields">
                 <label className="set-name">
                   <span>Nombre del conjunto</span>
                   <input
@@ -869,10 +1129,17 @@ export default function Builder() {
                     onBlur={() => setTitleFocused(false)}
                   />
                 </label>
+                <NumberField label="Nivel del conjunto" value={workspace.level} min={1} max={999} change={level => update(value => ({ ...value, level: level ?? 1 }))} />
+                </div>
               </div>
-              <button className="button primary" type="button" onClick={optimize} disabled={!ready || busy || recording}>
-                {busy ? <RunningJalato /> : <Sparkles size={17} />} {busy ? 'Calculando…' : 'Optimizar conjunto'} <ArrowUpRight size={16} />
-              </button>
+              <div className="heading-actions">
+                <button className="button secondary" type="button" onClick={() => filterSlot(0)}>
+                  <Search size={16} /> Elegir equipo
+                </button>
+                <button className="button primary" type="button" onClick={optimize} disabled={!ready || busy || recording}>
+                  {busy ? <RunningJalato /> : <Sparkles size={17} />} {busy ? 'Calculando…' : 'Optimizar conjunto'} <ArrowUpRight size={16} />
+                </button>
+              </div>
             </div>
 
 
@@ -880,33 +1147,29 @@ export default function Builder() {
         )}
 
         <p className="notice" role="status">
-          {message || (tab === 'builder' && !workspace.catalog
-            ? 'Modo de prueba · Equipo del Jalató Real con condiciones simuladas. Usa la pestaña Catálogo 1.94 o importa un catálogo revisado.'
-            : '')}
+          {message}
         </p>
 
         {tab === 'builder' && (
           <div className="columns builder-columns">
-            <Armory title={workspace.title} level={workspace.level} pins={workspace.pins} items={selected?.items ?? []}
+            <Armory title={workspace.title} level={workspace.level} pins={workspace.pins} equipped={equipped} items={selected?.items}
               activeSlot={slot} busy={busy} name={name} graphics={graphics} onSlot={filterSlot} />
             <section className="panel catalog" ref={catalogPanel} tabIndex={-1} aria-label="Equipo para el conjunto">
               <div className="section-heading">
                 <div>
                   <h2><Layers3 size={19} /> Catálogo</h2>
-                  <p>{formatCount(visible.length, 'variante de equipo', 'variantes de equipo')}</p>
+                  <p>{equipmentIndex ? `${fmt(equipmentIndex.items.length)} piezas del catálogo · hasta nivel ${equipmentMaxLevel}` : 'Equipo del catálogo local'}</p>
                 </div>
                 <div className="heading-actions">
-                  {workspace.catalog && (
-                    <button type="button" className="button ghost" onClick={resetCatalog} disabled={busy || recording}>
-                      <RotateCcw size={15} /> Usar muestra
-                    </button>
-                  )}
                   <label className="button secondary import">
                     <ArrowDownToLine size={16} /> <span>Importar catálogo</span>
                     <input type="file" accept=".json,application/json" onChange={importCatalog} aria-label="Importar catálogo revisado" />
                   </label>
                 </div>
               </div>
+              {equipmentIndex && reviewedCount === 0 && (
+                <p className="callout"><strong>Equipar</strong> registra la pieza en tu set. <strong>Verificar</strong> la habilita para optimizar cuando hayas comprobado sus condiciones en Wakfu.</p>
+              )}
               <div className="catalog-filter">
                 <label className="search">
                   <Search size={17} />
@@ -914,36 +1177,51 @@ export default function Builder() {
                 </label>
                 <select aria-label="Filtrar por ranura" value={slot} onChange={event => setSlot(Number(event.target.value))}>
                   <option value={0}>Todas las ranuras</option>
-                  {availableSlots.map(id => <option key={id} value={id}>{slotNames[id]}</option>)}
+                  {Object.entries(slotNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </div>
+              {equipmentIndexError && (
+                <p className="callout">{equipmentIndexError} <button type="button" className="button secondary compact" onClick={() => {
+                  setEquipmentIndexError('');
+                  setEquipmentIndexAttempt(attempt => attempt + 1);
+                }}>Reintentar</button></p>
+              )}
+              {!equipmentIndex && !equipmentIndexError && <p className="notice">Cargando catálogo de Wakfu…</p>}
               <div className="item-list">
                 {visible.slice(0, 100).map((item, index) => {
-                  const id = item.item_id;
-                  const position = item.option.slot;
+                  const id = item.id;
+                  const position = item.slot;
                   const owned = workspace.inventory[id] ?? 0;
                   const pinned = workspace.pins[position] === id;
                   const excluded = workspace.excluded.includes(id);
-                  const minimum = Math.min(...item.option.stats.resistance);
+                  const minimum = Math.min(...item.stats.resistance);
+                  const publicItem = item.publicItem;
                   return (
                     <div className="item" key={`${id}-${position}-${index}`}>
                       <div className="item-icon"><EquipmentIcon itemId={id} slot={position} graphic={graphics.get(id)} /></div>
                       <div className="item-info">
-                        <strong>{name(id)}</strong>
-                        <small>{slotNames[position]} · Nv. {item.option.required_level}</small>
+                        <strong>{item.name}</strong>
+                        <small>{slotNames[position]} · Nv. {item.level}{item.level > workspace.level ? ' · Supera el nivel del set' : ''}</small>
                         <div className="item-stats">
-                          {item.option.stats.ap !== 0 && <span>{item.option.stats.ap > 0 ? '+' : ''}{item.option.stats.ap} PA</span>}
-                          {item.option.stats.mp !== 0 && <span>{item.option.stats.mp > 0 ? '+' : ''}{item.option.stats.mp} PM</span>}
+                          {item.stats.ap !== 0 && <span>{item.stats.ap > 0 ? '+' : ''}{item.stats.ap} PA</span>}
+                          {item.stats.mp !== 0 && <span>{item.stats.mp > 0 ? '+' : ''}{item.stats.mp} PM</span>}
                           {minimum !== 0 && <span>{minimum > 0 ? '+' : ''}{minimum} res.</span>}
-                          {item.option.stats.critical !== 0 && <span>{item.option.stats.critical > 0 ? '+' : ''}{item.option.stats.critical}% crítico</span>}
+                          {item.stats.critical !== 0 && <span>{item.stats.critical > 0 ? '+' : ''}{item.stats.critical}% crítico</span>}
                         </div>
                       </div>
                       <div className="item-actions">
+                        <button type="button" className="button secondary compact" aria-pressed={equipped[position] === id}
+                          disabled={!ready || busy} title="Registrar en tu equipo actual"
+                          aria-label={`Equipar ${name(id)} en ${slotNames[position]}`}
+                          onClick={() => setEquipped(position, id)}>
+                          {equipped[position] === id ? 'Equipado' : 'Equipar'}
+                        </button>
                         <OwnedInput
                           label={`Copias de ${name(id)}`}
                           value={owned}
                           change={count => update(value => ({ ...value, inventory: { ...value.inventory, [id]: count } }))}
                         />
+                        {item.reviewed ? <>
                         <button
                           type="button"
                           className="icon-button"
@@ -973,11 +1251,19 @@ export default function Builder() {
                         >
                           <Ban size={16} />
                         </button>
+                        </> : publicItem && equipmentIndex && (
+                          <button type="button" className="button ghost compact" disabled={!ready || busy}
+                            title="Confirma que verificaste la pieza en Wakfu y que se puede usar sin condiciones adicionales."
+                            aria-label={`Verificar ${item.name} para el optimizador`}
+                            onClick={() => void reviewIndexedEquipment(equipmentIndex.version, publicItem)}>
+                            Verificar
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
-                {!visible.length && <p className="empty">No hay piezas que coincidan con los filtros.</p>}
+                {!visible.length && (equipmentIndex || equipmentIndexError) && <p className="empty">No hay piezas que coincidan con los filtros.</p>}
                 {visible.length > 100 && <p className="empty">Se muestran 100 variantes. Usa los filtros para acotar la lista.</p>}
               </div>
             </section>
@@ -991,9 +1277,11 @@ export default function Builder() {
               <Stat wide icon={<Coins size={15} />} label="Gasto confirmado" value={currency(ledger.setSpent)} detail="Compras de este conjunto" />
             </div>
 
+            <SetComparison equipped={equipped} current={currentSetStats} proposal={selected ?? savedProposal}
+              compatible={canCompareProposal} name={name} onRemove={position => setEquipped(position)} />
+
             <section className="panel goals-panel" aria-label="Metas, aptitudes y presupuesto">
               <div className="goals">
-                <NumberField label="Nivel" value={workspace.level} min={1} max={999} change={level => update(value => ({ ...value, level: level ?? 1 }))} />
                 <NumberField label="PA objetivo" value={workspace.ap} max={99} change={ap => update(value => ({ ...value, ap: ap ?? 0 }))} />
                 <NumberField label="PM objetivo" value={workspace.mp} max={99} change={mp => update(value => ({ ...value, mp: mp ?? 0 }))} />
                 <NumberField label="Crítico (%)" value={workspace.critical} max={100} change={critical => update(value => ({ ...value, critical: critical ?? 0 }))} />
@@ -1022,8 +1310,15 @@ export default function Builder() {
                 <div className="section-heading">
                   <div>
                     <h2><Swords size={19} /> Conjunto propuesto</h2>
-                    <p>{selected ? formatCount(selected.items.length, 'pieza equipada', 'piezas equipadas') : 'Resultado del optimizador'}</p>
+                    <p>{selected ? formatCount(selected.items.length, 'pieza propuesta', 'piezas propuestas')
+                      : savedProposal ? 'Propuesta guardada en este conjunto' : 'Resultado del optimizador'}</p>
                   </div>
+                  {selected && (
+                    <button type="button" className="button secondary compact" disabled={busy || savingProposal}
+                      onClick={() => void keepProposal(selected)}>
+                      {savingProposal ? 'Guardando…' : 'Guardar propuesta'}
+                    </button>
+                  )}
                 </div>
                 {aptitudeWarnings.length > 0 && selected && (
                   <p className="callout" role="note">
@@ -1073,7 +1368,7 @@ export default function Builder() {
                       <p>
                         {result?.status === 'limit_reached'
                           ? 'No se encontró un conjunto antes del límite.'
-                          : 'Ajusta tus metas y pulsa Optimizar conjunto.'}
+                          : savedProposal ? 'Consulta la propuesta guardada en Comparar equipo.' : 'Ajusta tus metas y pulsa Optimizar conjunto.'}
                       </p>
                     )}
                   </div>
@@ -1203,31 +1498,54 @@ export default function Builder() {
           <CombatAnalyzer
             desktop={desktop}
             nativeState={nativeCombat}
-            priceBook={(() => {
-              const idNames = new Map<number, string>();
-              for (const eq of catalog.equipment) {
-                if (eq.name.es) idNames.set(eq.item_id, eq.name.es);
-              }
-              for (const item of marketItems) {
-                if (!idNames.has(item.id)) idNames.set(item.id, item.name);
-              }
-              return buildMarketPriceBook(
-                workspace.records,
-                idNames,
-                catalog.candidates.map(c => ({ item_id: c.item_id, kamas: c.option.kamas })),
-              );
-            })()}
+            priceBook={combatPriceBook}
             onNativeStateChange={setNativeCombat}
             onStatus={setMessage}
-            onSaveToJournal={addJournalEntry}
+            study={journalStudy}
+            onExitStudy={() => setJournalStudy(null)}
           />
         )}
 
         {tab === 'journal' && (
           <DungeonJournal
             entries={workspace.journal}
+            priceBook={combatPriceBook}
+            breaks={workspace.breaks}
+            devotion={workspace.devotion}
+            learning={workspace.journalLearning}
             onAdd={addJournalEntry}
-            onDelete={deleteJournalEntry}
+            onName={nameJournalSalida}
+            onDelete={deleteJournalSalida}
+            onTellLevel={async (name, level, at) => {
+              await persist(current => ({ ...current, journalLearning: tellLevel(current.journalLearning, name, level, at) }), true);
+            }}
+            archived={archivedKeys}
+            onStudy={(keys, label, focus) => void studyJournalFights(keys, label, focus)}
+            usage={fightArchiveUsage}
+            rows={allRows}
+            onClear={async (range, what) => {
+              const details = what.detail || what.salidas ? await deleteFightDetailsBetween(range.from, range.to) : 0;
+              let fights = 0;
+              let removedBreaks = 0;
+              let removedDevotion = 0;
+              if (what.salidas || what.breaks || what.devotion) {
+                await persist(current => {
+                  const cleared = clearHistory(current.journal, current.journalLearning, current.breaks, range, what, current.devotion);
+                  fights = cleared.removedFights;
+                  removedBreaks = cleared.removedBreaks;
+                  removedDevotion = cleared.removedDevotion;
+                  return { ...current, journal: cleared.journal, journalLearning: cleared.learning, breaks: cleared.breaks, devotion: cleared.devotion };
+                }, true);
+              }
+              setArchivedKeys(await fightArchiveKeys());
+              const parts = [
+                what.salidas ? `${fights} combates del Diario` : '',
+                details ? `el detalle de ${details} combates` : '',
+                what.breaks ? `${removedBreaks} registros de rotura` : '',
+                what.devotion ? `${removedDevotion} avisos de Devoción` : '',
+              ].filter(Boolean);
+              return parts.length ? `Borrado: ${parts.join(', ')}.` : 'No había nada en ese periodo.';
+            }}
             onExport={exportJournal}
           />
         )}

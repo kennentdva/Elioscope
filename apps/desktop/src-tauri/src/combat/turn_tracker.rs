@@ -79,22 +79,46 @@ static RESIST_CHANGE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SUBJECT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?):\s").expect("valid regex"));
-static TURN_END: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"secondes?\s+report[ée]es?\s+pour\s+le\s+tour\s+suivant|Passe\s+son\s+tour")
+static RETURNED_SECONDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([0-9]+)\s+secondes?\s+report[ée]es?\s+pour\s+le\s+tour\s+suivant\.?$")
         .expect("valid regex")
 });
+static MISSED_TURN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"Passe\s+son\s+tour").expect("valid regex"));
 static COMBAT_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^Combat\s+termin[ée]\b").expect("valid regex"));
 static XP_GAINED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\+([0-9][0-9\s.,]*)\s+points\s+d'XP\b").expect("valid regex"));
 static XP_LEVELS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\+([0-9]+)\s+(?:nivel|niveles|level|levels|niveau|niveaux)\b").expect("valid regex"));
+static XP_NEXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:Próximo\s+nivel\s+en|Next\s+level\s+in|Prochain\s+niveau\s+(?:dans|à))\s*:?\s*([0-9][0-9\s.,]*)").expect("valid regex")
+});
+static ITEMS_DESTROYED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^Vous\s+avez\s+détruit\s+([0-9]+)\s+objets\s+et\s+obtenu\s+([0-9]+)\s+ressources").expect("valid regex")
+});
+static ITEMS_WAITING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^Vous\s+avez\s+([0-9]+)\s+nouveaux\s+objets\s+en\s+attente\s*:\s*(.+?)\.?$").expect("valid regex")
+});
+static LEVEL_TOTAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?)\s+a\s+gagné\s+un\s+niveau\s+\(total\s*:\s*([0-9]+)\)").expect("valid regex")
+});
 static XP_EARNER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?)\s*:\s*\+[0-9]").expect("valid regex"));
 static KO_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?)\s+est\s+hors-combat\b").expect("valid regex"));
 static LOOT_PICKED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Vous\s+avez\s+ramass[ée]\s+([0-9][0-9\s.,]*)\s*x\s+(.+?)\s*\.?$").expect("valid regex"));
+static ITEM_USED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Vous venez d'utiliser\s*:\s*(.+?)\s*\.?$").expect("valid regex"));
+static ITEM_LOST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Vous avez perdu\s+([0-9][0-9\s.,]*)\s*x\s+(.+?)\s*\.?$").expect("valid regex"));
+static PARTY_JOIN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?) a rejoint le groupe\.?$").expect("valid regex"));
+static PARTY_LOGOUT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?) vient de quitter notre monde\.?$").expect("valid regex"));
+static DEVOTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\+([0-9][0-9\s.,]*)\s+pts?\.?\s+de citoyenneté\s+\(Dévotion\)\.?$").expect("valid regex"));
 static KAMAS_WON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Vous\s+avez\s+gagn[ée]\s+([0-9][0-9\s.,]*)\s+kamas?").expect("valid regex"));
 static CHALLENGE_OK: LazyLock<Regex> =
@@ -311,11 +335,52 @@ impl TurnTracker {
 
         if let Some(game) = GAME_PREFIX.captures(line) {
             let body = game.get(1).map_or("", |m| m.as_str()).trim();
+            if let Some(points) = DEVOTION.captures(body) {
+                self.recorder.devotion(parse_amount(&points[1]));
+                return None;
+            }
+            if let Some(member) = PARTY_JOIN.captures(body) {
+                self.recorder.party_join(member[1].trim());
+                return None;
+            }
+            if body.trim_end_matches('.') == "Vous ne faites plus partie d'un groupe" {
+                self.recorder.party_leave(None);
+                return None;
+            }
+            if let Some(member) = PARTY_LOGOUT.captures(body) {
+                self.recorder.party_leave(Some(member[1].trim()));
+                return None;
+            }
+            if let Some(item) = ITEM_USED.captures(body) {
+                self.recorder.consumed(item[1].trim(), 0, 1);
+                return None;
+            }
+            if let Some(item) = ITEM_LOST.captures(body) {
+                self.recorder.consumed(item[2].trim(), parse_amount(&item[1]), 0);
+                return None;
+            }
             if let Some(loot) = LOOT_PICKED.captures(body) {
                 let qty = parse_amount(&loot[1]);
                 let name = loot[2].trim();
                 if qty > 0 && !name.is_empty() {
                     self.recorder.loot(Some((name, qty)));
+                }
+                return None;
+            }
+            if let Some(c) = ITEMS_DESTROYED.captures(body) {
+                self.recorder.destroyed(parse_amount(&c[1]), parse_amount(&c[2]));
+                return None;
+            }
+            if let Some(c) = ITEMS_WAITING.captures(body) {
+                let qty = parse_amount(&c[1]);
+                if qty > 0 {
+                    self.recorder.waiting(c[2].trim(), qty);
+                }
+                return None;
+            }
+            if let Some(c) = LEVEL_TOTAL.captures(body) {
+                if let Ok(level) = c[2].parse::<u32>() {
+                    self.recorder.level_total(c[1].trim(), level);
                 }
                 return None;
             }
@@ -327,11 +392,17 @@ impl TurnTracker {
                 return None;
             }
             if let Some(c) = CHALLENGE_OK.captures(body) {
-                self.recorder.add_challenge(c[1].trim(), true);
+                self.recorder.add_challenge(c[1].trim(), true, Default::default());
                 return None;
             }
             if let Some(c) = CHALLENGE_FAIL.captures(body) {
-                self.recorder.add_challenge(c[1].trim(), false);
+                let turn_of = self.turn.as_ref().map(|t| t.character_name.clone());
+                let moment = super::fight_recap::ChallengeMoment {
+                    spell: turn_of.as_ref().and_then(|name| self.last_spell.get(name).cloned()),
+                    ally_turn: turn_of.as_deref().is_some_and(|name| self.is_ally(name)),
+                    turn_of,
+                };
+                self.recorder.add_challenge(c[1].trim(), false, moment);
                 return None;
             }
             return None;
@@ -350,7 +421,16 @@ impl TurnTracker {
             self.end_fight();
             return None;
         }
-        if TURN_END.is_match(message) {
+        if let Some(returned) = RETURNED_SECONDS.captures(message) {
+            if let Some(turn) = &self.turn
+                && let Ok(seconds) = returned[1].parse()
+            {
+                self.recorder.returned_seconds(&turn.character_name, turn.turn_id, seconds);
+            }
+            self.close_turn();
+            return None;
+        }
+        if MISSED_TURN.is_match(message) {
             self.close_turn();
             return None;
         }
@@ -361,7 +441,8 @@ impl TurnTracker {
                 .captures(message)
                 .and_then(|c| c[1].parse::<u32>().ok())
                 .unwrap_or(0);
-            self.recorder.victory(earner.as_deref(), xp_amount, levels);
+            let next = XP_NEXT.captures(message).map(|c| parse_amount(&c[1]));
+            self.recorder.victory(earner.as_deref(), xp_amount, levels, next);
             return None;
         }
         if let Some(ko_cap) = KO_LINE.captures(message) {
@@ -777,6 +858,105 @@ impl TurnTracker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn counts_devotion_inside_a_fight_and_preserves_positive_points_outside() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            "02:28:15,000 - [Información (combate)] Objetivo: -100 PdV (Fuego)",
+            "02:28:18,000 - [Game Log] +5 citizenship points (Devotion).",
+            "02:28:19,542 - [FIGHT] End fight",
+            "02:29:23,953 - [Información (juego)] +10 pts de ciudadanía (Devoción).",
+            "02:29:24,100 - [Información (juego)] -10 pts de ciudadanía (Desobediencia).",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let summary = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(summary["fights"][0]["devotionPoints"], 5);
+        let outside = summary["devotion"].as_array().unwrap();
+        assert_eq!(outside.len(), 1);
+        assert_eq!(outside[0]["points"], 10);
+    }
+
+    #[test]
+    fn records_returned_seconds_only_for_a_known_turn_and_includes_zero_seconds() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            "21:23:45,000 - [Información (combate)] 40 segundos devueltos para el siguiente turno.",
+            "21:23:46,000 - [Información (combate)] Personaje lanza el hechizo Talaso.",
+            "21:23:47,000 - [Información (combate)] 22 segundos devueltos para el siguiente turno.",
+            "21:23:47,020 - [Información (combate)] 22 segundos devueltos para el siguiente turno.",
+            "21:23:48,000 - [Fight Log] Personaje casts Talaso.",
+            "21:23:49,000 - [Fight Log] 0 seconds carried over to the next turn.",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let summary = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(summary["fights"][0]["fighters"][0]["turnPace"], serde_json::json!({"seconds":22,"turns":2}));
+    }
+
+    #[test]
+    fn tracks_logged_party_members_without_attacks_and_removes_leavers_from_future_fights() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            "18:00:00,000 - [Información (juego)] Personaje Uno se ha unido al grupo.",
+            "18:00:01,000 - [Game Log] Personaje Dos has joined the group.",
+            "18:00:02,000 - [Información (combate)] Objetivo: -100 PdV (Fuego)",
+            "18:00:03,000 - [Información (juego)] Personaje Uno (cuenta#123) acaba de salir de nuestro mundo.",
+            "18:00:04,000 - [FIGHT] End fight",
+            "18:00:05,000 - [Información (combate)] Objetivo: -100 PdV (Fuego)",
+            "18:00:06,000 - [FIGHT] End fight",
+            "18:00:07,000 - [Información (juego)] Ya no formas parte de un grupo.",
+            "18:00:08,000 - [Información (combate)] Objetivo: -100 PdV (Fuego)",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let summary = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(summary["fights"][2]["party"], serde_json::json!(["Personaje Uno", "Personaje Dos"]));
+        assert_eq!(summary["fights"][1]["party"], serde_json::json!(["Personaje Dos"]));
+        assert_eq!(summary["fights"][0]["party"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn tracks_item_use_and_inventory_losses_without_counting_use_as_a_loss() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            "02:05:28,700 - [Información (combate)] Objetivo: -120 PdV (Fuego)",
+            "02:05:28,820 - [Información (juego)] Acabas de utilizar: Semilla de plantala",
+            "02:05:31,547 - [Información (juego)] Has perdido 1x Semilla de plantala .",
+            "02:05:34,757 - [Información (juego)] Has perdido 1x Semilla de plantala .",
+            "02:05:36,000 - [Game Log] You have lost 2x Seed.",
+            "02:05:37,000 - [FIGHT] End fight",
+            "02:05:38,000 - [Información (juego)] Acabas de utilizar: Bibliotransporte",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let summary = tracker.recorder.to_json(&icons, false, None);
+        let items = summary["fights"][0]["consumed"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["uses"], 1);
+        assert_eq!(items[0]["quantity"], 2);
+        assert_eq!(items[1]["quantity"], 2);
+        assert_eq!(items[2]["name"], "Bibliotransporte");
+        assert_eq!(items[2]["quantity"], 0);
+    }
+
+    #[test]
+    fn dungeon_badge_marks_the_fight_and_a_missed_read_never_unmarks_it() {
+        let mut recorder = super::FightRecorder::default();
+        recorder.start(Some("1".into()));
+        let id = recorder.current_fight_id().unwrap();
+        assert!(!recorder.in_dungeon(id));
+        assert!(recorder.set_dungeon(id, true, Some(5)));
+        assert!(!recorder.set_dungeon(id, false, None), "covered badge keeps the dungeon");
+        assert!(!recorder.set_dungeon(id, true, None), "unread digit keeps the stasis");
+        assert!(recorder.in_dungeon(id));
+        assert!(!recorder.set_dungeon(999, true, Some(1)));
+    }
+
     /// Replays the real Wakfu log of this PC and lists damage to foes that no ally got.
     /// Run with `cargo test unattributed_damage_on_this_pc -- --ignored --nocapture`.
     #[test]
@@ -1042,6 +1222,67 @@ mod tests {
             .unwrap();
         assert_eq!(lena["isAlly"], true);
         assert_eq!(lena["damage"], 15400);
+    }
+
+    #[test]
+    fn a_failed_challenge_remembers_whose_turn_it_was() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            " INFO 19:04:40,000 - [_FL_] fightId=901 Belicron breed : 20 [1] isControlledByAI=false",
+            " INFO 19:04:40,010 - [_FL_] fightId=901 Mekabra breed : 4921 [-1] isControlledByAI=true",
+            " INFO 19:04:45,000 - [Información (combate)] Belicron lanza el hechizo Aquilón.",
+            " INFO 19:04:46,014 - [Información (combate)] Belicron: es empujado 5 casillas",
+            " INFO 19:04:48,539 - [Información (juego)] No se ha superado el reto Nómada.",
+            " INFO 19:04:50,000 - [Información (juego)] Se ha superado el reto Arquero.",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let challenges = json["fights"][0]["challenges"].as_array().unwrap();
+        let nomada = challenges.iter().find(|c| c["name"] == "Nómada").unwrap();
+        assert_eq!(nomada["passed"], false);
+        assert_eq!(nomada["turnOf"], "Belicron");
+        assert_eq!(nomada["spell"], "Aquilón");
+        assert_eq!(nomada["allyTurn"], true);
+        let arquero = challenges.iter().find(|c| c["name"] == "Arquero").unwrap();
+        assert!(arquero["turnOf"].is_null());
+    }
+
+    #[test]
+    fn reads_level_reached_xp_to_next_and_breaking_without_stealing_fight_loot() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 01:38:00,100 - [_FL_] fightId=900 Belicron breed : 20 [1] isControlledByAI=false",
+            " INFO 01:38:00,110 - [_FL_] fightId=900 Jalató breed : 4921 [-1] isControlledByAI=true",
+            " INFO 01:38:10,000 - [Información (combate)] Jalató: -1.000 PdV (Agua)",
+            " INFO 01:38:54,837 - [Información (combate)] Belicron: +41.075.029 puntos de XP.  +1 nivel. Próximo nivel en: 70.511.423.",
+            " INFO 01:38:54,840 - [Información (juego)] Belicron ha ganado un nivel, (total: 31)",
+            " INFO 01:38:54,900 - [Información (combate)] Combate terminado, haz clic aquí para abrir la pantalla de fin de combate.",
+            " INFO 01:38:55,000 - [Información (juego)] Has recogido 3x Piel de jalató .",
+            // Breaking right after the fight, inside the late-loot window.
+            " INFO 01:38:56,260 - [Información (juego)] Has recogido 6x Esquirlas .",
+            " INFO 01:38:56,260 - [Información (juego)] Tienes 2 nuevos objetos en espera: Polvo.",
+            " INFO 01:38:56,261 - [Información (juego)] Has destruido 5 objetos y has conseguido 8 recursos",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fight = &json["fights"][0];
+        let belicron = fight["fighters"].as_array().unwrap().iter().find(|f| f["name"] == "Belicron").unwrap();
+        assert_eq!(belicron["levelsGained"], 1);
+        assert_eq!(belicron["level"], 31);
+        assert_eq!(belicron["xpToNext"], 70_511_423u64);
+        let loot: Vec<String> = fight["loot"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(loot, vec!["Piel de jalató".to_string()], "breaking results are not fight loot");
+        let breaks = json["breaks"].as_array().unwrap();
+        assert_eq!(breaks.len(), 1);
+        assert_eq!(breaks[0]["objects"], 5);
+        assert_eq!(breaks[0]["resources"], 8);
+        let total: u64 = breaks[0]["items"].as_array().unwrap().iter().map(|i| i["quantity"].as_u64().unwrap()).sum();
+        assert_eq!(total, 8);
     }
 
     #[test]

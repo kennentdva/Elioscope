@@ -6,6 +6,7 @@
 //! - Hybrid Cloud/Local Ankama spell, class, and item icons
 
 use regex::Regex;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -14,6 +15,7 @@ use super::icons::IconCatalog;
 use super::saved_fights::now_ms;
 
 const MAX_FIGHTS: usize = 35;
+const MAX_DEVOTION_NOTICES: usize = 300;
 const LATE_LOOT_MS: i64 = 3000;
 
 pub const ELEMENTS: [&str; 7] = ["Feu", "Eau", "Terre", "Air", "Neutre", "Lumière", "Stasis"];
@@ -100,6 +102,7 @@ impl TurnRecord {
 #[derive(Debug, Clone)]
 struct TurnRecord {
     turn_id: u64,
+    returned_seconds: Option<u32>,
     spells: Vec<SpellCast>,
     /// DoTs, indirect damage, poisons, glyphs not tied to a spell cast this turn.
     others: Vec<(String, u64, Option<String>)>,
@@ -118,7 +121,33 @@ struct FighterRecord {
     kills: u32,
     xp: u64,
     levels_gained: u32,
+    /// XP still missing for the next level, after this fight.
+    xp_to_next: Option<u64>,
+    /// Level reached, when the log announced a level-up ("total: N").
+    level: Option<u32>,
 }
+
+/// Items broken into Polvo / Esquirlas, outside fights.
+#[derive(Debug, Clone)]
+struct BreakRecord {
+    at: i64,
+    objects: u64,
+    resources: u64,
+    items: Vec<(String, u64)>,
+}
+
+/// A pick-up seen in the last moments: it can turn out to come from breaking items.
+#[derive(Debug, Clone)]
+struct Pickup {
+    clock: Option<i64>,
+    name: String,
+    quantity: u64,
+    fight: Option<u64>,
+}
+
+const MAX_BREAKS: usize = 300;
+/// Pick-ups this close before "you destroyed N items" are its result.
+const BREAK_WINDOW_MS: i64 = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Support {
@@ -137,6 +166,19 @@ pub struct EnemyEntry {
 pub struct ChallengeEntry {
     pub name: String,
     pub passed: bool,
+    /// When it failed: whose turn it was and the last spell of that fighter.
+    /// The log doesn't name who broke it; this is the moment it broke.
+    pub turn_of: Option<String>,
+    pub spell: Option<String>,
+    pub ally_turn: bool,
+}
+
+/// Who was playing when a challenge broke.
+#[derive(Debug, Clone, Default)]
+pub struct ChallengeMoment {
+    pub turn_of: Option<String>,
+    pub spell: Option<String>,
+    pub ally_turn: bool,
 }
 
 fn add_to(list: &mut Vec<(String, u64)>, label: String, amount: u64) {
@@ -168,6 +210,7 @@ impl FighterRecord {
         if self.turns.last().is_none_or(|t| t.turn_id != turn_id) {
             self.turns.push(TurnRecord {
                 turn_id,
+                returned_seconds: None,
                 spells: Vec::new(),
                 others: Vec::new(),
                 heal_others: Vec::new(),
@@ -210,10 +253,34 @@ struct FightRecord {
     /// Activations of passives and effects, by fighter: (fighter, effect, count).
     procs: Vec<(String, String, u32)>,
     loot: Vec<(String, u64)>,
+    consumed: Vec<ConsumedItem>,
+    party: Vec<String>,
+    devotion_points: u64,
     kamas: u64,
+    /// Seen on screen: (in a dungeon, stasis).
+    dungeon: Option<(bool, Option<u8>)>,
+}
+
+#[derive(Debug, Clone)]
+struct ConsumedItem {
+    name: String,
+    quantity: u64,
+    uses: u64,
+}
+
+#[derive(Serialize)]
+struct DevotionNotice {
+    key: String,
+    at: i64,
+    points: u64,
 }
 
 impl FightRecord {
+    /// Still running: a failure now happened during play, not on the end screen.
+    fn current_is_live(&self) -> bool {
+        self.ended_at.is_none()
+    }
+
     fn fighter_mut(&mut self, name: &str) -> &mut FighterRecord {
         let index = match self.fighters.iter().position(|(n, _)| n == name) {
             Some(index) => index,
@@ -237,6 +304,11 @@ pub struct FightRecorder {
     changed: bool,
     /// State → spell or passive that applied it, seen since the last take.
     learned_state_spells: Vec<(String, String)>,
+    breaks: Vec<BreakRecord>,
+    pickups: Vec<Pickup>,
+    party: Vec<String>,
+    devotion: Vec<DevotionNotice>,
+    next_devotion_id: u64,
 }
 
 impl FightRecorder {
@@ -290,7 +362,11 @@ impl FightRecorder {
                 resist_changes: Vec::new(),
                 procs: Vec::new(),
                 loot: Vec::new(),
+                consumed: Vec::new(),
+                party: self.party.clone(),
+                devotion_points: 0,
                 kamas: 0,
+                dungeon: None,
             });
         }
         let fight = self.current.as_mut().expect("just set");
@@ -346,16 +422,30 @@ impl FightRecorder {
         self.changed = true;
     }
 
-    pub fn add_challenge(&mut self, name: &str, passed: bool) {
+    pub fn add_challenge(&mut self, name: &str, passed: bool, moment: ChallengeMoment) {
         let Some(fight) = self.loot_fight() else {
             return;
         };
+        let failed_now = !passed && fight.current_is_live();
         if let Some(existing) = fight.challenges.iter_mut().find(|c| c.name == name) {
             existing.passed = passed;
+            if failed_now && existing.turn_of.is_none() {
+                existing.turn_of = moment.turn_of;
+                existing.spell = moment.spell;
+                existing.ally_turn = moment.ally_turn;
+            }
         } else {
+            let (turn_of, spell, ally_turn) = if failed_now {
+                (moment.turn_of, moment.spell, moment.ally_turn)
+            } else {
+                (None, None, false)
+            };
             fight.challenges.push(ChallengeEntry {
                 name: name.to_string(),
                 passed,
+                turn_of,
+                spell,
+                ally_turn,
             });
         }
         self.changed = true;
@@ -643,7 +733,7 @@ impl FightRecorder {
         self.changed = true;
     }
 
-    pub fn victory(&mut self, player: Option<&str>, xp: u64, levels_gained: u32) {
+    pub fn victory(&mut self, player: Option<&str>, xp: u64, levels_gained: u32, xp_to_next: Option<u64>) {
         if let Some(fight) = self.current.as_mut() {
             fight.victory = true;
             if let Some(player) = player {
@@ -651,6 +741,9 @@ impl FightRecorder {
                 let rec = fight.fighter_mut(player);
                 rec.xp = rec.xp.saturating_add(xp);
                 rec.levels_gained = rec.levels_gained.saturating_add(levels_gained);
+                if xp_to_next.is_some() {
+                    rec.xp_to_next = xp_to_next;
+                }
             }
             self.changed = true;
         }
@@ -667,7 +760,77 @@ impl FightRecorder {
         self.changed = true;
     }
 
+    pub fn returned_seconds(&mut self, name: &str, turn_id: u64, seconds: u32) {
+        if let Some(fight) = &mut self.current
+            && let Some(turn) = fight.fighter_mut(name).open_turn(turn_id)
+            && turn.returned_seconds.is_none()
+        {
+            turn.returned_seconds = Some(seconds);
+            self.changed = true;
+        }
+    }
+
+    pub fn devotion(&mut self, points: u64) {
+        if points == 0 {
+            return;
+        }
+        if let Some(fight) = self.loot_fight() {
+            fight.devotion_points = fight.devotion_points.saturating_add(points);
+        } else {
+            let at = now_ms();
+            self.next_devotion_id += 1;
+            self.devotion.push(DevotionNotice {
+                key: format!("devotion:{at}:{}", self.next_devotion_id),
+                at,
+                points,
+            });
+            if self.devotion.len() > MAX_DEVOTION_NOTICES {
+                self.devotion.remove(0);
+            }
+        }
+        self.changed = true;
+    }
+
+    pub fn party_join(&mut self, name: &str) {
+        if name.is_empty() || self.party.iter().any(|member| member == name) {
+            return;
+        }
+        self.party.push(name.to_owned());
+        if let Some(fight) = &mut self.current
+            && !fight.party.iter().any(|member| member == name)
+        {
+            fight.party.push(name.to_owned());
+            self.changed = true;
+        }
+    }
+
+    pub fn party_leave(&mut self, name: Option<&str>) {
+        match name {
+            Some(name) => self.party.retain(|member| member != name),
+            None => self.party.clear(),
+        }
+    }
+
+    pub fn consumed(&mut self, name: &str, quantity: u64, uses: u64) {
+        if name.is_empty() || (quantity == 0 && uses == 0) {
+            return;
+        }
+        let Some(fight) = self.loot_fight() else { return };
+        if let Some(item) = fight.consumed.iter_mut().find(|item| item.name == name) {
+            item.quantity = item.quantity.saturating_add(quantity);
+            item.uses = item.uses.saturating_add(uses);
+        } else {
+            fight.consumed.push(ConsumedItem { name: name.to_owned(), quantity, uses });
+        }
+        self.changed = true;
+    }
+
     pub fn loot(&mut self, item: Option<(&str, u64)>) {
+        let clock = self.clock;
+        let fight_id = self.loot_fight().map(|fight| fight.id);
+        if let Some((name, quantity)) = item {
+            self.remember_pickup(name, quantity, fight_id, clock);
+        }
         let Some(fight) = self.loot_fight() else {
             return;
         };
@@ -676,6 +839,73 @@ impl FightRecorder {
             add_to(&mut fight.loot, name.to_string(), quantity);
         }
         self.changed = true;
+    }
+
+    fn remember_pickup(&mut self, name: &str, quantity: u64, fight: Option<u64>, clock: Option<i64>) {
+        if let Some(now) = clock {
+            self.pickups.retain(|p| p.clock.is_some_and(|c| now >= c && now - c <= BREAK_WINDOW_MS));
+        }
+        self.pickups.push(Pickup { clock, name: name.to_string(), quantity, fight });
+        if self.pickups.len() > 64 {
+            self.pickups.remove(0);
+        }
+    }
+
+    /// Items waiting for room in the bag (only kept if they turn out to be a break).
+    pub fn waiting(&mut self, name: &str, quantity: u64) {
+        let clock = self.clock;
+        self.remember_pickup(name, quantity, None, clock);
+    }
+
+    /// "You destroyed N items and got M resources": the pick-ups just before are
+    /// its Polvo / Esquirlas, not loot of the last fight.
+    pub fn destroyed(&mut self, objects: u64, resources: u64) {
+        let now = self.clock;
+        let taken: Vec<Pickup> = std::mem::take(&mut self.pickups)
+            .into_iter()
+            .filter(|p| match (now, p.clock) {
+                (Some(now), Some(c)) => now >= c && now - c <= BREAK_WINDOW_MS,
+                _ => true,
+            })
+            .collect();
+        let mut items: Vec<(String, u64)> = Vec::new();
+        for pickup in &taken {
+            add_to(&mut items, pickup.name.clone(), pickup.quantity);
+            let Some(id) = pickup.fight else { continue };
+            let fight = self.current.iter_mut().chain(self.history.iter_mut()).find(|f| f.id == id);
+            if let Some(fight) = fight {
+                if let Some(index) = fight.loot.iter().position(|(n, _)| *n == pickup.name) {
+                    let left = fight.loot[index].1.saturating_sub(pickup.quantity);
+                    if left == 0 {
+                        fight.loot.remove(index);
+                    } else {
+                        fight.loot[index].1 = left;
+                    }
+                }
+            }
+        }
+        self.breaks.push(BreakRecord { at: now_ms(), objects, resources, items });
+        if self.breaks.len() > MAX_BREAKS {
+            self.breaks.remove(0);
+        }
+        self.changed = true;
+    }
+
+    /// "X gained a level (total: N)": arrives with the end of the fight.
+    pub fn level_total(&mut self, name: &str, level: u32) {
+        let clock = self.clock;
+        let fight = match self.current.as_mut() {
+            Some(fight) => Some(fight),
+            None => self.history.last_mut().filter(|last| match (clock, last.ended_clock) {
+                (Some(now), Some(ended)) => now >= ended && now - ended <= 10_000,
+                _ => false,
+            }),
+        };
+        if let Some(fight) = fight {
+            let rec = fight.fighter_mut(name);
+            rec.level = Some(rec.level.map_or(level, |known| known.max(level)));
+            self.changed = true;
+        }
     }
 
     pub fn kamas(&mut self, amount: u64) {
@@ -703,6 +933,8 @@ impl FightRecorder {
             return;
         };
         if fight.observed_damage == 0
+            && fight.consumed.is_empty()
+            && fight.devotion_points == 0
             && fight
                 .fighters
                 .iter()
@@ -725,6 +957,7 @@ impl FightRecorder {
         self.current = None;
         self.history.clear();
         self.unseen.clear();
+        self.party.clear();
         self.changed = true;
     }
 
@@ -751,6 +984,36 @@ impl FightRecorder {
     /// How many resistance changes the fight in progress has, to apply only later ones.
     pub fn resist_change_count(&self) -> usize {
         self.current.as_ref().map_or(0, |f| f.resist_changes.len())
+    }
+
+    /// Records the dungeon badge read on screen. A "no badge" read never hides an
+    /// earlier "in a dungeon" (the badge can be covered for a moment).
+    pub fn set_dungeon(&mut self, id: u64, in_dungeon: bool, stasis: Option<u8>) -> bool {
+        let fight = self
+            .current
+            .iter_mut()
+            .chain(self.history.iter_mut())
+            .find(|fight| fight.id == id);
+        let Some(fight) = fight else { return false };
+        let next = match fight.dungeon {
+            Some((true, known)) if !in_dungeon => (true, known),
+            Some((true, known)) => (true, stasis.or(known)),
+            _ => (in_dungeon, stasis),
+        };
+        if fight.dungeon == Some(next) {
+            return false;
+        }
+        fight.dungeon = Some(next);
+        self.changed = true;
+        true
+    }
+
+    /// True when the fight was already seen inside a dungeon.
+    pub fn in_dungeon(&self, id: u64) -> bool {
+        self.current
+            .iter()
+            .chain(self.history.iter())
+            .any(|fight| fight.id == id && matches!(fight.dungeon, Some((true, _))))
     }
 
     pub fn current_fight_id(&self) -> Option<u64> {
@@ -783,7 +1046,22 @@ impl FightRecorder {
             .chain(self.history.iter().rev())
             .map(|fight| serialize_fight(fight, &self.unseen, icons, prefer_local, local_base))
             .collect();
-        json!({ "fights": fights })
+        let breaks: Vec<Value> = self
+            .breaks
+            .iter()
+            .rev()
+            .map(|b| json!({
+                "at": b.at,
+                "objects": b.objects,
+                "resources": b.resources,
+                "items": b.items.iter().map(|(name, quantity)| json!({
+                    "name": name,
+                    "quantity": quantity,
+                    "icon": icons.item_icon_url(name, prefer_local, local_base),
+                })).collect::<Vec<_>>(),
+            }))
+            .collect();
+        json!({ "fights": fights, "breaks": breaks, "devotion": self.devotion })
     }
 }
 
@@ -986,6 +1264,8 @@ fn serialize_fight(
         let mut f_el_vec: Vec<(&str, u64)> = f_elements.into_iter().collect();
         f_el_vec.sort_by(|a, b| b.1.cmp(&a.1));
 
+        let (seconds, turns) = record.turns.iter().filter_map(|turn| turn.returned_seconds)
+            .fold((0u64, 0u32), |(sum, count), value| (sum + u64::from(value), count + 1));
         fighters_json.push(json!({
             "name": name,
             "isAlly": is_ally,
@@ -1002,6 +1282,9 @@ fn serialize_fight(
             "kills": record.kills,
             "xp": record.xp,
             "levelsGained": record.levels_gained,
+            "xpToNext": record.xp_to_next,
+            "level": record.level,
+            "turnPace": (turns > 0).then(|| json!({ "seconds": seconds, "turns": turns })),
             "lastTurnDamage": lt_damage,
             "lastTurnDirect": record.turns.last().map_or(0, TurnRecord::direct),
             "lastTurnIndirect": record.turns.last().map_or(0, TurnRecord::indirect),
@@ -1012,6 +1295,7 @@ fn serialize_fight(
                 "name": e,
                 "count": n,
                 "damage": d,
+                "description": effect_description(icons, fight, name, e),
                 "icon": icons.effect_icon_url(breed_id, e, prefer_local, local_base),
             })).collect::<Vec<_>>(),
             "damageDirect": record.turns.iter().map(TurnRecord::direct).sum::<u64>(),
@@ -1132,7 +1416,13 @@ fn serialize_fight(
         })).collect::<Vec<_>>(),
         "mobCount": total_mob_count,
         "waves": fight.waves,
-        "challenges": fight.challenges.iter().map(|c| json!({ "name": c.name, "passed": c.passed })).collect::<Vec<_>>(),
+        "challenges": fight.challenges.iter().map(|c| json!({
+            "name": c.name,
+            "passed": c.passed,
+            "turnOf": c.turn_of,
+            "spell": c.spell,
+            "allyTurn": c.ally_turn,
+        })).collect::<Vec<_>>(),
         "elements": el_vec.iter().map(|(e, a)| json!({ "element": e, "amount": a })).collect::<Vec<_>>(),
         "fighters": fighters_json,
         "loot": fight.loot.iter().map(|(name, quantity)| {
@@ -1143,8 +1433,46 @@ fn serialize_fight(
                 "icon": icons.item_icon_url(name, prefer_local, local_base),
             })
         }).collect::<Vec<_>>(),
+        "consumed": fight.consumed.iter().map(|item| json!({
+            "name": item.name,
+            "quantity": item.quantity,
+            "uses": item.uses,
+            "icon": icons.item_icon_url(&item.name, prefer_local, local_base),
+        })).collect::<Vec<_>>(),
+        "party": fight.party,
+        "devotionPoints": fight.devotion_points,
         "kamas": fight.kamas,
+        "dungeon": fight.dungeon.map(|(in_dungeon, stasis)| json!({"inDungeon": in_dungeon, "stasis": stasis})),
     })
+}
+
+/// Text for a passive or effect: its own description, or for a state, which
+/// passive or spell puts it and what that one does. Wakfu's public data has no
+/// text for class states (Afiladura, Precisión…), only for the spells.
+fn effect_description(icons: &IconCatalog, fight: &FightRecord, fighter: &str, label: &str) -> Option<String> {
+    let bare = label.split(" (").next().unwrap_or(label).trim();
+    if let Some(text) = icons.spell_description(label).or_else(|| icons.spell_description(bare)) {
+        return Some(text.to_string());
+    }
+    let source = fight
+        .states
+        .iter()
+        .find(|(f, state, _, source)| f == fighter && state == bare && source.is_some())
+        .and_then(|(_, _, level, source)| source.clone().map(|s| (s, *level)))
+        .or_else(|| {
+            fight
+                .states
+                .iter()
+                .find(|(_, state, _, source)| state == bare && source.is_some())
+                .and_then(|(_, _, level, source)| source.clone().map(|s| (s, *level)))
+        });
+    let (source, level) = source?;
+    let mut text = format!("Estado de nivel {level}, lo activa {source}.");
+    if let Some(desc) = icons.spell_description(&source) {
+        text.push(' ');
+        text.push_str(desc);
+    }
+    Some(text)
 }
 
 fn hits_json(hits: &[Hit]) -> Vec<Value> {

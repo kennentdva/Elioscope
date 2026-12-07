@@ -25,8 +25,58 @@ import {
   suggestMarketKamas,
   promoteIndexItemToCatalog,
   removeCatalogItem,
+  saveSetProposal,
+  summarizeEquippedSet,
+  listSetEquipment,
 } from './builder-logic.ts';
 import { exampleCatalog, initialWorkspace } from './builder-data.ts';
+
+test('the Constructor can select real indexed gear above level 20 without adding it to the solver', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));
+  const real = index.items.find((item: { level: number; name: string }) => item.level === 170 && /Achuchona/.test(item.name));
+  assert.ok(real);
+  const slot = real.slot_ids[0];
+  const rows = listSetEquipment(null, index, 20, slot, real.name.toUpperCase());
+  const row = rows.find(item => item.id === real.item_id);
+  assert.equal(row?.level, 170);
+  assert.equal(row?.reviewed, false);
+  const current = normalizeWorkspace({ ...initialWorkspace, level: 170, equipped: { [slot]: real.item_id } });
+  assert.ok(summarizeEquippedSet(current, { version: index.version, candidates: [], equipment: [] }, index));
+  assert.ok(!buildSolvePayload(current, exampleCatalog).request.candidates.some(item => item.item_id === real.item_id));
+});
+
+test('equipped gear, fixations and an accepted proposal survive reopening each set', async () => {
+  const engine = await loadWasmEngine();
+  const start = normalizeWorkspace({
+    ...initialWorkspace,
+    inventory: { 9257: 1 },
+    equipped: { 6: 9257, 7: 9495, 99: 42, 5: -1 },
+    pins: { 6: 9257, 7: 9495 },
+  });
+  assert.deepEqual(start.equipped, { 6: 9257, 7: 9495 });
+  const input = buildSolvePayload(start, exampleCatalog);
+  assert.deepEqual(input.inventory, [{ item_id: 9257, quantity: 1 }, { item_id: 9495, quantity: 1 }]);
+  assert.deepEqual(start.inventory, { 9257: 1 });
+  const result = JSON.parse(engine.solveInventoryBuild(JSON.stringify(input)));
+  const saved = saveSetProposal(start, exampleCatalog, result.build);
+  const second = openBuild(saved, 'second', 'Segundo');
+  assert.deepEqual(second.equipped, {});
+  assert.equal(second.savedProposal, undefined);
+  const reopened = openBuild(normalizeWorkspace(structuredClone(second)), 'current-build');
+  assert.deepEqual(reopened.equipped, start.equipped);
+  assert.deepEqual(reopened.pins, start.pins);
+  assert.deepEqual(reopened.savedProposal?.items, result.build.items.map(({ item_id, slot }: { item_id: number; slot: number }) => ({ item_id, slot })));
+});
+
+test('current equipment only yields totals when every recorded piece resolves unambiguously', () => {
+  const current = normalizeWorkspace({ ...initialWorkspace, equipped: { 6: 9257, 7: 9495 }, aptitudes: { ap: 1, resistance: 4 } });
+  assert.deepEqual(summarizeEquippedSet(current, exampleCatalog), { ap: 9, mp: 3, critical: 4, resistance: [9, 9, 9, 9] });
+  assert.equal(summarizeEquippedSet({ ...current, equipped: { ...current.equipped, 5: 999999 } }, exampleCatalog), null);
+  assert.equal(summarizeEquippedSet({ ...current, equipped: { 6: 9257, 7: 9495 } }, {
+    ...exampleCatalog,
+    candidates: exampleCatalog.candidates.map(candidate => candidate.item_id === 9257 ? { ...candidate, blocked_slots: [7] } : candidate),
+  }), null);
+});
 
 test('OCR suggests a complete, unambiguous integer price', () => {
   for (const amount of ['12500', '12.500', '12 500', '12\u00a0500', '12\u202f500']) {
@@ -212,7 +262,7 @@ test('switching sets preserves legacy allocations, independent plans and shared 
   const restored = openBuild(normalizeWorkspace(purchased), 'current-build');
   assert.equal(restored.ap, 11);
   assert.equal(restored.inventory[9257], 2);
-  assert.deepEqual(listBuilds(restored).map(build => build.title).sort(), ['Jalató Real', 'Moon 171']);
+  assert.deepEqual(listBuilds(restored).map(build => build.title).sort(), [initialWorkspace.title, 'Moon 171'].sort());
   assert.equal(openBuild(restored, 'moon').level, 171);
   const summary = JSON.parse(engine.summarizeMarketLedger(JSON.stringify({ records: restored.records })));
   assert.equal(extractLedgerTotals(summary, 'current-build').setSpent, 4200);

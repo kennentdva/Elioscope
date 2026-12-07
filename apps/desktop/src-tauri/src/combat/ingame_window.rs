@@ -20,6 +20,9 @@ pub const INGAME_WINDOW: &str = "combat-hud";
 const DEFAULT_WIDTH: f64 = 330.0;
 const DEFAULT_HEIGHT: f64 = 300.0;
 const POLL_INTERVAL: Duration = Duration::from_millis(55);
+/// While the HUD is hidden (out of combat or another app in front) nothing needs
+/// a fast reaction, so the loop checks less often.
+const IDLE_INTERVAL: Duration = Duration::from_millis(220);
 /// Time Wakfu takes to draw the card after the right click.
 const CARD_OPEN_DELAY: Duration = Duration::from_millis(350);
 const DRAG_INTERVAL: Duration = Duration::from_millis(8);
@@ -290,8 +293,9 @@ fn ensure_watcher_loop(app: &AppHandle) {
         let mut last_visibility = None;
         let mut right_was_down = false;
         let mut last_card_read = std::time::Instant::now() - Duration::from_secs(5);
+        let mut idle = false;
         loop {
-            tokio::time::sleep(POLL_INTERVAL).await;
+            tokio::time::sleep(if idle { IDLE_INTERVAL } else { POLL_INTERVAL }).await;
             let state = app.state::<CombatState>();
             let Some(window) = app.get_webview_window(INGAME_WINDOW) else {
                 state
@@ -378,6 +382,7 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 last_visibility = Some(visibility);
             }
             let should_show = visibility == HudVisibility::Visible;
+            idle = !should_show && !DRAGGING.load(Ordering::Relaxed);
             foreground::set_shown(&window, should_show);
 
             if !should_show {
@@ -554,22 +559,40 @@ mod foreground {
                 if hwnd == overlay {
                     return Some(true);
                 }
+                // The answer only changes when another window comes to the front:
+                // reading the process path every tick is what cost CPU at rest.
+                if let Some((cached, answer)) = *FRONT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+                    if cached == hwnd as isize {
+                        return Some(answer);
+                    }
+                }
+                let answer = front_is_wakfu(hwnd);
+                *FRONT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((hwnd as isize, answer));
+                Some(answer)
+            }
+        }
+
+        static FRONT_CACHE: std::sync::Mutex<Option<(isize, bool)>> = std::sync::Mutex::new(None);
+
+        /// Is this foreground window Wakfu? (Not called for the HUD itself.)
+        unsafe fn front_is_wakfu(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+            unsafe {
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hwnd, &mut pid);
                 // Only the HUD itself counts as "ours": over the main Elioscope
                 // window (Alt+Tab) the HUD must hide like over any other app.
                 if pid == std::process::id() {
-                    return Some(false);
+                    return false;
                 }
                 // The game process decides. The title is only a fallback when the
                 // path can't be read, and must be Wakfu's own (`Name - WAKFU`), not
                 // a Discord channel or a browser tab that mentions Wakfu.
                 if let Some(path) = process_path(pid) {
-                    return Some(is_wakfu_executable(&path));
+                    return is_wakfu_executable(&path);
                 }
                 let mut buffer = [0u16; 256];
                 let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
-                Some(len > 0 && is_wakfu_title(&String::from_utf16_lossy(&buffer[..len as usize])))
+                len > 0 && is_wakfu_title(&String::from_utf16_lossy(&buffer[..len as usize]))
             }
         }
 

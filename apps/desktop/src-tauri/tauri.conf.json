@@ -1,6 +1,6 @@
 {
   "productName": "Elioscope",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "identifier": "app.elioscope.desktop",
   "build": {
     "frontendDist": "../../web/out"
@@ -11,20 +11,33 @@
       {
         "label": "main",
         "title": "Elioscope",
-        "width": 960,
-        "height": 660
+        "width": 76,
+        "height": 76,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "visible": false
       }
     ]
   },
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": ["nsis"],
-    "icon": ["icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["Spanish", "English"]
+        "languages": [
+          "Spanish",
+          "English"
+        ]
       }
     }
   },

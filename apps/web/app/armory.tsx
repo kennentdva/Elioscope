@@ -2,7 +2,8 @@ import { Axe, Circle, Footprints, Gem, Heart, Layers3, Link2, Mountain, PawPrint
 import { slotNames, type BuildResult } from './builder-data';
 
 export const palettes = {
-  wakfu: 'Krosmoz (Wakfu)',
+  wakfu: 'Pergamino Krosmoz',
+  energia: 'Energía Wakfu',
   moon: 'Isla de Moon',
   brakmar: 'Forja de Brâkmar',
   astrub: 'Bosque de Astrub',
@@ -33,24 +34,25 @@ export function RunningJalato() {
   </span></span>;
 }
 
-export function Armory({ title, level, pins, items, activeSlot, busy, name, graphics, onSlot }: {
-  title: string; level: number; pins: Record<number, number>; items: NonNullable<BuildResult['build']>['items'];
+export function Armory({ title, level, pins, equipped, items, activeSlot, busy, name, graphics, onSlot }: {
+  title: string; level: number; pins: Record<number, number>;
+  equipped?: Record<number, number>; items?: NonNullable<BuildResult['build']>['items'];
   activeSlot: number; busy: boolean; name: (id: number) => string; graphics: Map<number, number | undefined>; onSlot: (id: number) => void;
 }) {
-  const chosen = new Map(items.map(item => [item.slot, item]));
-  const equipped = new Set([...Object.keys(pins).map(Number), ...chosen.keys()]).size;
+  const chosen = new Map(items?.map(item => [item.slot, item.item_id]) ?? Object.entries(equipped ?? {}).map(([slot, id]) => [Number(slot), id] as const));
+  const filled = chosen.size;
   const row = (id: number) => {
-    const item = chosen.get(id);
-    const itemId = item?.item_id ?? pins[id];
+    const itemId = chosen.get(id);
+    const pinned = !items && !itemId ? pins[id] : undefined;
     return <button type="button" key={id} className="armory-slot" data-filled={Boolean(itemId)}
       aria-pressed={activeSlot === id} onClick={() => onSlot(id)}>
-      <EquipmentIcon itemId={itemId} slot={id} graphic={graphics.get(itemId)} />
-      <span><b>{slotNames[id]}</b><small>{itemId ? name(itemId) : 'Vacío'}</small></span>
+      <EquipmentIcon itemId={itemId ?? pinned} slot={id} graphic={graphics.get(itemId ?? pinned ?? 0)} />
+      <span><b>{slotNames[id]}</b><small>{itemId ? name(itemId) : pinned ? `Fijada · ${name(pinned)}` : 'Vacío'}</small></span>
     </button>;
   };
   return <section className="panel armory" aria-label="Armería del conjunto" aria-busy={busy}>
-    <div className="armory-heading"><div><p>Armería · Nv. {level}</p><h2>{title.trim() || 'Conjunto sin nombre'}</h2></div>
-      <span className="armory-count"><Swords size={15} /> {equipped} / 15</span></div>
+    <div className="armory-heading"><div><p>{items ? 'Vista de la propuesta' : 'Equipo actual'} · Nv. {level}</p><h2>{title.trim() || 'Conjunto sin nombre'}</h2></div>
+      <span className="armory-count"><Swords size={15} /> {filled} / 15</span></div>
     <div className="armory-board">
       <div className="armory-wing">{[9, 6, 11, 10, 8, 5].map(row)}</div>
       <div className="armory-figure" aria-hidden="true">

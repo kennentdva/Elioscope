@@ -1,9 +1,9 @@
 'use client';
 
+import { challengeMoment, formatTurnPace } from './journal-logic';
 import {
   Bookmark,
   BookmarkCheck,
-  BookOpen,
   Calculator,
   ChevronDown,
   ChevronRight,
@@ -23,8 +23,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
-import { loadEngine, type DungeonEntry } from './builder-data';
-import { createDungeonEntry, currency, fmt, formatCount } from './builder-logic';
+import { loadEngine } from './builder-data';
+import { currency, fmt, formatCount } from './builder-logic';
 import {
   computeAttackMetrics,
   computeSurvivability,
@@ -33,7 +33,6 @@ import {
 } from './combat-logic';
 import {
   aggregateFighterSpells,
-  buildNativeFightJournalInput,
   compareFights,
   estimateFightLootValue,
   fightTitle,
@@ -89,14 +88,17 @@ export function CombatAnalyzer({
   priceBook,
   onNativeStateChange,
   onStatus,
-  onSaveToJournal,
+  study = null,
+  onExitStudy,
 }: {
   desktop: boolean;
   nativeState: NativeCombatState | null;
   priceBook?: Map<string, number>;
   onNativeStateChange: (next: NativeCombatState) => void;
   onStatus: (message: string) => void;
-  onSaveToJournal?: (entry: DungeonEntry) => Promise<void>;
+  /** Fights opened from the Diario: shown instead of the live ones. */
+  study?: { label: string; fights: NativeFight[]; focus: string | null } | null;
+  onExitStudy?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
@@ -123,7 +125,6 @@ export function CombatAnalyzer({
   const [showManualDrawer, setShowManualDrawer] = useState(false);
   const [manualText, setManualText] = useState('');
   const [manualFights, setManualFights] = useState<NativeFight[] | null>(null);
-  const [savingJournal, setSavingJournal] = useState(false);
   const [copiedObs, setCopiedObs] = useState(false);
 
   // Damage / EHP calculator state
@@ -149,7 +150,12 @@ export function CombatAnalyzer({
     flatForNextPercent: number | null;
   }>({ resistancePercent: 0, ehp: null, nextPercent: null, flatForNextPercent: null });
 
-  const allFights = manualFights ?? nativeState?.fights ?? [];
+  const allFights = manualFights ?? study?.fights ?? nativeState?.fights ?? [];
+  // Opening a salida from the Diario selects the fight that was clicked.
+  useEffect(() => {
+    if (study) setSelectedId(study.focus ?? study.fights[0]?.id ?? null);
+  }, [study]);
+  const archived = Boolean(manualFights || study);
   const filteredFights = useMemo(
     () => allFights.filter(f => fightMatchesQuery(f, monsterQuery)),
     [allFights, monsterQuery],
@@ -439,20 +445,6 @@ export function CombatAnalyzer({
     }
   }
 
-  async function saveToJournal() {
-    if (!activeFight || !onSaveToJournal || savingJournal) return;
-    setSavingJournal(true);
-    try {
-      const input = buildNativeFightJournalInput(activeFight, '');
-      await onSaveToJournal(createDungeonEntry(input));
-      onStatus(`Combate guardado en Diario (${input.dungeon}).`);
-    } catch (err) {
-      onStatus(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSavingJournal(false);
-    }
-  }
-
   async function parseManualLog(text: string) {
     const bridge = getTauriBridge();
     if (bridge) {
@@ -583,6 +575,14 @@ export function CombatAnalyzer({
             </button>
           </div>
         )}
+        {!manualFights && study && (
+          <div className="rc-manual-banner">
+            <span>Diario · {study.label}</span>
+            <button type="button" onClick={() => onExitStudy?.()}>
+              Volver a en vivo
+            </button>
+          </div>
+        )}
 
         <div className="rc-side-label">
           <span>Combates ({filteredFights.length})</span>
@@ -626,7 +626,7 @@ export function CombatAnalyzer({
                       {fight.waves > 1 && <span>· Ol.{fight.waves}</span>}
                     </div>
                   </button>
-                  {!fight.live && desktop && !manualFights && (
+                  {!fight.live && desktop && !archived && (
                     <button
                       type="button"
                       className={`rc-del-btn ${armed ? 'armed' : ''}`}
@@ -667,8 +667,8 @@ export function CombatAnalyzer({
                     </span>
                   )}
                   {activeFight.challenges.map(c => (
-                    <span key={c.name} className={`rc-challenge ${c.passed ? 'ok' : 'fail'}`}>
-                      Reto {c.name} {c.passed ? '✓' : '✗'}
+                    <span key={c.name} className={`rc-challenge ${c.passed ? 'ok' : 'fail'}`} title={challengeMoment(c) ?? undefined}>
+                      Reto {c.name} {c.passed ? '✓' : '✗'}{!c.passed && c.turnOf ? ` · turno de ${c.turnOf}` : ''}
                     </span>
                   ))}
                 </div>
@@ -712,7 +712,7 @@ export function CombatAnalyzer({
                 </button>
               </>
             )}
-            {activeFight && !activeFight.live && typeof activeFight.id === 'number' && desktop && !manualFights && (
+            {activeFight && !activeFight.live && typeof activeFight.id === 'number' && desktop && !archived && (
               <button
                 type="button"
                 className={`rc-btn ${activeFight.saved ? 'saved' : ''}`}
@@ -721,12 +721,6 @@ export function CombatAnalyzer({
               >
                 {activeFight.saved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
                 {activeFight.saved ? 'Guardado' : 'Guardar'}
-              </button>
-            )}
-            {activeFight && onSaveToJournal && (
-              <button type="button" className="rc-btn" disabled={savingJournal} onClick={saveToJournal}>
-                <BookOpen size={14} />
-                {savingJournal ? 'Guardando…' : 'Al Diario'}
               </button>
             )}
             {otherFights.length > 0 && (
@@ -1470,6 +1464,7 @@ export function CombatAnalyzer({
                         <span className="rc-pct">{share}%</span>
                         <small>{fmt(perTurn)}/t</small>
                         {metric === 'damage' && fighter.casts > 0 && <small>{critRate}% crit</small>}
+                        <small title="Media de segundos devueltos en los turnos que el registro pudo atribuir a este personaje.">{formatTurnPace(fighter.turnPace)}</small>
                         {metric === 'damage' && (fighter.damageIndirect ?? 0) > 0 && (
                           <small title="Directo: hechizos lanzados. Indirecto: sangrados, venenos, glifos, balizas y pasivas.">
                             dir {fmt(fighter.damageDirect ?? 0)} · ind {fmt(fighter.damageIndirect ?? 0)}
@@ -1648,7 +1643,18 @@ export function CombatAnalyzer({
                             ) : (
                               <ul className="rc-mini-list">
                                 {(fighter.effects ?? []).map(effect => (
-                                  <li key={effect.name}>
+                                  <li key={effect.name} className="rc-spell-row rc-effect-row" tabIndex={0}>
+                                    <div className="rc-spell-tooltip" role="tooltip">
+                                      <strong>{effect.name}</strong>
+                                      <p>{effect.description || 'Wakfu no publica el texto de este efecto; solo se sabe lo que dice el registro.'}</p>
+                                      {(effect.count > 0 || effect.damage > 0) && (
+                                        <p className="rc-tip-facts">
+                                          {effect.count > 0 && `Se activó ${effect.count} ${effect.count === 1 ? 'vez' : 'veces'}`}
+                                          {effect.count > 0 && effect.damage > 0 && ' · '}
+                                          {effect.damage > 0 && `${fmt(effect.damage)} de daño`}
+                                        </p>
+                                      )}
+                                    </div>
                                     <span className="rc-loot-item">
                                       {effect.icon ? (
                                         <img src={effect.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />

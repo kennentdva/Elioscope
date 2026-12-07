@@ -1,4 +1,11 @@
 export type Stats = { ap: number; mp: number; critical: number; resistance: number[] };
+export type SetProposal = {
+  catalogVersion: string;
+  sample: boolean;
+  level: number;
+  items: { item_id: number; slot: number }[];
+  stats: Stats;
+};
 export type Aptitudes = { ap: number; mp: number; critical: number; resistance: number };
 export type Candidate = {
   item_id: number;
@@ -43,6 +50,10 @@ export type CatalogIndex = {
   version: string;
   items: IndexItem[];
 };
+export type ConsumedItem = { name: string; quantity: number; uses: number; icon?: string | null };
+export type TurnPace = { seconds: number; turns: number };
+export type DevotionEntry = { key: string; at: number; points: number };
+
 export type DungeonEntry = {
   id: string;
   occurred_at: number;
@@ -52,6 +63,48 @@ export type DungeonEntry = {
   outcome: 'victory' | 'defeat';
   kamas_loot: number;
   notes: string;
+  /** Saved on its own when the fight ended (absent on manual entries). */
+  source?: 'auto' | 'manual';
+  /** Identifies the fight so it is saved only once. */
+  fight_key?: string;
+  ended_at?: number;
+  enemies?: { name: string; count: number; icon?: string | null }[];
+  allies?: {
+    name: string; damage: number; healing: number; classIcon?: string | null;
+    xp?: number; levelsGained?: number; level?: number | null; xpToNext?: number | null; kills?: number;
+    turnPace?: TurnPace;
+  }[];
+  loot?: { name: string; quantity: number; icon?: string | null }[];
+  consumed?: ConsumedItem[];
+  party?: string[];
+  devotionPoints?: number;
+  challenges?: { name: string; passed: boolean; turnOf?: string | null; spell?: string | null; allyTurn?: boolean }[];
+  xp?: number;
+  total_damage?: number;
+  kills?: number;
+  breach?: boolean;
+  /** The dungeon badge was on screen (true), absent (false) or never read (undefined). */
+  in_dungeon?: boolean;
+  /** Stasis read from the badge, when its digit was readable. */
+  seen_stasis?: number;
+};
+
+/** What the Diario learned: which dungeon each monster belongs to, and the stasis used there. */
+/** Items broken into Polvo / Esquirlas, read from the log. */
+export type BreakEntry = {
+  key: string;
+  at: number;
+  objects: number;
+  items: { name: string; quantity: number; icon?: string | null }[];
+};
+
+export type JournalLearning = {
+  enemies: Record<string, string>;
+  stasis: Record<string, number>;
+  /** Fights deleted from the Diario, so they are not saved again. */
+  ignored?: string[];
+  /** Levels told by the player (the log only states a level on level-up): level at `at`. */
+  levels?: Record<string, { level: number; at: number }>;
 };
 export type ProfessionItem = {
   id: number;
@@ -119,12 +172,17 @@ export type Workspace = {
   inventory: Record<number, number>;
   pins: Record<number, number>;
   excluded: number[];
+  equipped?: Record<number, number>;
+  savedProposal?: SetProposal;
   records: Movement[];
   journal: DungeonEntry[];
+  journalLearning?: JournalLearning;
+  breaks?: BreakEntry[];
+  devotion?: DevotionEntry[];
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal'>;
 export const legacyBuildId = 'current-build';
 
 export const slotNames: Record<number, string> = {
@@ -160,7 +218,7 @@ export const exampleCatalog: Catalog = {
 export const initialAptitudes: Aptitudes = { ap: 0, mp: 0, critical: 0, resistance: 0 };
 
 export const initialWorkspace: Workspace = {
-  title: 'Jalató Real', level: 20, ap: 8, mp: 3, critical: 0, resistance: 3, budget: null,
+  title: 'Mi conjunto', level: 20, ap: 8, mp: 3, critical: 0, resistance: 3, budget: null,
   aptitudes: { ...initialAptitudes },
   inventory: {}, pins: {}, excluded: [], records: [], journal: [], catalog: null,
 };

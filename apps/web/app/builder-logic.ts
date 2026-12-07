@@ -7,18 +7,26 @@ import {
   type Aptitudes,
   type BuildPlan,
   type BuildResult,
+  type Candidate,
   type Catalog,
+  type CatalogIndex,
+  type BreakEntry,
+  type DevotionEntry,
   type DungeonEntry,
   type IndexItem,
   type Movement,
+  type SetProposal,
+  type Stats,
   type Trade,
   type TradeCorrection,
   type Workspace,
+  type JournalLearning,
 } from './builder-data.ts';
 
 const numberFormat = new Intl.NumberFormat('es-CO');
 const DAY_MS = 86_400_000;
 const MAJOR_LEVELS = [25, 75, 125, 175] as const;
+const baseBuildStats: Stats = { ap: 6, mp: 3, critical: 0, resistance: [0, 0, 0, 0] };
 export const fmt = (value: number) => numberFormat.format(value);
 export const currency = (value: number) => `${fmt(value)} K`;
 
@@ -126,6 +134,30 @@ function normalizeAptitudes(raw: unknown): Aptitudes {
   };
 }
 
+function validSlotItem(slot: number, item: unknown): item is number {
+  return Object.hasOwn(slotNames, slot) && typeof item === 'number'
+    && Number.isSafeInteger(item) && item > 0 && item <= 0xffffffff;
+}
+
+function normalizeSetProposal(raw: unknown): SetProposal | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as SetProposal;
+  if (typeof value.catalogVersion !== 'string' || typeof value.sample !== 'boolean'
+      || !Number.isSafeInteger(value.level) || value.level < 1
+      || !Array.isArray(value.items) || !value.stats || !Array.isArray(value.stats.resistance)
+      || value.stats.resistance.length !== 4
+      || ![value.stats.ap, value.stats.mp, value.stats.critical, ...value.stats.resistance].every(Number.isSafeInteger)
+      || !value.items.every(item => item && validSlotItem(item.slot, item.item_id))
+      || new Set(value.items.map(item => item.slot)).size !== value.items.length) return undefined;
+  return {
+    catalogVersion: value.catalogVersion,
+    sample: value.sample,
+    level: value.level,
+    items: value.items.map(({ item_id, slot }) => ({ item_id, slot })),
+    stats: { ap: value.stats.ap, mp: value.stats.mp, critical: value.stats.critical, resistance: [...value.stats.resistance] },
+  };
+}
+
 function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
   const budget = typeof data.budget === 'number' && Number.isInteger(data.budget) && data.budget >= 0
     ? Math.min(999_999_999_999, data.budget)
@@ -145,6 +177,10 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     aptitudes: normalizeAptitudes(data.aptitudes),
     pins,
     excluded,
+    equipped: data.equipped && typeof data.equipped === 'object'
+      ? Object.fromEntries(Object.entries(data.equipped).filter(([slot, item]) => String(Number(slot)) === slot && validSlotItem(Number(slot), item)))
+      : {},
+    savedProposal: normalizeSetProposal(data.savedProposal),
   };
 }
 
@@ -183,8 +219,36 @@ export function normalizeWorkspace(raw: unknown): Workspace {
     inventory,
     records,
     journal,
+    journalLearning: normalizeJournalLearning(data.journalLearning),
+    breaks: Array.isArray(data.breaks)
+      ? (data.breaks as BreakEntry[]).filter(entry => entry && typeof entry.key === 'string' && Number.isFinite(entry.at) && Array.isArray(entry.items)).slice(0, 3000)
+      : undefined,
+    devotion: Array.isArray(data.devotion)
+      ? (data.devotion as DevotionEntry[]).filter(entry => entry && typeof entry.key === 'string' && Number.isFinite(entry.at) && Number.isSafeInteger(entry.points) && entry.points > 0).slice(0, 3000)
+      : undefined,
     catalog,
   };
+}
+
+function normalizeJournalLearning(raw: unknown): JournalLearning | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const source = raw as Record<string, unknown>;
+  const enemies = source.enemies && typeof source.enemies === 'object'
+    ? Object.fromEntries(Object.entries(source.enemies).filter(([, name]) => typeof name === 'string' && name.trim()))
+    : {};
+  const stasis = source.stasis && typeof source.stasis === 'object'
+    ? Object.fromEntries(Object.entries(source.stasis).filter(([, level]) => Number.isInteger(level) && (level as number) >= 1 && (level as number) <= 10))
+    : {};
+  const ignored = Array.isArray(source.ignored)
+    ? source.ignored.filter((key): key is string => typeof key === 'string').slice(-3000)
+    : [];
+  const levels = source.levels && typeof source.levels === 'object'
+    ? Object.fromEntries(Object.entries(source.levels).filter(([, value]) => {
+      const v = value as { level?: unknown; at?: unknown };
+      return Number.isInteger(v?.level) && (v.level as number) >= 1 && (v.level as number) <= 300 && Number.isFinite(v?.at);
+    }))
+    : undefined;
+  return { enemies: enemies as Record<string, string>, stasis: stasis as Record<string, number>, ignored, ...(levels ? { levels: levels as JournalLearning['levels'] } : {}) };
 }
 
 export function listBuilds(workspace: Workspace) {
@@ -244,6 +308,83 @@ export function parseCatalog(text: string): Catalog {
   return data;
 }
 
+export function saveSetProposal(workspace: Workspace, catalog: Catalog, build: NonNullable<BuildResult['build']>): Workspace {
+  const savedProposal = normalizeSetProposal({
+    catalogVersion: catalog.version,
+    sample: !workspace.catalog,
+    level: workspace.level,
+    items: build.items,
+    stats: build.stats,
+  });
+  if (!savedProposal) throw new Error('La propuesta contiene piezas o estadísticas inválidas.');
+  return { ...workspace, savedProposal };
+}
+
+type SetEquipmentRow = {
+  id: number; slot: number; name: string; level: number; stats: Stats; reviewed: boolean; publicItem?: IndexItem;
+};
+
+export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | null, level: number, slot: number, query: string): SetEquipmentRow[] {
+  const key = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+  const needle = key(query.trim());
+  const rows: SetEquipmentRow[] = [];
+  const names = new Map(catalog?.equipment.map(item => [item.item_id, item.name.es]));
+  const reviewed = new Set<string>();
+  const matches = (id: number, position: number, name: string) =>
+    (!slot || slot === position) && (!needle || key(name).includes(needle) || String(id) === needle);
+
+  for (const candidate of catalog?.candidates ?? []) {
+    const { item_id: id, option } = candidate;
+    const name = names.get(id) ?? `Objeto ${id}`;
+    reviewed.add(`${id}:${option.slot}`);
+    if (matches(id, option.slot, name)) {
+      rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true });
+    }
+  }
+  for (const item of index?.items ?? []) {
+    for (const position of item.slot_ids) {
+      if (!reviewed.has(`${item.item_id}:${position}`) && matches(item.item_id, position, item.name)) {
+        rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false, publicItem: item });
+      }
+    }
+  }
+  return rows.sort((left, right) => Number(left.level > level) - Number(right.level > level)
+    || Math.abs(level - left.level) - Math.abs(level - right.level)
+    || left.name.localeCompare(right.name, 'es') || left.id - right.id || left.slot - right.slot);
+}
+
+export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {
+  const pieces = Object.entries(workspace.equipped ?? {});
+  if (!pieces.length) return null;
+  const picked: Candidate[] = [];
+  const { ap, mp, critical, resistance } = workspace.aptitudes;
+  const total = { ap: baseBuildStats.ap + ap, mp: baseBuildStats.mp + mp, critical, resistance: Array<number>(4).fill(resistance) };
+
+  for (const [slot, id] of pieces) {
+    const variants = catalog.candidates.filter(candidate => candidate.item_id === id
+      && candidate.option.slot === Number(slot)
+      && !candidate.option.rune_level
+      && (!candidate.option.sublimation || candidate.option.sublimation === 'none'));
+    const publicItem = variants.length === 0
+      ? index?.items.find(item => item.item_id === id && item.slot_ids.includes(Number(slot)))
+      : undefined;
+    const piece = publicItem ? candidateFromIndex(publicItem, Number(slot), null) : variants[0];
+    if (!piece || variants.length > 1 || piece.option.required_level > workspace.level) return null;
+    if (picked.some(other => (piece.blocked_slots ?? []).includes(other.option.slot)
+      || (other.blocked_slots ?? []).includes(piece.option.slot)
+      || ((piece.rarity === 'epic' || piece.rarity === 'relic') && piece.rarity === other.rarity)
+      || (piece.unique_group != null && piece.unique_group === other.unique_group))) return null;
+
+    const { stats } = piece.option;
+    total.ap += stats.ap;
+    total.mp += stats.mp;
+    total.critical += stats.critical;
+    total.resistance = total.resistance.map((value, index) => value + stats.resistance[index]);
+    picked.push(piece);
+  }
+  return total;
+}
+
 export function buildSolvePayload(workspace: Workspace, catalog: Catalog) {
   const aptitudes = {
     ap: workspace.aptitudes.ap,
@@ -264,6 +405,16 @@ export function buildSolvePayload(workspace: Workspace, catalog: Catalog) {
   if (workspace.critical > 0) {
     goals.push({ metric: 'critical', target: workspace.critical, mode: 'preferred' });
   }
+  const equipped: Record<number, number> = {};
+  for (const [slot, id] of Object.entries(workspace.equipped ?? {})) {
+    if (catalog.candidates.some(candidate => candidate.item_id === id && candidate.option.slot === Number(slot))) {
+      equipped[id] = (equipped[id] ?? 0) + 1;
+    }
+  }
+  const stock = { ...workspace.inventory };
+  for (const [id, count] of Object.entries(equipped)) {
+    stock[Number(id)] = Math.max(stock[Number(id)] ?? 0, count);
+  }
   return {
     request: {
       context: {
@@ -272,7 +423,7 @@ export function buildSolvePayload(workspace: Workspace, catalog: Catalog) {
         max_rune_level: 0,
         allow_standard_sublimations: false,
         allow_special_sublimations: false,
-        base: { ap: 6, mp: 3, critical: 0, resistance: [0, 0, 0, 0] },
+        base: baseBuildStats,
         aptitude_ceiling: aptitudes,
       },
       aptitudes,
@@ -282,7 +433,7 @@ export function buildSolvePayload(workspace: Workspace, catalog: Catalog) {
       banned: workspace.excluded,
       max_nodes: 25000,
     },
-    inventory: Object.entries(workspace.inventory)
+    inventory: Object.entries(stock)
       .filter(([, quantity]) => quantity > 0)
       .map(([item_id, quantity]) => ({ item_id: Number(item_id), quantity })),
   };
@@ -501,6 +652,30 @@ export function extractLedgerTotals(
   };
 }
 
+function candidateFromIndex(item: IndexItem, slot: number, kamas: number | null): Candidate {
+  return {
+    item_id: item.item_id,
+    rarity: item.rarity,
+    blocked_slots: item.blocked_slots,
+    unique_group: null,
+    criteria: null,
+    option: {
+      slot,
+      required_level: item.level,
+      kamas,
+      shards: 0,
+      rune_level: 0,
+      sublimation: 'none' as const,
+      stats: {
+        ap: item.stats.ap,
+        mp: item.stats.mp,
+        critical: item.stats.critical,
+        resistance: [...item.stats.resistance],
+      },
+    },
+  };
+}
+
 export function promoteIndexItemToCatalog(
   current: Catalog | null,
   version: string,
@@ -514,27 +689,7 @@ export function promoteIndexItemToCatalog(
   const baseCandidates = current && current.version === version
     ? current.candidates.filter(entry => entry.item_id !== item.item_id)
     : [];
-  const nextCandidates = item.slot_ids.map(slot => ({
-    item_id: item.item_id,
-    rarity: item.rarity,
-    blocked_slots: item.blocked_slots,
-    unique_group: null,
-    criteria: null,
-    option: {
-      slot,
-      required_level: item.level,
-      kamas: safeKamas,
-      shards: 0,
-      rune_level: 0,
-      sublimation: 'none' as const,
-      stats: {
-        ap: item.stats.ap,
-        mp: item.stats.mp,
-        critical: item.stats.critical,
-        resistance: [...item.stats.resistance],
-      },
-    },
-  }));
+  const nextCandidates = item.slot_ids.map(slot => candidateFromIndex(item, slot, safeKamas));
   return {
     version,
     equipment: [...baseEquipment, { item_id: item.item_id, name: { es: item.name }, ...(item.gfx_id ? { gfx_id: item.gfx_id } : {}) }],

@@ -10,6 +10,7 @@ const MAX_BYTES: u64 = 25_000_000;
 mod combat;
 #[cfg(windows)]
 mod ocr;
+mod shell;
 mod updater;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -378,11 +379,17 @@ fn main() {
             let state = app.state::<combat::CombatState>();
             state.start_background(app.handle().clone());
             let _ = setup_tray(app);
+            app.manage(shell::ShellState::new(app.handle()));
+            // The main window starts as the orb, where it was left last time.
+            let _ = shell::apply(app.handle(), "orb", true);
             updater::spawn_startup_check(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if let WindowEvent::Moved(_) = event {
+                    shell::schedule_remember(window.app_handle());
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let state = window.state::<combat::CombatState>();
                     if state.settings().hud_enabled {
@@ -405,6 +412,8 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        shell::shell_mode,
+        shell::shell_get_mode,
         updater::updater_get_status,
         updater::updater_check,
         updater::updater_install_and_restart,
@@ -433,6 +442,8 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        shell::shell_mode,
+        shell::shell_get_mode,
         updater::updater_get_status,
         updater::updater_check,
         updater::updater_install_and_restart,

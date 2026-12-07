@@ -164,6 +164,61 @@ pub async fn read_enemy_card() -> Result<EnemyCard, String> {
     parse_card(&raw).ok_or_else(|| "No pude leer el nombre del luchador en la tarjeta.".to_string())
 }
 
+/// The dungeon badge at the top right of Wakfu: a tower, with the stasis in a diamond.
+/// Only the screen shows it; the log never says where a fight happens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DungeonBadge {
+    pub in_dungeon: bool,
+    pub stasis: Option<u8>,
+}
+
+pub fn parse_badge(raw: &Value) -> Option<DungeonBadge> {
+    let in_dungeon = raw.get("inDungeon")?.as_bool()?;
+    let stasis = raw
+        .get("stasis")
+        .and_then(Value::as_u64)
+        .filter(|s| (1..=10).contains(s))
+        .map(|s| s as u8);
+    Some(DungeonBadge { in_dungeon, stasis: stasis.filter(|_| in_dungeon) })
+}
+
+#[cfg(windows)]
+pub async fn read_dungeon_badge() -> Result<DungeonBadge, String> {
+    use std::{os::windows::process::CommandExt, process::Command, time::Duration};
+    let system = std::env::var_os("SystemRoot").ok_or("Windows no está disponible.")?;
+    let executable =
+        std::path::PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script = concat!(
+        include_str!("../market-ocr.ps1"),
+        "
+",
+        include_str!("dungeon-ocr.ps1"),
+        "
+try { $image = Get-MarketBitmap; try { Read-DungeonBadge $image } finally { $image.Dispose() } } catch { [Console]::Error.WriteLine($_.Exception.GetBaseException().Message); exit 1 }"
+    );
+    let mut command = Command::new(executable);
+    command
+        .creation_flags(0x0800_0000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let output = tokio::time::timeout(
+        Duration::from_secs(20),
+        tokio::process::Command::from(command).kill_on_drop(true).output(),
+    )
+    .await
+    .map_err(|_| "timeout".to_string())?
+    .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().chars().take(200).collect());
+    }
+    let raw: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+    parse_badge(&raw).ok_or_else(|| "badge".to_string())
+}
+
+#[cfg(not(windows))]
+pub async fn read_dungeon_badge() -> Result<DungeonBadge, String> {
+    Err("solo Windows".to_string())
+}
+
 #[cfg(not(windows))]
 pub async fn read_enemy_card() -> Result<EnemyCard, String> {
     Err("La lectura de la tarjeta solo está disponible en Windows.".to_string())
@@ -173,6 +228,18 @@ pub async fn read_enemy_card() -> Result<EnemyCard, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn badge_keeps_the_stasis_only_inside_a_dungeon() {
+        let inside = parse_badge(&json!({"inDungeon": true, "stasis": 5})).unwrap();
+        assert_eq!(inside, DungeonBadge { in_dungeon: true, stasis: Some(5) });
+        let unreadable = parse_badge(&json!({"inDungeon": true, "stasis": null})).unwrap();
+        assert_eq!(unreadable.stasis, None);
+        let outside = parse_badge(&json!({"inDungeon": false, "stasis": 4})).unwrap();
+        assert_eq!(outside, DungeonBadge { in_dungeon: false, stasis: None });
+        assert_eq!(parse_badge(&json!({"inDungeon": true, "stasis": 42})).unwrap().stasis, None);
+        assert!(parse_badge(&json!({})).is_none());
+    }
 
     /// OCR output of the training dummy card (1920×1080, 2026-12-06).
     #[test]
