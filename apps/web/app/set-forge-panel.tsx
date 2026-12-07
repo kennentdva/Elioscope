@@ -8,7 +8,7 @@ import { slotNames, type Aptitudes, type CatalogIndex, type IndexItem } from './
 import { fmt } from './builder-logic';
 import templatesData from './class-templates.json';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, damageExtraNames, defaultForm, describeShortfall, elementNames,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
   priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
@@ -65,7 +65,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet }: {
+export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices }: {
   index: CatalogIndex | null;
   level: number;
   aptitudes: Aptitudes;
@@ -77,6 +77,8 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   name: (id: number) => string;
   graphics: Map<number, number | undefined>;
   onEquipSet: (equipped: Record<number, number>) => void;
+  inventory: Record<number, number>;
+  prices: Map<number, number>;
 }) {
   const [form, setForm] = useState<ForgeForm>(defaultForm);
   const [job, setJob] = useState<number | ''>('');
@@ -126,7 +128,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     setRunning(true);
     setError('');
     try {
-      const request = buildForgeRequest(form, index, { level, aptitudes, pinned: pins, banned: excluded, verified });
+      const request = buildForgeRequest(form, index, { level, aptitudes, pinned: pins, banned: excluded, verified, inventory, prices });
       const started = performance.now();
       const answer = await forgeInWorker(request);
       setResult({ proposals: answer.proposals, ms: performance.now() - started, form });
@@ -237,6 +239,9 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
             </label>
           )}
           <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
+          <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
+          <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
+          <small className="hint">Precios conocidos: {fmt(prices.size)} piezas (tus compras y ventas del Mercado y el catálogo revisado).</small>
           <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
         </fieldset>
       </div>
@@ -265,6 +270,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
                   <small>{styleNames[proposal.style].hint}</small>
                 </header>
                 <SheetLine sheet={sheet} current={current} />
+                <p className="forge-cost">{costLine(proposal)}</p>
                 {proposal.shortfalls.map((shortfall, n) => (
                   <p key={n} className={shortfall.impossible ? 'sheet-warning' : 'sheet-note'}><AlertTriangle size={13} /> {describeShortfall(shortfall)}</p>
                 ))}
@@ -275,6 +281,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
                       <li key={item.slot} title={item.unverified ? 'Condiciones de uso sin verificar' : undefined}>
                         <span className="item-frame"><EquipmentIcon itemId={item.item_id} slot={item.slot} graphic={graphics.get(item.item_id)} /></span>
                         <span>{name(item.item_id)}<small>{slotNames[item.slot]} · Nv. {piece?.level ?? '?'}{piece?.rarity === 'epic' ? ' · épica' : piece?.rarity === 'relic' ? ' · reliquia' : ''}</small></span>
+                        <em className={item.owned ? 'owned' : item.kamas ? 'priced' : 'unpriced'}>{item.owned ? 'La tienes' : item.kamas ? kamasText(item.kamas) : 'Sin precio'}</em>
                       </li>
                     );
                   })}

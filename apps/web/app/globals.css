@@ -1402,3 +1402,9 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
   .forge-proposals { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) { .set-forge-form { grid-template-columns: 1fr; } }
+.forge-cost { margin: 0; font-size: .78rem; color: var(--gold); font-variant-numeric: tabular-nums; }
+.forge-pieces li > span:nth-child(2) { flex: 1; min-width: 0; }
+.forge-pieces em { font-style: normal; font-size: .68rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.forge-pieces em.owned { color: var(--up); }
+.forge-pieces em.priced { color: var(--gold); }
+.forge-pieces em.unpriced { color: var(--muted); }

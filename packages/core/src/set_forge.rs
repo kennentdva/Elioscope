@@ -68,6 +68,12 @@ pub struct Piece {
     /// Nation weapon or ring: needs a nation and a PvP rank.
     #[serde(default)]
     pub nation: bool,
+    /// The player already has a copy: it costs nothing.
+    #[serde(default)]
+    pub owned: bool,
+    /// Known market price in kamas; `None` when nobody recorded one.
+    #[serde(default)]
+    pub kamas: Option<u64>,
 }
 
 /// What the set is measured by: a characteristic or a derived total.
@@ -80,6 +86,12 @@ pub enum Target {
     Mastery,
     /// Flat resistance of the weakest element.
     ResistanceMin,
+    /// Pieces the player already has.
+    Owned,
+    /// Kamas left unspent: minus the known price of the pieces to buy. A budget
+    /// is a minimum of `-budget`. Pieces without a known price count as 0 and
+    /// are reported apart.
+    Savings,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -131,6 +143,9 @@ pub struct ForgedItem {
     pub slot: u32,
     pub item_id: u32,
     pub unverified: bool,
+    pub owned: bool,
+    /// Known price when it has to be bought.
+    pub kamas: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -157,6 +172,10 @@ pub struct Proposal {
     /// Minimums this set does not reach. Empty when all are met.
     pub shortfalls: Vec<Shortfall>,
     pub unverified_pieces: usize,
+    /// Pieces already owned, known kamas to spend on the rest, and pieces to buy with no known price.
+    pub owned_pieces: usize,
+    pub kamas: u64,
+    pub unpriced_pieces: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -175,11 +194,15 @@ struct Sum {
     /// Random masteries summed by their element count (index 1..=4).
     rm: [i64; 5],
     rr: [i64; 5],
+    /// Known price of the pieces to buy, pieces owned, pieces to buy without a price.
+    kamas: i64,
+    owned: i64,
+    unpriced: i64,
 }
 
 impl Sum {
     fn zero() -> Self {
-        Self { v: [0; N], rm: [0; 5], rr: [0; 5] }
+        Self { v: [0; N], rm: [0; 5], rr: [0; 5], kamas: 0, owned: 0, unpriced: 0 }
     }
     fn add(&mut self, other: &Sum, sign: i64) {
         for i in 0..N {
@@ -189,6 +212,9 @@ impl Sum {
             self.rm[i] += sign * other.rm[i];
             self.rr[i] += sign * other.rr[i];
         }
+        self.kamas += sign * other.kamas;
+        self.owned += sign * other.owned;
+        self.unpriced += sign * other.unpriced;
     }
 }
 
@@ -267,6 +293,8 @@ impl Judge {
             Target::Stat(key) => Self::stat_index(key).map_or(0, |i| s.v[i]),
             Target::Mastery => self.mastery(s),
             Target::ResistanceMin => Self::resistances(s).into_iter().min().unwrap_or(0),
+            Target::Owned => s.owned,
+            Target::Savings => -s.kamas,
         }
     }
 }
@@ -541,7 +569,16 @@ pub fn forge(request: &ForgeRequest) -> Result<ForgeResult, String> {
         if !pinned_here && (piece.level > request.level || below_floor || nation_locked || banned.contains(&piece.item_id)) {
             continue;
         }
-        pieces.push((index, to_sum(&piece.characteristics)?));
+        let mut sum = to_sum(&piece.characteristics)?;
+        if piece.owned {
+            sum.owned = 1;
+        } else {
+            match piece.kamas {
+                Some(kamas) => sum.kamas = i64::try_from(kamas).map_err(|_| "precio fuera de rango".to_string())?,
+                None => sum.unpriced = 1,
+            }
+        }
+        pieces.push((index, sum));
     }
     let base = to_sum(&request.base)?;
 
@@ -578,6 +615,21 @@ pub fn forge(request: &ForgeRequest) -> Result<ForgeResult, String> {
                 .max()
                 .unwrap_or(0);
             reach += best.max(0);
+        }
+        if *target == Target::Savings {
+            // Cost has no gain to reach: compare it with the dearest piece of every slot.
+            reach = slot_ids
+                .iter()
+                .map(|&slot| {
+                    forge
+                        .pieces
+                        .iter()
+                        .filter(|(i, _)| request.pieces[*i].slot_ids.contains(&slot))
+                        .map(|(_, s)| s.kamas)
+                        .max()
+                        .unwrap_or(0)
+                })
+                .sum();
         }
         forge.scale.insert(target.clone(), (reach as f64).max(1.0));
         if matches!(target, Target::Stat(_)) {
@@ -754,12 +806,17 @@ impl Forge<'_> {
                     slot: self.slots[position].0,
                     item_id: self.piece(c).item_id,
                     unverified: self.piece(c).unverified,
+                    owned: self.piece(c).owned,
+                    kamas: (!self.piece(c).owned).then_some(self.piece(c).kamas).flatten(),
                 })
             })
             .collect();
         Proposal {
             style,
             unverified_pieces: items.iter().filter(|i| i.unverified).count(),
+            owned_pieces: total.owned as usize,
+            kamas: total.kamas.max(0) as u64,
+            unpriced_pieces: total.unpriced as usize,
             items,
             totals: KEYS
                 .iter()
@@ -804,6 +861,8 @@ mod tests {
             },
             unverified: false,
             nation: false,
+            owned: false,
+            kamas: None,
         }
     }
 
@@ -823,6 +882,30 @@ mod tests {
             proposals: 1,
             allow_nation: false,
         }
+    }
+
+    #[test]
+    fn owned_pieces_and_a_budget_steer_the_set() {
+        let mut req = request(vec![
+            Piece { kamas: Some(900_000), ..piece(1, 9, Rarity::Ordinary, &[("mastery_elemental", 300)]) },
+            Piece { owned: true, ..piece(2, 9, Rarity::Ordinary, &[("mastery_elemental", 260)]) },
+            Piece { kamas: Some(50_000), ..piece(3, 10, Rarity::Ordinary, &[("mastery_elemental", 200)]) },
+            piece(4, 10, Rarity::Ordinary, &[("mastery_elemental", 150)]),
+        ]);
+        let p = &forge(&req).unwrap().proposals[0];
+        assert_eq!((p.mastery, p.kamas, p.owned_pieces, p.unpriced_pieces), (500, 950_000, 0, 0));
+
+        // What the player has first: the owned helmet wins over a better one to buy.
+        req.priorities = vec![Target::Owned, Target::Mastery];
+        let p = &forge(&req).unwrap().proposals[0];
+        assert!(p.items.iter().any(|i| i.item_id == 2 && i.owned));
+
+        // A budget of 100k: the dear helmet can't be bought.
+        req.priorities = vec![Target::Mastery];
+        req.minimums = vec![Minimum { target: Target::Savings, value: -100_000 }];
+        let p = &forge(&req).unwrap().proposals[0];
+        assert!(p.shortfalls.is_empty());
+        assert_eq!((p.mastery, p.kamas, p.owned_pieces), (460, 50_000, 1));
     }
 
     #[test]

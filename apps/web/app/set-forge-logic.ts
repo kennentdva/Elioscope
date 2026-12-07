@@ -1,15 +1,16 @@
 // Turns the "build me a set" form into a SetForge request, and its answer into an in-game sheet.
-import type { Aptitudes, CatalogIndex, Characteristics, IndexItem } from './builder-data';
+import type { Aptitudes, Catalog, CatalogIndex, Characteristics, IndexItem, Movement } from './builder-data';
 
 export const elementNames = ['Fuego', 'Agua', 'Tierra', 'Aire'] as const;
 export type DamageExtra = 'mastery_rear' | 'mastery_critical' | 'mastery_berserk' | 'mastery_heal';
 export const damageExtraNames: Record<DamageExtra, string> = {
   mastery_rear: 'Espalda', mastery_critical: 'Crítico', mastery_berserk: 'Berserker', mastery_heal: 'Cura',
 };
-export type Priority = 'mastery' | 'resistance' | 'hp' | 'critical' | 'range' | 'dodge' | 'tackle' | 'initiative' | 'wp';
+export type Priority = 'mastery' | 'resistance' | 'hp' | 'critical' | 'range' | 'dodge' | 'tackle' | 'initiative' | 'wp' | 'owned' | 'price';
 export const priorityNames: Record<Priority, string> = {
   mastery: 'Dominio', resistance: 'Resistencia', hp: 'Vida', critical: 'Crítico', range: 'Alcance',
   dodge: 'Esquiva', tackle: 'Placaje', initiative: 'Iniciativa', wp: 'PW',
+  owned: 'Piezas que tengo', price: 'Precio bajo',
 };
 export type Role = 'damage' | 'healing' | 'defensive' | 'support';
 export const roleNames: Record<Role, string> = { damage: 'Daño', healing: 'Cura', defensive: 'Tanque', support: 'Apoyo' };
@@ -24,6 +25,10 @@ export type ForgeForm = {
   allowNation: boolean;
   /** Levels below the character level still considered. */
   floor: number;
+  /** Most kamas to spend on pieces with a known price; null = no limit. */
+  budget: number | null;
+  /** Only pieces the player has a copy of. */
+  onlyOwned: boolean;
 };
 
 export const defaultForm: ForgeForm = {
@@ -34,6 +39,8 @@ export const defaultForm: ForgeForm = {
   priorities: ['mastery', 'resistance', 'hp'],
   allowNation: false,
   floor: 30,
+  budget: null,
+  onlyOwned: false,
 };
 
 export type ClassRole = {
@@ -72,9 +79,26 @@ export function flatForPercent(percent: number) {
 }
 export const percentForFlat = (flat: number) => Math.min(90, Math.floor(100 * (1 - Math.pow(0.8, flat / 100)) + 1e-9));
 
-type Target = { kind: 'stat'; key: string } | { kind: 'mastery' } | { kind: 'resistance_min' };
+type Target = { kind: 'stat'; key: string } | { kind: 'mastery' } | { kind: 'resistance_min' } | { kind: 'owned' } | { kind: 'savings' };
 const priorityTarget = (priority: Priority): Target => priority === 'mastery' ? { kind: 'mastery' }
-  : priority === 'resistance' ? { kind: 'resistance_min' } : { kind: 'stat', key: priority };
+  : priority === 'resistance' ? { kind: 'resistance_min' } : priority === 'owned' ? { kind: 'owned' }
+  : priority === 'price' ? { kind: 'savings' } : { kind: 'stat', key: priority };
+
+/**
+ * Unit price per piece the player knows of: the reviewed catalog first, then their own
+ * latest purchase or sale of it (Mercado), which is fresher.
+ */
+export function knownPrices(records: Movement[], catalog: Catalog | null) {
+  const prices = new Map<number, number>();
+  for (const candidate of catalog?.candidates ?? []) {
+    if (candidate.option.kamas && !prices.has(candidate.item_id)) prices.set(candidate.item_id, candidate.option.kamas);
+  }
+  const trades = records
+    .filter((r): r is Extract<Movement, { kind: 'purchase' | 'sale' }> => (r.kind === 'purchase' || r.kind === 'sale') && r.quantity > 0 && r.kamas > 0)
+    .sort((a, b) => a.occurred_at - b.occurred_at);
+  for (const trade of trades) prices.set(trade.item_id, Math.round(trade.kamas / trade.quantity));
+  return prices;
+}
 
 export function damageMasteries(form: Pick<ForgeForm, 'reach' | 'extras'>) {
   return [form.reach === 'melee' ? 'mastery_melee' : 'mastery_distance', ...form.extras];
@@ -82,7 +106,13 @@ export function damageMasteries(form: Pick<ForgeForm, 'reach' | 'extras'>) {
 
 export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options: {
   level: number; aptitudes: Aptitudes; pinned?: Record<number, number>; banned?: number[]; verified?: Set<number>;
+  inventory?: Record<number, number>; prices?: Map<number, number>;
 }) {
+  const owned = (id: number) => (options.inventory?.[id] ?? 0) > 0;
+  const pinnedIds = new Set(Object.values(options.pinned ?? {}));
+  if (form.onlyOwned && !index.items.some(item => owned(item.item_id))) {
+    throw new Error('No tienes piezas anotadas todavía: pulsa una pieza en la lista de equipamiento y cuenta tus copias.');
+  }
   if (!form.elements.length) throw new Error('Elige al menos un elemento.');
   if (!form.priorities.length) throw new Error('Elige al menos una prioridad.');
   const { targets } = form;
@@ -92,6 +122,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
       .filter(key => targets[key] > 0 || key === 'range')
       .map(key => ({ target: { kind: 'stat', key }, value: Math.max(0, targets[key]) })),
     ...(targets.resistance > 0 ? [{ target: { kind: 'resistance_min' }, value: flatForPercent(targets.resistance) }] : []),
+    ...(form.budget != null ? [{ target: { kind: 'savings' }, value: -form.budget }] : []),
   ];
   return {
     level: options.level,
@@ -101,7 +132,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
     base: baseCharacter(options.level, options.aptitudes),
     minimums,
     priorities: form.priorities.map(priorityTarget),
-    pieces: index.items.filter(item => item.characteristics).map(item => ({
+    pieces: index.items.filter(item => item.characteristics && (!form.onlyOwned || owned(item.item_id) || pinnedIds.has(item.item_id))).map(item => ({
       item_id: item.item_id,
       level: item.level,
       slot_ids: item.slot_ids,
@@ -110,6 +141,8 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
       characteristics: item.characteristics,
       unverified: !options.verified?.has(item.item_id),
       nation: Boolean(item.nation),
+      owned: owned(item.item_id),
+      kamas: options.prices?.get(item.item_id) ?? null,
     })),
     pinned: options.pinned ?? {},
     banned: options.banned ?? [],
@@ -121,7 +154,10 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
 export type ForgeShortfall = { target: Target; wanted: number; reached: number; impossible: boolean };
 export type ForgeProposal = {
   style: 'priority' | 'balanced' | 'alternative';
-  items: { slot: number; item_id: number; unverified: boolean }[];
+  items: { slot: number; item_id: number; unverified: boolean; owned: boolean; kamas: number | null }[];
+  owned_pieces: number;
+  kamas: number;
+  unpriced_pieces: number;
   totals: Record<string, number>;
   mastery: number;
   resistance: number[];
@@ -139,16 +175,32 @@ export const styleNames: Record<ForgeProposal['style'], { title: string; hint: s
 
 const targetName = (target: Target) => target.kind === 'mastery' ? 'dominio'
   : target.kind === 'resistance_min' ? 'resistencia'
+  : target.kind === 'owned' ? 'piezas que tienes'
+  : target.kind === 'savings' ? 'presupuesto'
   : ({ ap: 'PA', mp: 'PM', range: 'alcance', wp: 'PW', critical: '% de crítico' } as Record<string, string>)[target.key] ?? target.key;
 
 /** One line per minimum left unmet, telling apart "no set can" from "I did not find one". */
 export function describeShortfall(shortfall: ForgeShortfall) {
+  if (shortfall.target.kind === 'savings') {
+    const cost = -shortfall.reached;
+    return `Se pasa del presupuesto: cuesta ${kamasText(cost)} y tienes ${kamasText(-shortfall.wanted)}. Sube el presupuesto o baja algún mínimo.`;
+  }
   const resistance = shortfall.target.kind === 'resistance_min';
   const show = (value: number) => resistance ? `${percentForFlat(value)} %` : String(value);
   const what = targetName(shortfall.target);
   return shortfall.impossible
     ? `Imposible con el catálogo: ningún set llega a ${show(shortfall.wanted)} de ${what}. Este llega a ${show(shortfall.reached)}.`
     : `No encontré un set con ${show(shortfall.wanted)} de ${what}; este llega a ${show(shortfall.reached)}. Puede que exista: prueba a fijar piezas.`;
+}
+
+export const kamasText = (kamas: number) => `${new Intl.NumberFormat('es').format(kamas)} K`;
+
+/** "Tienes 5 · Comprar 8: 1.250.000 K + 3 sin precio". */
+export function costLine(proposal: Pick<ForgeProposal, 'items' | 'owned_pieces' | 'kamas' | 'unpriced_pieces'>) {
+  const toBuy = proposal.items.length - proposal.owned_pieces;
+  if (toBuy === 0) return 'Ya tienes todas las piezas.';
+  const parts = [proposal.kamas > 0 ? kamasText(proposal.kamas) : null, proposal.unpriced_pieces ? `${proposal.unpriced_pieces} sin precio conocido` : null].filter(Boolean);
+  return `${proposal.owned_pieces ? `Tienes ${proposal.owned_pieces} · ` : ''}Comprar ${toBuy}: ${parts.join(' + ')}`;
 }
 
 /** In-game style sheet of any set (the equipped one included), the same way SetForge counts it. */

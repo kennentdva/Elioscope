@@ -96,6 +96,7 @@ import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
 import { EquipmentForge } from './equipment-forge';
 import { SetForgePanel } from './set-forge-panel';
+import { knownPrices } from './set-forge-logic';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -449,6 +450,7 @@ export default function Builder() {
   const savedProposal = workspace.savedProposal;
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
   // Pieces whose equip conditions a person checked (the reviewed catalog).
+  const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog), [workspace.records, workspace.catalog]);
   const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
   const setTotals = tab === 'builder' ? totalsOf(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex) : null;
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
@@ -1231,7 +1233,8 @@ export default function Builder() {
           <SetForgePanel index={equipmentIndex} level={workspace.level} aptitudes={workspace.aptitudes}
             onAptitudes={next => update(value => ({ ...value, aptitudes: next }))}
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
-            name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))} />
+            name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))}
+            inventory={workspace.inventory} prices={forgePrices} />
           <div className="columns builder-columns builder-lower">
 
             <div className="right-column">
