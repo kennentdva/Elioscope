@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { prepareSolverCatalog } from './prepare-solver-catalog.ts';
@@ -15,6 +16,10 @@ const item = {
   equipEffects: [effect(31, 1, 0), effect(168, 9, 0), effect(80, 20, 0)], properties: [12],
 };
 const review = { item_id: 42, criteria: null, unique_group: null };
+
+// The Ankama game data dump is downloaded locally (gitignored), not in CI.
+const localGameData = existsSync(new URL('../apps/web/public/gamedata/1.94.3.65/items.json', import.meta.url))
+  ? false : 'sin volcado local de gamedata 1.94.3.65';
 
 test('decodes signed stats and slot blockers, requiring explicit condition review', () => {
   const preview = prepareSolverCatalog('1.94.3.65', [item], types, actions);
@@ -52,7 +57,7 @@ test('random-element resistances are read for the player to place, leaving the g
   assert.equal(catalog.candidates.length, 1);
 });
 
-test('real 1.94.3.65 gear exposes masteries, HP and random elements, and joins the catalog', async () => {
+test('real 1.94.3.65 gear exposes masteries, HP and random elements, and joins the catalog', { skip: localGameData }, async () => {
   const { readFile } = await import('node:fs/promises');
   const dir = new URL('../apps/web/public/gamedata/1.94.3.65/', import.meta.url);
   const read = async (name: string) => JSON.parse(await readFile(new URL(`${name}.json`, dir), 'utf8'));
@@ -70,7 +75,7 @@ test('real 1.94.3.65 gear exposes masteries, HP and random elements, and joins t
   assert.ok(reviewable.length > 7000, `the Constructor index grows from 6.708 pieces (now ${reviewable.length})`);
 });
 
-test('pets and mounts are read at their maximum level 50 and join the catalog', async () => {
+test('pets and mounts are read at their maximum level 50 and join the catalog', { skip: localGameData }, async () => {
   const { readFile } = await import('node:fs/promises');
   const dir = new URL('../apps/web/public/gamedata/1.94.3.65/', import.meta.url);
   const read = async (name: string) => JSON.parse(await readFile(new URL(`${name}.json`, dir), 'utf8'));
