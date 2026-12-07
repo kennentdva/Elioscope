@@ -200,9 +200,12 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 foreground::wakfu_or_own_in_front(&window).unwrap_or(true)
             };
 
+            // Until Wakfu lines produce combat updates, the HUD stays up to show
+            // the reader status instead of disappearing over the game.
             let combat_ok = if !settings.auto_hide_out_of_combat
                 || own_in_front
                 || DRAGGING.load(Ordering::Relaxed)
+                || !state.reader_receiving()
             {
                 true
             } else {
@@ -302,14 +305,35 @@ fn cursor_over_controls(window: &WebviewWindow) -> bool {
 }
 
 fn is_wakfu_title(title: &str) -> bool {
-    let t = title.trim();
-    t.eq_ignore_ascii_case("WAKFU") || t.ends_with(" - WAKFU") || t.contains("WAKFU")
+    title.to_ascii_lowercase().contains("wakfu")
+}
+
+/// Wakfu runs as `jre\bin\javaw.exe` inside its install folder for both
+/// Ankama (`...\Ankama\Wakfu`) and Steam (`...\steamapps\common\Wakfu`).
+fn is_wakfu_executable(path: &str) -> bool {
+    let path = path.to_ascii_lowercase().replace('/', "\\");
+    path.contains("\\wakfu\\") || path.ends_with("\\wakfu.exe")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wakfu_window_is_recognized_by_title_or_install_path() {
+        assert!(is_wakfu_title("WAKFU"));
+        assert!(is_wakfu_title("Jalató - Wakfu"));
+        assert!(!is_wakfu_title("Elioscope"));
+        assert!(is_wakfu_executable(r"D:\SteamLibrary\steamapps\common\Wakfu\jre\bin\javaw.exe"));
+        assert!(is_wakfu_executable(r"C:\Users\a\AppData\Local\Ankama\Wakfu\jre\bin\javaw.exe"));
+        assert!(!is_wakfu_executable(r"C:\Program Files\Java\bin\javaw.exe"));
+    }
 }
 
 mod foreground {
     #[cfg(windows)]
     mod imp {
-        use super::super::is_wakfu_title;
+        use super::super::{is_wakfu_executable, is_wakfu_title};
         use tauri::WebviewWindow;
         use windows_sys::Win32::Foundation::POINT;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -349,10 +373,19 @@ mod foreground {
                 if pid == std::process::id() {
                     return Some(true);
                 }
+                if process_path(pid).is_some_and(|path| is_wakfu_executable(&path)) {
+                    return Some(true);
+                }
                 let mut buffer = [0u16; 256];
                 let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
                 Some(len > 0 && is_wakfu_title(&String::from_utf16_lossy(&buffer[..len as usize])))
             }
+        }
+
+        /// Reads only the executable path of the foreground process.
+        fn process_path(pid: u32) -> Option<String> {
+            crate::combat::log_reader::executable_path(pid)
+                .map(|path| path.to_string_lossy().into_owned())
         }
 
         pub fn cursor_position() -> Option<(i32, i32)> {

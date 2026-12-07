@@ -517,6 +517,11 @@ input::placeholder { color: #a3b0c1; }
 .rc-status[data-live="true"] { color: #43d1c1; }
 .rc-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #6f8089; flex-shrink: 0; }
 .rc-status[data-live="true"] .rc-status-dot { background: #43d1c1; }
+.rc-status[data-state="waiting"], .rc-status[data-state="no_combat"] { color: #e8c36a; }
+.rc-status[data-state="waiting"] .rc-status-dot, .rc-status[data-state="no_combat"] .rc-status-dot { background: #e8c36a; }
+.rc-status[data-state="error"] { color: #ff7a6b; }
+.rc-status[data-state="error"] .rc-status-dot { background: #ff7a6b; }
+.rc-reader-warning { color: #e8c36a; }
 .rc-side-icons { display: flex; align-items: center; gap: 4px; }
 .rc-icon-btn {
   display: inline-flex; align-items: center; justify-content: center;

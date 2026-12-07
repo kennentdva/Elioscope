@@ -123,12 +123,31 @@ export interface NativeFight {
   kamas: number;
 }
 
+export type NativeReaderStatus = 'paused' | 'searching' | 'waiting' | 'error' | 'no_combat' | 'receiving';
+
+/** What the live reader can prove: from searching for Wakfu to counting combat. */
+export interface NativeReaderState {
+  status: NativeReaderStatus;
+  message: string;
+  warnings: string[];
+}
+
+export const READER_LABELS: Record<NativeReaderStatus, string> = {
+  paused: 'Pausado',
+  searching: 'Buscando Wakfu',
+  waiting: 'Registro sin datos nuevos',
+  error: 'Error de lectura',
+  no_combat: 'Llegan líneas · sin combate',
+  receiving: 'Recibiendo combate',
+};
+
 export interface NativeCombatState {
   fights: NativeFight[];
   paused: boolean;
   logAvailable: boolean;
   logSource?: string;
   logPath?: string | null;
+  reader?: NativeReaderState;
   turnOwner: string | null;
   turnDamage: number;
   settings: NativeCombatSettings;

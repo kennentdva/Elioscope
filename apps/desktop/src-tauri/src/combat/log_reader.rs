@@ -1,11 +1,37 @@
-//! Reads complete lines appended to the local Wakfu logs after Elioscope starts.
+//! Reads complete lines appended to the local Wakfu logs after Elioscope starts,
+//! and lists the folders where a Wakfu client may write them.
 
+use serde::Serialize;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 const READ_CHUNK_BYTES: usize = 256 * 1024;
 const HEAD_BYTES: usize = 64;
+
+/// What the last poll learned about one log file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileState {
+    Missing,
+    Present,
+    PermissionDenied,
+    ReadError,
+}
+
+impl FileState {
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::PermissionDenied | Self::ReadError)
+    }
+
+    fn from_io(error: &std::io::Error) -> Self {
+        match error.kind() {
+            ErrorKind::NotFound => Self::Missing,
+            ErrorKind::PermissionDenied => Self::PermissionDenied,
+            _ => Self::ReadError,
+        }
+    }
+}
 
 pub struct LogTail {
     path: Option<PathBuf>,
@@ -13,38 +39,70 @@ pub struct LogTail {
     head: Vec<u8>,
     carry: Vec<u8>,
     skip_partial: bool,
+    state: FileState,
 }
 
 impl LogTail {
+    /// Follows the file from its current end. A missing file is read from
+    /// its first byte once it appears.
     pub fn new(path: Option<PathBuf>) -> Self {
-        let mut tail = Self {
+        let mut tail = Self::from_start(path);
+        tail.seek_to_end();
+        tail
+    }
+
+    /// Follows the file from its first byte, for files created after Elioscope
+    /// started watching their folder.
+    pub fn from_start(path: Option<PathBuf>) -> Self {
+        let state = match path.as_deref().map(fs::metadata) {
+            Some(Ok(meta)) if meta.is_file() => FileState::Present,
+            Some(Err(error)) => FileState::from_io(&error),
+            _ => FileState::Missing,
+        };
+        Self {
             path,
             offset: 0,
             head: Vec::new(),
             carry: Vec::new(),
             skip_partial: false,
-        };
-        tail.seek_to_end();
-        tail
+            state,
+        }
     }
 
     pub fn exists(&self) -> bool {
-        self.path.as_ref().is_some_and(|path| path.is_file())
+        self.state == FileState::Present
+    }
+
+    pub fn state(&self) -> FileState {
+        self.state
     }
 
     /// Reads newly appended complete UTF-8 lines.
     /// Returns `(lines, rotated_or_restarted)`.
     pub fn poll_lines(&mut self) -> (Vec<String>, bool) {
-        let Some(path) = &self.path else {
+        let Some(path) = self.path.clone() else {
             return (Vec::new(), false);
         };
-        let Ok(meta) = fs::metadata(path) else {
-            return (Vec::new(), false);
+        let meta = match fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => meta,
+            Ok(_) => {
+                self.state = FileState::Missing;
+                return (Vec::new(), false);
+            }
+            Err(error) => {
+                self.state = FileState::from_io(&error);
+                return (Vec::new(), false);
+            }
         };
         let len = meta.len();
-        let Ok(mut file) = File::open(path) else {
-            return (Vec::new(), false);
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(error) => {
+                self.state = FileState::from_io(&error);
+                return (Vec::new(), false);
+            }
         };
+        self.state = FileState::Present;
 
         let mut rotated = false;
         let current_head = read_head(&mut file, len);
@@ -67,6 +125,7 @@ impl LogTail {
 
     fn read_from_offset(&mut self, file: &mut File, len: u64) -> Vec<String> {
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
+            self.state = FileState::ReadError;
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -75,12 +134,14 @@ impl LogTail {
 
         while remaining > 0 {
             let want = (remaining as usize).min(buf.len());
-            let Ok(n) = file.read(&mut buf[..want]) else {
-                break;
+            let n = match file.read(&mut buf[..want]) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(_) => {
+                    self.state = FileState::ReadError;
+                    break;
+                }
             };
-            if n == 0 {
-                break;
-            }
             self.offset += n as u64;
             remaining = remaining.saturating_sub(n as u64);
             self.carry.extend_from_slice(&buf[..n]);
@@ -133,28 +194,332 @@ fn read_head(file: &mut File, len: u64) -> Vec<u8> {
     }
 }
 
+pub const LOG_FILES: [&str; 2] = ["wakfu_chat.log", "wakfu.log"];
+
+/// Which installation a log folder most likely belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    /// `%APPDATA%\zaap\gamesLogs\wakfu\logs`, verified with the Ankama Launcher.
+    Ankama,
+    /// `%APPDATA%\zaapi\...`, the Steam build of the launcher (`Zaapi.exe`). Not verified yet.
+    SteamLauncher,
+    /// `<Steam library>\steamapps\common\Wakfu\...`. Not verified yet.
+    SteamGame,
+    /// Another `gamesLogs\wakfu\logs` folder found under AppData.
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub dir: PathBuf,
+    pub kind: SourceKind,
+}
+
+/// Roots used to build the candidate list. Tests pass temporary folders.
+#[derive(Clone, Debug, Default)]
+pub struct CandidateRoots {
+    pub appdata: Option<PathBuf>,
+    pub local_appdata: Option<PathBuf>,
+    pub steam_roots: Vec<PathBuf>,
+    /// Install folders of running Wakfu clients, from their executable path.
+    pub running_installs: Vec<PathBuf>,
+}
+
+impl CandidateRoots {
+    pub fn from_env() -> Self {
+        Self {
+            appdata: std::env::var_os("APPDATA").map(PathBuf::from),
+            local_appdata: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            steam_roots: steam_roots(),
+            running_installs: process::running_wakfu_installs(),
+        }
+    }
+
+    /// Which installations have a Wakfu client open now.
+    pub fn running_kinds(&self) -> Vec<SourceKind> {
+        let mut kinds: Vec<SourceKind> = Vec::new();
+        for install in &self.running_installs {
+            let kind = install_kind(install);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        kinds
+    }
+}
+
+/// Steam installs live under `steamapps`; everything else is treated as Ankama.
+pub fn install_kind(install: &Path) -> SourceKind {
+    if install.to_string_lossy().to_lowercase().contains("steamapps") {
+        SourceKind::SteamGame
+    } else {
+        SourceKind::Ankama
+    }
+}
+
+/// Wakfu install folder for an executable such as `...\Wakfu\jre\bin\javaw.exe`.
+pub fn wakfu_install_of(executable: &Path) -> Option<PathBuf> {
+    executable
+        .ancestors()
+        .find(|dir| {
+            dir.file_name()
+                .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("wakfu"))
+        })
+        .map(Path::to_path_buf)
+}
+
+/// Lists running processes and reads only their executable path. It never
+/// reads process memory, environment or command line.
+#[cfg(windows)]
+mod process {
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+
+    pub fn executable_path(pid: u32) -> Option<PathBuf> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let mut buffer = [0u16; 1024];
+            let mut len = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut len);
+            CloseHandle(handle);
+            (ok != 0).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize])))
+        }
+    }
+
+    pub fn running_wakfu_installs() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return out;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_ascii_lowercase();
+                if matches!(name.as_str(), "javaw.exe" | "java.exe" | "wakfu.exe")
+                    && let Some(install) = executable_path(entry.th32ProcessID)
+                        .as_deref()
+                        .and_then(super::wakfu_install_of)
+                    && !out.contains(&install)
+                {
+                    out.push(install);
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        out
+    }
+}
+
+#[cfg(not(windows))]
+mod process {
+    pub fn running_wakfu_installs() -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+}
+
+#[cfg(windows)]
+pub use process::executable_path;
+
+fn kind_for_launcher_folder(name: &str) -> SourceKind {
+    let name = name.to_ascii_lowercase();
+    if name.starts_with("zaapi") {
+        SourceKind::SteamLauncher
+    } else if name.starts_with("zaap") {
+        SourceKind::Ankama
+    } else {
+        SourceKind::Other
+    }
+}
+
+/// Lists every folder where a Wakfu client may write `wakfu_chat.log` or `wakfu.log`.
+/// Known launcher folders are listed even before they exist, so a log that appears
+/// later is read from its first line.
+pub fn wakfu_log_candidates(roots: &CandidateRoots) -> Vec<Candidate> {
+    let mut out: Vec<Candidate> = Vec::new();
+    let mut push = |dir: PathBuf, kind: SourceKind| {
+        let key = dir.to_string_lossy().to_lowercase().replace('/', "\\");
+        if !out
+            .iter()
+            .any(|c| c.dir.to_string_lossy().to_lowercase().replace('/', "\\") == key)
+        {
+            out.push(Candidate { dir, kind });
+        }
+    };
+
+    if let Some(appdata) = &roots.appdata {
+        push(appdata.join("zaap").join("gamesLogs").join("wakfu").join("logs"), SourceKind::Ankama);
+        push(appdata.join("zaapi").join("gamesLogs").join("wakfu").join("logs"), SourceKind::SteamLauncher);
+        push(appdata.join("zaapi"), SourceKind::SteamLauncher);
+        push(
+            appdata.join("zaap2/repositories/production/wakfu/windows/main/logs/logs"),
+            SourceKind::Ankama,
+        );
+    }
+    // Any other launcher folder that follows the `gamesLogs\wakfu\logs` layout.
+    for root in [&roots.appdata, &roots.local_appdata].into_iter().flatten() {
+        let Ok(entries) = fs::read_dir(root) else { continue };
+        let mut found: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let dir = entry.path().join("gamesLogs").join("wakfu").join("logs");
+                dir.is_dir()
+                    .then(|| (entry.file_name().to_string_lossy().into_owned(), dir))
+            })
+            .collect();
+        found.sort();
+        for (name, dir) in found {
+            push(dir, kind_for_launcher_folder(&name));
+        }
+    }
+    // Install folders of Wakfu clients running right now.
+    for install in &roots.running_installs {
+        let kind = install_kind(install);
+        push(install.join("logs"), kind);
+    }
+    for library in steam_libraries(&roots.steam_roots) {
+        let game = library.join("steamapps").join("common").join("Wakfu");
+        push(game.join("logs"), SourceKind::SteamGame);
+        push(game.clone(), SourceKind::SteamGame);
+    }
+    out
+}
+
+/// Steam roots plus every library listed in their `libraryfolders.vdf`.
+fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if !out.contains(root) {
+            out.push(root.clone());
+        }
+        let vdf = root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(text) = fs::read_to_string(vdf) {
+            for path in steam_library_paths(&text) {
+                if !out.contains(&path) {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Extracts `"path"  "D:\\SteamLibrary"` entries from `libraryfolders.vdf`.
+pub fn steam_library_paths(vdf: &str) -> Vec<PathBuf> {
+    vdf.lines()
+        .filter_map(|line| {
+            let parts: Vec<&str> = line.split('"').collect();
+            (parts.len() >= 4 && parts[1].eq_ignore_ascii_case("path"))
+                .then(|| PathBuf::from(parts[3].replace("\\\\", "\\")))
+        })
+        .collect()
+}
+
+fn steam_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = registry::steam_install_paths();
+    for default in [r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"] {
+        let path = PathBuf::from(default);
+        if path.is_dir() && !roots.contains(&path) {
+            roots.push(path);
+        }
+    }
+    roots
+}
+
+#[cfg(windows)]
+mod registry {
+    use std::path::PathBuf;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+    };
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn read(root: HKEY, key: &str, value: &str) -> Option<PathBuf> {
+        let key = wide(key);
+        let value = wide(value);
+        let mut buffer = [0u16; 1024];
+        let mut size = (buffer.len() * 2) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let len = (size as usize / 2).saturating_sub(1).min(buffer.len());
+        let text = String::from_utf16_lossy(&buffer[..len]);
+        let text = text.trim_end_matches('\0').replace('/', "\\");
+        (!text.is_empty()).then(|| PathBuf::from(text))
+    }
+
+    pub fn steam_install_paths() -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for (root, key, value) in [
+            (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        ] {
+            if let Some(path) = read(root, key, value)
+                && !out.contains(&path)
+            {
+                out.push(path);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(not(windows))]
+mod registry {
+    pub fn steam_install_paths() -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+}
+
+/// Folder with the most recently modified log, used by manual reads when no
+/// live source has been confirmed.
 pub fn default_wakfu_logs_dir() -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var_os("APPDATA")?);
-    let candidates = [
-        root.join("zaap/gamesLogs/wakfu/logs"),
-        root.join("zaapi/gamesLogs/wakfu/logs"),
-        root.join("zaapi"),
-        root.join("zaap2/repositories/production/wakfu/windows/main/logs/logs"),
-    ];
+    let candidates = wakfu_log_candidates(&CandidateRoots::from_env());
     candidates
         .iter()
-        .filter_map(|path| {
-            ["wakfu_chat.log", "wakfu.log"]
-                .iter()
-                .filter_map(|name| fs::metadata(path.join(name)).ok())
-                .filter(|meta| meta.is_file())
-                .map(|meta| meta.modified().unwrap_or(std::time::UNIX_EPOCH))
-                .max()
-                .map(|mtime| (mtime, path))
-        })
+        .filter_map(|candidate| latest_log_write(&candidate.dir).map(|mtime| (mtime, &candidate.dir)))
         .max_by_key(|(mtime, _)| *mtime)
         .map(|(_, path)| path.clone())
-        .or_else(|| candidates.into_iter().next())
+        .or_else(|| candidates.into_iter().next().map(|candidate| candidate.dir))
+}
+
+pub fn latest_log_write(dir: &Path) -> Option<std::time::SystemTime> {
+    LOG_FILES
+        .iter()
+        .filter_map(|name| fs::metadata(dir.join(name)).ok())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.modified().unwrap_or(std::time::UNIX_EPOCH))
+        .max()
 }
 
 pub fn selected_wakfu_logs_dir(location: &Path) -> Result<PathBuf, String> {
@@ -166,7 +531,7 @@ pub fn selected_wakfu_logs_dir(location: &Path) -> Result<PathBuf, String> {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| {
-                ["wakfu.log", "wakfu_chat.log"]
+                LOG_FILES
                     .iter()
                     .any(|known| name.eq_ignore_ascii_case(known))
             })
@@ -189,4 +554,87 @@ pub fn elioscope_data_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("Elioscope")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidates_cover_ankama_steam_launcher_custom_folders_and_steam_libraries() {
+        let root = crate::combat::source::tests::scratch("candidates");
+        let appdata = root.join("Roaming");
+        let local = root.join("Local");
+        let steam = root.join("Steam");
+        let library = root.join("SteamLibrary");
+        fs::create_dir_all(appdata.join("zaap/gamesLogs/wakfu/logs")).unwrap();
+        fs::create_dir_all(appdata.join("Ankama Launcher Next/gamesLogs/wakfu/logs")).unwrap();
+        fs::create_dir_all(local.join("zaapi-beta/gamesLogs/wakfu/logs")).unwrap();
+        fs::create_dir_all(steam.join("steamapps")).unwrap();
+        fs::create_dir_all(library.join("steamapps/common/Wakfu/logs")).unwrap();
+        let escaped = library.to_string_lossy().replace('\\', "\\\\");
+        fs::write(
+            steam.join("steamapps/libraryfolders.vdf"),
+            format!("\"libraryfolders\"\n{{\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{escaped}\"\n\t}}\n}}\n"),
+        )
+        .unwrap();
+
+        let candidates = wakfu_log_candidates(&CandidateRoots {
+            appdata: Some(appdata.clone()),
+            local_appdata: Some(local.clone()),
+            steam_roots: vec![steam],
+            running_installs: vec![root.join("Games").join("Wakfu")],
+        });
+        let has = |dir: PathBuf, kind: SourceKind| {
+            candidates.iter().any(|c| c.dir == dir && c.kind == kind)
+        };
+        assert!(has(appdata.join("zaap").join("gamesLogs").join("wakfu").join("logs"), SourceKind::Ankama));
+        assert!(has(appdata.join("zaapi").join("gamesLogs").join("wakfu").join("logs"), SourceKind::SteamLauncher));
+        assert!(has(appdata.join("Ankama Launcher Next").join("gamesLogs").join("wakfu").join("logs"), SourceKind::Other));
+        assert!(has(local.join("zaapi-beta").join("gamesLogs").join("wakfu").join("logs"), SourceKind::SteamLauncher));
+        assert!(has(library.join("steamapps").join("common").join("Wakfu").join("logs"), SourceKind::SteamGame));
+        assert!(has(root.join("Games").join("Wakfu").join("logs"), SourceKind::Ankama));
+        // The verified Ankama folder is not listed twice by the generic scan.
+        assert_eq!(
+            candidates
+                .iter()
+                .filter(|c| c.dir.to_string_lossy().to_lowercase().contains("zaap\\gameslogs")
+                    || c.dir.to_string_lossy().to_lowercase().contains("zaap/gameslogs"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn running_executable_maps_to_its_install_and_kind() {
+        let steam = Path::new(r"D:\SteamLibrary\steamapps\common\Wakfu\jre\bin\javaw.exe");
+        let install = wakfu_install_of(steam).unwrap();
+        assert_eq!(install, Path::new(r"D:\SteamLibrary\steamapps\common\Wakfu"));
+        assert_eq!(install_kind(&install), SourceKind::SteamGame);
+        let ankama = Path::new(r"C:\Users\a\AppData\Local\Ankama\Wakfu\jre\bin\javaw.exe");
+        assert_eq!(install_kind(&wakfu_install_of(ankama).unwrap()), SourceKind::Ankama);
+        assert!(wakfu_install_of(Path::new(r"C:\Program Files\Java\bin\javaw.exe")).is_none());
+        let roots = CandidateRoots {
+            running_installs: vec![install],
+            ..Default::default()
+        };
+        assert_eq!(roots.running_kinds(), [SourceKind::SteamGame]);
+    }
+
+    #[test]
+    fn library_paths_unescape_vdf_backslashes() {
+        let vdf = "\"0\"\n{\n\t\"path\"\t\t\"D:\\\\Games\\\\SteamLibrary\"\n\t\"label\"\t\t\"\"\n}";
+        assert_eq!(steam_library_paths(vdf), [PathBuf::from(r"D:\Games\SteamLibrary")]);
+    }
+
+    #[test]
+    fn missing_file_reports_missing_then_reads_from_its_first_line() {
+        let dir = crate::combat::source::tests::scratch("late-file");
+        let path = dir.join("wakfu_chat.log");
+        let mut tail = LogTail::new(Some(path.clone()));
+        assert_eq!(tail.state(), FileState::Missing);
+        fs::write(&path, "primera\n").unwrap();
+        assert_eq!(tail.poll_lines().0, ["primera"]);
+        assert_eq!(tail.state(), FileState::Present);
+    }
 }

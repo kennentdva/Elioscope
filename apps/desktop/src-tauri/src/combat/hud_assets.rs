@@ -313,6 +313,19 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 700; }
   .m-pct { color: #d6e4ea; font-weight: 600; }
+  .reader-note {
+    margin-top: 4px;
+    max-width: 300px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba(12, 18, 22, 0.88);
+    border: 1px solid rgba(232, 195, 106, 0.55);
+    color: #f1d88f;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .reader-note[data-state="error"] { border-color: rgba(255, 122, 107, 0.7); color: #ffb0a6; }
+  .reader-note[data-state="paused"] { border-color: rgba(166, 186, 196, 0.5); color: #c8d4da; }
 </style>
 </head>
 <body>
@@ -361,6 +374,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   <div id="spell-tip" class="spell-tip" hidden></div>
   <div id="el-strip" class="el-strip" hidden></div>
   <div id="meter" class="meter-list" hidden></div>
+  <div id="reader-note" class="reader-note" role="status" hidden></div>
 </div>
 
 <script>
@@ -384,6 +398,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const spellTip = document.getElementById('spell-tip');
   const elStrip = document.getElementById('el-strip');
   const meterEl = document.getElementById('meter');
+  const readerNote = document.getElementById('reader-note');
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
@@ -472,6 +487,14 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
 
   function render() {
+    // Over the game, say why the counter is still empty instead of showing a bare zero.
+    const reader = latestSnapshot && latestSnapshot.reader;
+    const showNote = Boolean(isIngame && reader && reader.status !== 'receiving' && reader.message);
+    readerNote.hidden = !showNote;
+    if (showNote) {
+      readerNote.textContent = reader.message;
+      readerNote.dataset.state = reader.status;
+    }
     document.documentElement.style.setProperty('--hud-opacity', String(cfg.hudOpacity ?? 0.94));
     document.documentElement.style.setProperty('--hud-scale', String(cfg.hudScale ?? 1.0));
 

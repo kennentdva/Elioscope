@@ -41,6 +41,7 @@ import {
   getTauriBridge,
   type NativeCombatSettings,
   type NativeCombatState,
+  READER_LABELS,
   type NativeFight,
   type NativeFighter,
 } from './combat-native';
@@ -240,7 +241,7 @@ export function CombatAnalyzer({
       onNativeStateChange(next);
       setShowLogLocation(true);
       setLogLocation(next.settings.logDirectory ?? '');
-      setLogLocationStatus(next.logAvailable ? 'Registro detectado. El contador seguirá los eventos nuevos.' : 'Búsqueda automática en espera de Wakfu.');
+      setLogLocationStatus(next.reader?.message ?? (next.logAvailable ? 'Registro detectado. El contador seguirá los eventos nuevos.' : 'Búsqueda automática en espera de Wakfu.'));
     } catch (error) {
       setLogLocationStatus(error instanceof Error ? error.message : String(error));
     }
@@ -452,16 +453,22 @@ export function CombatAnalyzer({
       {/* Left Sidebar: Session & Saved Fights (TakTik-inspired clean desktop layout) */}
       <aside className="rc-side">
         <div className="rc-side-top">
-          <div className="rc-status" data-live={Boolean(nativeState && !nativeState.paused && nativeState.logAvailable)}>
+          <div
+            className="rc-status"
+            data-live={nativeState?.reader?.status === 'receiving'}
+            data-state={nativeState?.reader?.status}
+            title={nativeState?.reader?.message}
+            role="status"
+          >
             <span className="rc-status-dot" />
             <span>
               {!desktop
                 ? 'Modo web'
-                : nativeState?.paused
-                  ? 'Pausado'
-                  : nativeState?.logAvailable
-                    ? `Escuchando · ${nativeState.logSource ?? 'Wakfu'}`
-                    : 'Esperando Wakfu'}
+                : nativeState?.reader
+                  ? READER_LABELS[nativeState.reader.status]
+                  : nativeState?.paused
+                    ? 'Pausado'
+                    : 'Buscando Wakfu'}
             </span>
           </div>
           <div className="rc-side-icons">
@@ -676,7 +683,12 @@ export function CombatAnalyzer({
           </div>
         </header>
 
-        {desktop && nativeState && (showLogLocation || !nativeState.logAvailable) && (
+        {desktop && nativeState && (
+          showLogLocation
+          || nativeState.reader?.status === 'searching'
+          || nativeState.reader?.status === 'error'
+          || (nativeState.reader?.warnings.length ?? 0) > 0
+        ) && (
           <section className="rc-drawer single" aria-label="Ubicación del registro de Wakfu">
             <form className="ledger-actions" onSubmit={event => { event.preventDefault(); if (logLocation.trim()) void saveLogLocation(logLocation); }}>
               <label className="field">
@@ -686,7 +698,15 @@ export function CombatAnalyzer({
               <button className="rc-btn primary" type="submit" disabled={!logLocation.trim()}>Usar esta ubicación</button>
               <button className="rc-btn" type="button" onClick={() => void saveLogLocation(null)}>Volver a detección automática</button>
             </form>
-            <p className="rc-subtitle">{nativeState.logAvailable ? `Leyendo ${nativeState.logSource} en ${nativeState.logPath ?? 'la carpeta de Wakfu'}` : 'Abre Wakfu. Si el registro no aparece, pega la ruta a la carpeta de registros del juego.'}</p>
+            <p className="rc-subtitle" data-state={nativeState.reader?.status}>
+              {nativeState.reader?.message ?? 'Abre Wakfu. Si el registro no aparece, pega la ruta a la carpeta de registros del juego.'}
+            </p>
+            {nativeState.reader?.warnings.map(warning => (
+              <p key={warning} className="rc-subtitle rc-reader-warning" role="alert">{warning}</p>
+            ))}
+            {nativeState.logPath && (
+              <p className="rc-subtitle">Carpeta: {nativeState.logPath}</p>
+            )}
             <p role="status">{logLocationStatus}</p>
             <button className="rc-btn" type="button" onClick={() => void copyDiagnostics()}>
               <Copy size={14} /> Copiar diagnóstico

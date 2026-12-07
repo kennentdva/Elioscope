@@ -55,8 +55,54 @@ Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at`
 - Los logs se procesan como texto UTF-8 no confiable. El texto del juego se renderiza como texto y los eventos se validan antes de afectar datos locales.
 - Crear una instancia de `LogParser` por flujo de `wakfu_chat.log` y llamar a `reset()` cuando se sustituya el archivo o se cambie de sesión. El parser acepta solo registros de combate con cabecera reconocida. En WASM `parseLine()` devuelve JSON para eventos reconocidos o `undefined`. Los daños con origen no demostrado quedan sin atribución. Los comandos solo se interpretan desde entrada local explícita.
 - La telemetría agregada requiere consentimiento explícito y validación del servidor.
-- El diagnóstico de combate se acumula en memoria durante la sesión de escritorio. En **Combate → Ubicación del registro → Copiar diagnóstico** se puede copiar la causa de ocultación del HUD y los recuentos de lectura para compartirlos manualmente. El informe excluye nombres, rutas y contenido de los registros.
+- El diagnóstico de combate de escritorio se acumula en memoria durante la sesión. El usuario puede copiarlo desde **Combate → Ubicación del registro → Copiar diagnóstico** y compartirlo manualmente. El informe excluye nombres, rutas y contenido de los registros.
 - Supabase conserva el catálogo operativo. El cambio de `game_versions.is_active` no restaura las filas de un catálogo anterior.
+
+## Lectura de combate en Windows
+
+### Dónde escribe Wakfu
+
+| Instalación | Carpeta | Evidencia |
+| --- | --- | --- |
+| Ankama Launcher | `%APPDATA%\zaap\gamesLogs\wakfu\logs` | Verificada en un PC con el cliente 1.94.3. `log4j.properties` usa rutas relativas (`logs/wakfu.log`, `logs/wakfu_chat.log`, rotación a 1 MB con `.1` y `.2`). `zaap-start.bat` fija `WAKFU_PREF_FILE_DIRECTORY=%ZAAP_LOGS_PATH%`, y el launcher lo resuelve a `%APPDATA%\zaap\gamesLogs\wakfu`. |
+| Steam (`Zaapi.exe`) | `%APPDATA%\zaapi\gamesLogs\wakfu\logs` | **No verificada.** Se deduce de la misma plantilla con el launcher de Steam. Ankama documenta `%APPDATA%\zaapi` para los registros del launcher, no para `wakfu_chat.log`. [Guía de Ankama](https://support.ankama.com/hc/es/articles/36995374380817-FAQ-Ankama-Launcher) |
+| Steam, sin `ZAAP_LOGS_PATH` | `<biblioteca>\steamapps\common\Wakfu\logs` | **No verificada.** Candidata por si las rutas relativas se resuelven desde la carpeta de instalación. |
+| Otros launchers | `%APPDATA%\*\gamesLogs\wakfu\logs` y `%LOCALAPPDATA%\*\gamesLogs\wakfu\logs` | Barrido de un nivel. Solo se añaden las carpetas que existen. |
+| Cliente abierto | `<instalación>\logs` | La carpeta de instalación se obtiene de la ruta del ejecutable en marcha (`...\Wakfu\jre\bin\javaw.exe`). |
+
+Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `HKLM\...\Valve\Steam\InstallPath` y de `steamapps\libraryfolders.vdf`. El proceso del juego se identifica solo por la ruta de su ejecutable (`QueryFullProcessImageNameW`). Elioscope no lee la memoria del proceso, su entorno ni su línea de comandos, así que no puede conocer `ZAAP_LOGS_PATH`. Por eso la decisión final depende de la escritura observada.
+
+### Selección de la fuente activa
+
+`combat/source.rs` sigue a la vez todas las carpetas candidatas y la carpeta manual.
+
+- Al arrancar, los archivos existentes se leen desde el final. No se importa historial.
+- Las carpetas conocidas que aún no existen se siguen desde su primera línea cuando aparecen. Eso cubre abrir Elioscope antes que Wakfu. Una carpeta encontrada por el barrido después del arranque también se lee desde el principio si sus registros son posteriores al arranque.
+- Una carpeta pasa a ser la activa cuando recibe líneas completas. La existencia de un archivo, su fecha o una selección manual solo deciden qué se muestra antes de la primera escritura. Mientras tanto, se prefiere la instalación del cliente abierto.
+- La carpeta activa conserva la prioridad mientras haya escrito en los últimos 10 s. Las líneas de otra carpeta se guardan hasta 30 s (máximo 512). Si la carpeta activa queda en silencio y la otra sigue escribiendo, el cambio procesa esas líneas guardadas, así que el golpe que reveló la nueva fuente cuenta.
+- La selección manual se aplica al instante y queda como recuperación. Si otra carpeta escribe mientras la elegida está en silencio, se usa la que escribe y aparece un aviso.
+- La rotación de log4j se detecta por tamaño menor o por cabecera distinta, y el archivo nuevo se lee desde su primera línea.
+- La deduplicación entre `wakfu.log` y `wakfu_chat.log` se mantiene dentro de una misma instalación. La cola de mensajes reflejados se vacía al cambiar de fuente.
+
+### Estado de lectura y diagnóstico
+
+`reader.status` vale `searching`, `waiting` (hay archivo pero no líneas nuevas), `error` (permiso denegado o error de E/S), `no_combat` (entran líneas, pero ninguna actualización de combate), `receiving` o `paused`. La interfaz principal y el HUD muestran el mismo mensaje. El HUD no se oculta por falta de combate hasta llegar a `receiving`.
+
+**Copiar diagnóstico** añade `readerStatus`, `readerWarnings` y `sources`. `sources` incluye `runningClients`, `activeKind`, `shownKind`, `manualStale`, `otherSourceWriting`, `switches`, `droppedLines` y, por carpeta, el tipo, el estado de cada archivo (`missing`, `present`, `permission_denied`, `read_error`), los conteos de líneas y los segundos desde la última escritura. No incluye rutas, nombres ni texto del chat.
+
+| Campo de `session` | Cómo leerlo |
+| --- | --- |
+| `chatLines`, `technicalLines` | Líneas aceptadas desde la carpeta activa. |
+| `selectedLines` | Líneas que llegaron al analizador tras el filtro y el emparejamiento entre archivos. |
+| `combatUpdateBatches` | Lotes con alguna actualización de combate. |
+| `sourceSwitches` | Cambios de carpeta activa por evidencia de escritura. |
+| `hudVisibility`, `hiddenOutsideCombat`, `hiddenForForeground` | Estado y transiciones de ocultación del HUD. |
+
+### Qué está verificado
+
+- **Con archivos ficticios (pruebas en `cargo test`):** Steam y Ankama juntos, con el registro antiguo más reciente en Ankama. Elioscope abierto antes que Wakfu. Carpeta que aparece tarde. Rotación. Carpeta manual inactiva. Dos fuentes que escriben a la vez sin perder el primer golpe. Golpe solo en `wakfu.log` con el chat inactivo. Reflejo en el chat sin duplicar. Estado de lectura e informe sin rutas.
+- **Con el ejecutable de escritorio y un `APPDATA` simulado:** una carpeta manual de Ankama inactiva y Zaapi como carpeta que escribe. Al arrancar no se importó historial y el HUD mostró la nota de espera. Un golpe de 120 llegó primero por `wakfu.log` y después por `wakfu_chat.log`. El HUD mostró «Daño observado 120» una sola vez con el estado `receiving · Steam`. Tras reiniciar no se reimportó.
+- **Pendiente con el juego real:** la carpeta en la que escribe Wakfu abierto desde Steam y la detección del proceso de Steam. Hay que comprobarlo en el PC afectado con el informe de **Copiar diagnóstico** (`activeKind`, `runningClients`).
 
 ## Sprints
 
@@ -67,9 +113,9 @@ Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at`
 - [ ] Ampliar fixtures con logs reales EN/FR/PT y validar atribución indirecta extremo a extremo con combates que incluyan estados, glifos y trampas.
 - [x] Informe de combate. Los cierres explícitos separan el daño por combate y turno. Los golpes sin marca de turno se muestran con turno sin detectar y conservan sus totales. Verificado con una regresión WASM y el registro activo.
 - [x] Lanzamientos explícitos. Adaptación del parser MIT de TakTik, versión fijada en el aviso de terceros. El informe agrupa hechizos por lanzador y cuenta críticos declarados. La lectura WASM reconoció 4.466 lanzamientos en el registro activo y dos rotaciones. En las líneas añadidas desde Moon reconoció 399 lanzamientos y 125 críticos. EN y FR usan formatos documentados por TakTik y comprobados en fixtures locales. PT sigue pendiente para este evento.
-- [x] Análisis de la brecha en escritorio. El informe reconoce curación positiva, armadura y XP por receptor, además de avisos de tiempo devuelto y turnos pasados en español. «Leer combate del registro activo» analiza las líneas completas del canal de combate y deja fuera los canales de chat personal. La prueba de la brecha identificó 114 curaciones positivas, 67 registros de armadura, 31 avisos de tiempo devuelto y 3 turnos pasados en el tramo nuevo. Los avisos no se convierten en rondas numeradas. El registro técnico repite mensajes del chat y sigue como fuente separada hasta verificar la correlación.
+- [x] Análisis de la brecha en escritorio. El informe reconoce curación positiva, armadura y XP por receptor, además de avisos de tiempo devuelto y turnos pasados en español. «Leer combate del registro activo» analiza las líneas completas del canal de combate y deja fuera los canales de chat personal. La prueba de la brecha identificó 114 curaciones positivas, 67 registros de armadura, 31 avisos de tiempo devuelto y 3 turnos pasados en el tramo nuevo. Los avisos no se convierten en rondas numeradas.
 - [x] Escritorio en un monitor. El seguimiento en vivo comienza al final de los archivos existentes y reserva los informes previos para importación manual o peleas guardadas. Lee los mensajes de combate de `wakfu_chat.log` y `wakfu.log`, toma el plantel del registro técnico y empareja los mensajes reflejados por hora y contenido. El HUD compacto muestra daño observado si no se ha podido atribuir a un aliado.
-- [x] Detección de registros en Windows. Se comprueban las rutas candidatas en el AppData del usuario para `zaap`, `zaapi` y `zaap2`. La ubicación elegida puede fijarse en Combate, se guarda en la configuración local y también se usa para la lectura manual y los avisos de mercado. Solo se buscan `wakfu.log` y `wakfu_chat.log` en ubicaciones conocidas o en la carpeta elegida por la persona.
+- [x] Detección de registros en Windows. Se siguen a la vez las carpetas de `zaap`, `zaapi`, `zaap2`, otros launchers en AppData, las bibliotecas de Steam y la instalación del cliente abierto. La carpeta activa se elige por escritura observada (ver «Lectura de combate en Windows»). La ubicación elegida se guarda en la configuración local, sirve como recuperación y también se usa para la lectura manual y los avisos de mercado. Solo se leen `wakfu.log` y `wakfu_chat.log`.
 - [x] Sprint 2, FormulasEngine de combate. Resistencia directa e inversa, daño, EHP y parada, voluntad y placaje, verificados en Rust y WASM. El daño se devuelve antes del redondeo de presentación. La inversión de daño solo estima resistencia si las demás mitigaciones se conocen.
 - [x] Sprint 2, ConstraintRealityEngine. Verificación previa de metas de PA, PM, crítico y resistencias en Rust y WASM (`assessBuildGoals`). Recibe variantes de equipo, aportes base y techos de aptitudes. Solo degrada una meta estricta si supera un techo optimista por nivel, ranuras y presupuestos. El solver conjunto decidirá si existe una combinación legal. Los precios desconocidos cuentan como cero únicamente al estimar el techo para evitar falsos descartes.
 - [x] Sprint 2, BuildSolver base. Búsqueda acotada por nodos en Rust y WASM (`solveBuild`), usando variantes normalizadas y una asignación concreta de aptitudes. Aplica ranuras obligatorias, Pin/Ban, presupuestos, bloqueos de ranura, familias únicas y límites de reliquia/épico. Verifica las condiciones contra las estadísticas finales recalculadas y distingue optimización completa, inviabilidad y búsqueda limitada. Prioriza la suma de déficits y desempata por coste y cantidad de piezas.

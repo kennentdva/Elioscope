@@ -11,6 +11,7 @@ pub mod log_reader;
 pub mod overlay_server;
 pub mod saved_fights;
 pub mod settings;
+pub mod source;
 pub mod turn_tracker;
 
 use serde::Serialize;
@@ -18,14 +19,17 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use icons::{IconCacheStatus, IconCatalog, PackDownloadProgress};
-use log_reader::{LogTail, default_wakfu_logs_dir, elioscope_data_dir, selected_wakfu_logs_dir};
+use log_reader::{
+    CandidateRoots, SourceKind, elioscope_data_dir, selected_wakfu_logs_dir, wakfu_log_candidates,
+};
 use overlay_server::{HudRequest, OverlayHub};
 use saved_fights::SavedFights;
 use settings::{CombatSettings, SettingsStore};
+use source::SourceWatcher;
 use turn_tracker::{TurnTracker, log_time_ms, log_timestamp};
 
 const POLL_MS: u64 = 250;
@@ -103,6 +107,96 @@ mod tests {
         assert!(select_log_lines(vec![], vec![hit.into()], &mut unmatched).is_empty());
     }
 
+    /// Runs the same path as the live loop: watcher → line selection → tracker.
+    fn feed(core_lines: source::Polled, unmatched: &mut VecDeque<(String, bool)>, tracker: &mut TurnTracker) {
+        for line in select_log_lines(core_lines.technical, core_lines.chat, unmatched) {
+            tracker.process_raw_line(&line);
+        }
+    }
+
+    fn hud_value(tracker: &TurnTracker) -> Value {
+        let icons = IconCatalog::load(std::path::PathBuf::from("unused-icons"));
+        tracker.recorder.to_json(&icons, false, None)["fights"][0].clone()
+    }
+
+    #[test]
+    fn steam_and_ankama_together_count_a_technical_hit_once_with_an_inactive_chat_file() {
+        use source::tests::{TECH_HIT, append, two_installs};
+        let setup = two_installs("integration-tech", true);
+        let mut watcher = SourceWatcher::new();
+        watcher.refresh(None, &setup.candidates);
+        let mut unmatched = VecDeque::new();
+        let mut tracker = TurnTracker::new();
+        let start = Instant::now();
+        feed(watcher.poll(start), &mut unmatched, &mut tracker);
+        assert!(hud_value(&tracker).is_null(), "startup imports no history");
+
+        // Steam chat stays silent; only the technical log receives the hit.
+        append(&setup.steam.join("wakfu.log"), TECH_HIT);
+        feed(watcher.poll(start + Duration::from_millis(250)), &mut unmatched, &mut tracker);
+        // The mirrored chat copy arrives later and must not double the total.
+        append(&setup.steam.join("wakfu_chat.log"), source::tests::HIT);
+        feed(watcher.poll(start + Duration::from_millis(500)), &mut unmatched, &mut tracker);
+        let fight = hud_value(&tracker);
+        assert_eq!(fight["observedDamage"], 120, "{fight}");
+    }
+
+    #[test]
+    fn reader_status_moves_from_waiting_to_receiving() {
+        use source::tests::{HIT, append, two_installs};
+        let setup = two_installs("integration-status", true);
+        let mut core = Core {
+            tracker: TurnTracker::new(),
+            saved: SavedFights::open(setup.steam.join("saved.json")),
+            settings: SettingsStore::open(setup.steam.join("settings.json")),
+            watcher: SourceWatcher::new(),
+            recent_casts: VecDeque::new(),
+            unmatched_log_messages: VecDeque::new(),
+            paused: false,
+            diagnostics: CombatDiagnostics::default(),
+        };
+        core.watcher.refresh(None, &setup.candidates);
+        assert_eq!(core.reader_status(), ReaderStatus::Waiting);
+
+        append(&setup.steam.join("wakfu_chat.log"), "12:00:00,000 - [Comercio] hola\n");
+        let polled = core.watcher.poll(Instant::now());
+        core.diagnostics.chat_lines += polled.chat.len() as u64;
+        assert_eq!(core.reader_status(), ReaderStatus::NoCombat);
+
+        append(&setup.steam.join("wakfu_chat.log"), HIT);
+        let polled = core.watcher.poll(Instant::now());
+        core.diagnostics.chat_lines += polled.chat.len() as u64;
+        for line in select_log_lines(polled.technical, polled.chat, &mut core.unmatched_log_messages) {
+            core.tracker.process_raw_line(&line);
+        }
+        if core.tracker.recorder.take_changed() {
+            core.diagnostics.combat_update_batches += 1;
+        }
+        assert_eq!(core.reader_status(), ReaderStatus::Receiving);
+        let reader = core.reader_json(Instant::now());
+        assert_eq!(reader["message"], "Recibiendo combate · Steam");
+        assert!(!reader.to_string().contains("zaap"), "{reader}");
+    }
+
+    #[test]
+    fn reader_status_reports_searching_without_any_log() {
+        let mut watcher = SourceWatcher::new();
+        let dir = source::tests::scratch("nothing").join("zaapi/gamesLogs/wakfu/logs");
+        watcher.refresh(None, &[log_reader::Candidate { dir, kind: SourceKind::SteamLauncher }]);
+        let root = source::tests::scratch("nothing-settings");
+        let core = Core {
+            tracker: TurnTracker::new(),
+            saved: SavedFights::open(root.join("saved.json")),
+            settings: SettingsStore::open(root.join("settings.json")),
+            watcher,
+            recent_casts: VecDeque::new(),
+            unmatched_log_messages: VecDeque::new(),
+            paused: false,
+            diagnostics: CombatDiagnostics::default(),
+        };
+        assert_eq!(core.reader_status(), ReaderStatus::Searching);
+    }
+
     #[test]
     fn diagnostics_keep_hidden_transitions_after_the_hud_reappears() {
         let mut report = CombatDiagnostics::default();
@@ -158,6 +252,7 @@ struct CombatDiagnostics {
     hud_visibility: Option<HudVisibility>,
     hidden_outside_combat: u64,
     hidden_for_foreground: u64,
+    source_switches: u64,
     technical_lines: u64,
     chat_lines: u64,
     selected_lines: u64,
@@ -182,31 +277,115 @@ struct Core {
     tracker: TurnTracker,
     saved: SavedFights,
     settings: SettingsStore,
-    tail: LogTail,
-    chat_tail: LogTail,
-    log_directory: Option<std::path::PathBuf>,
+    watcher: SourceWatcher,
     recent_casts: VecDeque<Value>,
     unmatched_log_messages: VecDeque<(String, bool)>,
     paused: bool,
-    log_available: bool,
-    chat_available: bool,
     diagnostics: CombatDiagnostics,
 }
 
+/// What the live reader can prove right now, from searching to counting combat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReaderStatus {
+    Paused,
+    Searching,
+    Waiting,
+    Error,
+    NoCombat,
+    Receiving,
+}
+
+fn kind_label(kind: SourceKind, manual: bool) -> &'static str {
+    if manual {
+        return "carpeta elegida";
+    }
+    match kind {
+        SourceKind::Ankama => "Ankama Launcher",
+        SourceKind::SteamLauncher | SourceKind::SteamGame => "Steam",
+        SourceKind::Other => "otra carpeta de Wakfu",
+    }
+}
+
 impl Core {
-    fn set_source(&mut self, directory: Option<std::path::PathBuf>) -> bool {
-        if self.log_directory == directory {
-            return false;
+    fn reader_status(&self) -> ReaderStatus {
+        if self.paused {
+            return ReaderStatus::Paused;
         }
-        self.tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu.log")));
-        self.chat_tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu_chat.log")));
-        self.log_directory = directory;
-        self.chat_available = self.chat_tail.exists();
-        self.log_available = self.chat_available || self.tail.exists();
-        self.tracker.reset();
-        self.recent_casts.clear();
+        if self.watcher.active().is_some_and(|s| s.has_error()) {
+            return ReaderStatus::Error;
+        }
+        if self.diagnostics.chat_lines + self.diagnostics.technical_lines == 0 {
+            if !self.watcher.any_files() {
+                return if self.watcher.any_error() {
+                    ReaderStatus::Error
+                } else {
+                    ReaderStatus::Searching
+                };
+            }
+            if self.watcher.shown().is_some_and(|s| s.has_error()) {
+                return ReaderStatus::Error;
+            }
+            return ReaderStatus::Waiting;
+        }
+        if self.diagnostics.combat_update_batches == 0 {
+            ReaderStatus::NoCombat
+        } else {
+            ReaderStatus::Receiving
+        }
+    }
+
+    fn reader_json(&self, now: Instant) -> Value {
+        let status = self.reader_status();
+        let report = self.watcher.report(now);
+        let label = report
+            .shown_kind
+            .map_or("Wakfu", |kind| kind_label(kind, report.shown_manual));
+        let message = match status {
+            ReaderStatus::Paused => "Lectura pausada.".to_string(),
+            ReaderStatus::Searching => {
+                "Buscando Wakfu. Abre el juego desde Steam o Ankama Launcher.".to_string()
+            }
+            ReaderStatus::Waiting => format!(
+                "Registro encontrado ({label}), sin líneas nuevas todavía. Entra con tu personaje o escribe en el chat de Wakfu."
+            ),
+            ReaderStatus::Error => format!(
+                "No se puede leer el registro de Wakfu ({label}). Reinicia Wakfu o elige la carpeta a mano."
+            ),
+            ReaderStatus::NoCombat => {
+                format!("Llegan líneas de Wakfu ({label}), sin eventos de combate todavía.")
+            }
+            ReaderStatus::Receiving => format!("Recibiendo combate · {label}"),
+        };
+        let mut warnings: Vec<String> = Vec::new();
+        if report.manual_stale {
+            warnings.push(format!(
+                "La carpeta elegida no recibe datos. Elioscope usa la instalación que sí escribe ({label}). Pulsa «Volver a detección automática» para olvidarla."
+            ));
+        }
+        if report.other_source_writing {
+            warnings.push(
+                "Otra instalación de Wakfu también está escribiendo registros. Se mantiene la que ya estaba activa."
+                    .to_string(),
+            );
+        }
+        if let Some(secs) = report.active_last_write_secs_ago.filter(|secs| *secs >= 300) {
+            warnings.push(format!(
+                "Sin líneas nuevas desde hace {} min. Comprueba que Wakfu sigue abierto.",
+                secs / 60
+            ));
+        }
+        json!({
+            "status": status,
+            "message": message,
+            "warnings": warnings,
+            "source": report,
+        })
+    }
+
+    fn on_source_changed(&mut self) {
+        // Mirrors are paired within one installation only.
         self.unmatched_log_messages.clear();
-        true
     }
 }
 
@@ -225,25 +404,21 @@ impl CombatState {
         let icons = Arc::new(IconCatalog::load(data_dir.join("icon-cache")));
         let saved = SavedFights::open(data_dir.join("saved_fights.json"));
         let settings = SettingsStore::open(data_dir.join("combat_settings.json"));
-        let directory = settings.get().log_directory.or_else(default_wakfu_logs_dir);
-        let chat_tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu_chat.log")));
-        let tail = LogTail::new(directory.as_ref().map(|path| path.join("wakfu.log")));
-        let chat_available = chat_tail.exists();
-        let log_available = chat_available || tail.exists();
+        let mut watcher = SourceWatcher::new();
+        watcher.refresh(
+            settings.get().log_directory.as_deref(),
+            &wakfu_log_candidates(&CandidateRoots::from_env()),
+        );
 
         Self {
             core: Mutex::new(Core {
                 tracker: TurnTracker::new(),
                 saved,
                 settings,
-                tail,
-                chat_tail,
-                log_directory: directory,
+                watcher,
                 recent_casts: VecDeque::new(),
                 unmatched_log_messages: VecDeque::new(),
                 paused: false,
-                log_available,
-                chat_available,
                 diagnostics: CombatDiagnostics::default(),
             }),
             icons,
@@ -330,9 +505,10 @@ impl CombatState {
         json!({
             "fights": recap["fights"],
             "paused": core.paused,
-            "logAvailable": core.log_available,
-            "logSource": if core.chat_available { "wakfu_chat.log" } else { "wakfu.log" },
-            "logPath": core.log_directory,
+            "logAvailable": core.watcher.shown().is_some_and(|s| s.has_files()),
+            "logSource": if core.watcher.shown().is_some_and(|s| s.chat_exists()) { "wakfu_chat.log" } else { "wakfu.log" },
+            "logPath": core.watcher.shown().map(|s| s.dir().to_path_buf()),
+            "reader": core.reader_json(Instant::now()),
             "turnOwner": turn_owner,
             "turnDamage": turn_damage,
             "settings": cfg,
@@ -340,6 +516,15 @@ impl CombatState {
             "obsClients": self.hub.obs_client_count(),
             "iconStatus": self.icons.status(&cfg.icon_mode, &self.pack_progress),
         })
+    }
+
+    /// True once lines from Wakfu have produced combat updates in this session.
+    pub fn reader_receiving(&self) -> bool {
+        self.core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .reader_status()
+            == ReaderStatus::Receiving
     }
 
     pub fn hud_activity_state(&self) -> (bool, Option<i64>) {
@@ -376,6 +561,7 @@ impl CombatState {
             None => (None, 0, 0, 0, false),
         };
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
+        let reader = core.reader_json(Instant::now());
         drop(core);
 
         self.hub.broadcast_snapshot(&json!({
@@ -386,6 +572,7 @@ impl CombatState {
             "turnArmor": turn_armor,
             "turnActive": turn_active,
             "recentCasts": casts,
+            "reader": { "status": reader["status"], "message": reader["message"] },
         }));
     }
 
@@ -466,29 +653,35 @@ impl CombatState {
             loop {
                 let mut should_emit = false;
                 let mut new_casts: Vec<Value> = Vec::new();
+                let now = Instant::now();
+                // Folder discovery touches the registry and AppData; keep it outside the lock.
+                let candidates = (now >= next_detection).then(|| {
+                    next_detection = now + Duration::from_secs(2);
+                    let roots = CandidateRoots::from_env();
+                    (wakfu_log_candidates(&roots), roots.running_kinds())
+                });
                 {
                     let state = app_for_tail.state::<CombatState>();
                     let local_base = state.local_base();
                     let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
-                    if std::time::Instant::now() >= next_detection {
-                        next_detection = std::time::Instant::now() + Duration::from_secs(2);
-                        let directory = core
-                            .settings
-                            .get()
-                            .log_directory
-                            .or_else(default_wakfu_logs_dir);
-                        should_emit |= core.set_source(directory);
+                    let status_before = core.reader_status();
+                    if let Some((candidates, running)) = candidates {
+                        let manual = core.settings.get().log_directory;
+                        core.watcher.refresh(manual.as_deref(), &candidates);
+                        core.watcher.set_running(running);
                     }
-                    let chat_available = core.chat_tail.exists();
-                    let available = chat_available || core.tail.exists();
-                    should_emit |=
-                        available != core.log_available || chat_available != core.chat_available;
-                    core.log_available = available;
-                    core.chat_available = chat_available;
-                    if !core.paused && core.log_available {
+                    if core.paused {
+                        // Keep offsets current so resuming does not replay paused lines.
+                        let _ = core.watcher.poll(now);
+                    } else {
                         let prefer_local = core.settings.get().icon_mode == "local";
-                        let (technical, _) = core.tail.poll_lines();
-                        let (chat, _) = core.chat_tail.poll_lines();
+                        let polled = core.watcher.poll(now);
+                        if polled.switched {
+                            core.on_source_changed();
+                            core.diagnostics.source_switches += 1;
+                            should_emit = true;
+                        }
+                        let (technical, chat) = (polled.technical, polled.chat);
                         core.diagnostics.technical_lines += technical.len() as u64;
                         core.diagnostics.chat_lines += chat.len() as u64;
                         let lines =
@@ -534,6 +727,7 @@ impl CombatState {
                             should_emit = true;
                         }
                     }
+                    should_emit |= core.reader_status() != status_before;
                 }
 
                 if should_emit {
@@ -564,13 +758,13 @@ pub async fn combat_get_diagnostics(
     let window_visible = window.as_ref().and_then(|window| window.is_visible().ok());
     let core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
     let settings = core.settings.get();
-    let source = if core.chat_available {
-        Some("chat")
-    } else if core.log_available {
-        Some("technical")
-    } else {
-        None
+    let shown = core.watcher.shown();
+    let source = match shown {
+        Some(s) if s.chat_exists() => Some("chat"),
+        Some(s) if s.has_files() => Some("technical"),
+        _ => None,
     };
+    let reader = core.reader_json(Instant::now());
     Ok(json!({
         "appVersion": app.package_info().version.to_string(),
         "os": std::env::consts::OS,
@@ -581,6 +775,9 @@ pub async fn combat_get_diagnostics(
         "logSource": source,
         "manualLogLocation": settings.log_directory.is_some(),
         "paused": core.paused,
+        "readerStatus": reader["status"],
+        "readerWarnings": reader["warnings"].as_array().map_or(0, Vec::len),
+        "sources": reader["source"],
         "session": &core.diagnostics,
     }))
 }
@@ -595,11 +792,12 @@ pub async fn combat_set_log_location(
         .as_deref()
         .map(|input| selected_wakfu_logs_dir(std::path::Path::new(input.trim().trim_matches('"'))))
         .transpose()?;
-    let directory = choice.clone().or_else(default_wakfu_logs_dir);
+    let candidates = wakfu_log_candidates(&CandidateRoots::from_env());
     {
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
-        core.settings.set_log_directory(choice)?;
-        core.set_source(directory);
+        core.settings.set_log_directory(choice.clone())?;
+        core.watcher.refresh(choice.as_deref(), &candidates);
+        core.on_source_changed();
     }
     state.push_overlay_snapshot();
     let snapshot = state.full_state_json();
@@ -632,8 +830,7 @@ pub async fn combat_reset_session(
         core.tracker.reset();
         core.recent_casts.clear();
         core.unmatched_log_messages.clear();
-        core.tail.seek_to_end();
-        core.chat_tail.seek_to_end();
+        core.watcher.seek_all_to_end();
     }
     state.hub.clear_casts();
     state.push_overlay_snapshot();
