@@ -585,6 +585,24 @@ pub fn wakfu_log_candidates(roots: &CandidateRoots) -> Vec<Candidate> {
     out
 }
 
+/// Wakfu install folders on this PC, the running ones first.
+pub fn wakfu_install_dirs(roots: &CandidateRoots) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = roots.running_installs.clone();
+    if let Some(local) = &roots.local_appdata {
+        out.push(local.join("Ankama").join("Wakfu"));
+    }
+    for library in steam_libraries(&roots.steam_roots) {
+        out.push(library.join("steamapps").join("common").join("Wakfu"));
+    }
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for dir in out {
+        if dir.is_dir() && !unique.contains(&dir) {
+            unique.push(dir);
+        }
+    }
+    unique
+}
+
 /// Steam roots plus every library listed in their `libraryfolders.vdf`.
 fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();

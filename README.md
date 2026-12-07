@@ -24,6 +24,12 @@ Si juegas en un solo monitor, pulsa **Combate → HUD compacto · 1 pantalla**. 
 
 Para cambiar el tamaño del HUD, arrastra su esquina inferior derecha. Al ensancharlo caben más hechizos, en dos filas, y hasta 12 luchadores. Con doble clic en esa esquina, o con **Combate → HUD / OBS / Iconos → Tamaño automático**, vuelve a ajustarse a su contenido. En ese mismo panel puedes cambiar por separado el **Tamaño de letra** (80–180 %) y el **Tamaño de iconos** (80–200 %). El HUD siempre se mantiene dentro de la pantalla. Cuando su contenido crece, se amplía hacia la izquierda. La tira de hechizos se vacía al empezar otro combate.
 
+En la barra superior del HUD, el botón **Aliados / Enemigos / Todos** elige qué luchadores aparecen en la lista. Los enemigos se marcan con un borde rojo. El contador grande y la barra de elementos siempre muestran el daño de tu equipo. Al pasar el ratón sobre un hechizo de la tira aparece su ficha encima del resto, sin mover nada.
+
+Los personajes se muestran con la cara de su clase de la pantalla de creación de personaje, y los enemigos con la imagen del monstruo, también en **Objetivos golpeados**. Elioscope las toma de tu instalación de Wakfu (solo lectura) y de las imágenes públicas de Ankama. El log no dice el sexo del personaje, así que se usa el primer retrato de cada clase.
+
+El daño indirecto que se produce después de tu turno (sangrados, venenos, glifos o balizas que golpean al inicio del turno enemigo) se suma al último turno del aliado que lo causó, así que también aparece en el modo **Turno**.
+
 ### Qué indica el estado de lectura
 
 El indicador de **Combate** y una nota en el HUD muestran el estado de la lectura:

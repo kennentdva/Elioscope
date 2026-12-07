@@ -12,7 +12,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use super::game_assets::GameAssets;
 
 const SPELL_CATALOG_JSON: &str = include_str!("../../data/spell-icons-catalog.json");
 const ITEM_CATALOG_JSON: &str = include_str!("../../data/item-icons-catalog.json");
@@ -57,6 +59,8 @@ pub struct IconCatalog {
     items: HashMap<String, u64>,
     descriptions: HashMap<String, String>,
     cache_dir: PathBuf,
+    /// Monster pictures and class portraits read from the local Wakfu install.
+    game: RwLock<GameAssets>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +70,8 @@ pub struct IconCacheStatus {
     pub cache_dir: String,
     pub cached_spells: usize,
     pub total_spells: usize,
+    /// Spells whose picture Ankama does not publish (HTTP 4xx); not retried.
+    pub unavailable_spells: usize,
     pub cached_breeds: usize,
     pub cached_items: usize,
     pub downloading: bool,
@@ -135,7 +141,36 @@ impl IconCatalog {
             items,
             descriptions,
             cache_dir,
+            game: RwLock::new(GameAssets::default()),
         }
+    }
+
+    /// Install whose pictures are in use, if any.
+    pub fn game_install(&self) -> Option<PathBuf> {
+        self.game.read().unwrap_or_else(PoisonError::into_inner).install.clone()
+    }
+
+    pub fn set_game_assets(&self, assets: GameAssets) {
+        *self.game.write().unwrap_or_else(PoisonError::into_inner) = assets;
+    }
+
+    /// Picture of a monster from its `[_FL_]` breed number.
+    pub fn monster_icon_url(&self, monster_id: u32) -> Option<String> {
+        self.game
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .monster_icon_url(monster_id)
+    }
+
+    /// Round class face of the class selection screen, served by the local server.
+    pub fn portrait_url(&self, breed_id: u32, local_base: Option<&str>) -> Option<String> {
+        let base = local_base?;
+        Self::class_key_of_breed(breed_id)?;
+        self.game
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .has_portraits()
+            .then(|| format!("{base}/icons/portrait/{breed_id}.png"))
     }
 
     pub fn spell_description(&self, spell_name: &str) -> Option<&str> {
@@ -250,6 +285,15 @@ impl IconCatalog {
         if !stem.chars().all(|c| c.is_ascii_digit()) {
             return None;
         }
+        if kind == "portrait" {
+            let breed_id: u32 = stem.parse().ok()?;
+            Self::class_key_of_breed(breed_id)?;
+            return self
+                .game
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .portrait_png(breed_id, &self.cache_dir);
+        }
         let subdir = match kind {
             "spell" => "spells",
             "item" => "items",
@@ -261,9 +305,11 @@ impl IconCatalog {
     }
 
     pub fn unique_spell_ids(&self) -> Vec<String> {
+        // Some spells are only listed under their class.
         let mut ids: Vec<String> = self
             .global
             .values()
+            .chain(self.classes.values().flat_map(|m| m.values()))
             .filter(|id| id.chars().all(|c| c.is_ascii_digit()))
             .cloned()
             .collect();
@@ -282,11 +328,20 @@ impl IconCatalog {
                 })
                 .unwrap_or(0)
         };
+        let spells_dir = self.cache_dir.join("spells");
+        let unavailable = read_unavailable(&spells_dir);
+        let ids = self.unique_spell_ids();
+        let cached = ids
+            .iter()
+            .filter(|id| spells_dir.join(format!("{id}.png")).is_file())
+            .count();
+        let unavailable_count = ids.iter().filter(|id| unavailable.contains(*id)).count();
         IconCacheStatus {
             mode: mode.to_string(),
             cache_dir: self.cache_dir.display().to_string(),
-            cached_spells: count_pngs("spells"),
-            total_spells: self.unique_spell_ids().len(),
+            cached_spells: cached,
+            total_spells: ids.len() - unavailable_count,
+            unavailable_spells: unavailable_count,
             cached_breeds: count_pngs("breeds-v2"),
             cached_items: count_pngs("items"),
             downloading: progress.active.load(Ordering::Relaxed),
@@ -318,9 +373,10 @@ impl IconCatalog {
                     jobs.push((format!("{ANKAMA_BREED_CDN}/logo-{class_key}.png"), target));
                 }
             }
+            let unavailable = read_unavailable(&spells_dir);
             for id in catalog.unique_spell_ids() {
                 let target = spells_dir.join(format!("{id}.png"));
-                if !target.is_file() {
+                if !target.is_file() && !unavailable.contains(&id) {
                     jobs.push((format!("{ANKAMA_SPELL_CDN}/{id}.png"), target));
                 }
             }
@@ -336,7 +392,13 @@ impl IconCatalog {
                     progress.done.fetch_add(1, Ordering::Relaxed);
                 }
                 active.spawn(async move {
-                    let _ = download_file(&url, &dest).await;
+                    // Ankama answers 4xx for pictures it does not publish:
+                    // remember them so the next download does not retry forever.
+                    if download_file(&url, &dest).await == Download::Unavailable {
+                        if let (Some(dir), Some(stem)) = (dest.parent(), dest.file_stem()) {
+                            mark_unavailable(dir, &stem.to_string_lossy());
+                        }
+                    }
                 });
             }
             while active.join_next().await.is_some() {
@@ -348,7 +410,38 @@ impl IconCatalog {
     }
 }
 
-async fn download_file(url: &str, dest: &Path) -> bool {
+const UNAVAILABLE_FILE: &str = "unavailable.txt";
+
+fn read_unavailable(dir: &Path) -> std::collections::HashSet<String> {
+    fs::read_to_string(dir.join(UNAVAILABLE_FILE))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+fn mark_unavailable(dir: &Path, id: &str) {
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(UNAVAILABLE_FILE))
+    {
+        let _ = writeln!(file, "{id}");
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Download {
+    Saved,
+    /// The server answered 4xx/5xx (curl exit code 22).
+    Unavailable,
+    /// Network or timeout; worth trying again later.
+    Failed,
+}
+
+async fn download_file(url: &str, dest: &Path) -> Download {
     let tmp = dest.with_extension("png.tmp");
     let mut cmd = tokio::process::Command::new("curl");
     cmd.args([
@@ -364,13 +457,17 @@ async fn download_file(url: &str, dest: &Path) -> bool {
         // CREATE_NO_WINDOW so curl never flashes a console window.
         cmd.creation_flags(0x0800_0000);
     }
-    let ok = cmd.status().await.is_ok_and(|s| s.success());
+    let status = cmd.status().await;
+    let ok = status.as_ref().is_ok_and(|s| s.success());
     if ok && fs::metadata(&tmp).is_ok_and(|m| m.len() > 100) {
         let _ = fs::rename(&tmp, dest);
-        true
+        return Download::Saved;
+    }
+    let _ = fs::remove_file(&tmp);
+    if status.is_ok_and(|s| s.code() == Some(22)) {
+        Download::Unavailable
     } else {
-        let _ = fs::remove_file(&tmp);
-        false
+        Download::Failed
     }
 }
 

@@ -716,9 +716,11 @@ dependencies = [
 
 [[package]]
 name = "elioscope-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "elioscope-core",
+ "miniz_oxide 0.8.9",
+ "png",
  "regex",
  "serde",
  "serde_json",

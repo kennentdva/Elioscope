@@ -28,6 +28,9 @@ pub struct CombatSettings {
     pub show_heals: bool,
     pub show_armor: bool,
     pub only_allies: bool,
+    /// Fighters listed in the HUD meter: "allies" | "enemies" | "all".
+    /// `None` keeps following `only_allies` (settings saved before 0.1.7).
+    pub hud_side: Option<String>,
     pub hud_opacity: f32,
     pub hud_scale: f32,
     pub hud_x: Option<i32>,
@@ -61,6 +64,7 @@ impl Default for CombatSettings {
             show_heals: true,
             show_armor: true,
             only_allies: true,
+            hud_side: None,
             hud_opacity: 0.92,
             hud_scale: 1.0,
             hud_x: None,
@@ -141,6 +145,14 @@ impl SettingsStore {
         self.settings.auto_hide_seconds = self.settings.auto_hide_seconds.clamp(3, 120);
         if self.settings.icon_mode != "local" {
             self.settings.icon_mode = "cloud".to_string();
+        }
+        if let Some(side) = &self.settings.hud_side {
+            if !matches!(side.as_str(), "allies" | "enemies" | "all") {
+                self.settings.hud_side = None;
+            }
+        }
+        if let Some(side) = self.settings.hud_side.as_deref() {
+            self.settings.only_allies = side == "allies";
         }
         if self.settings.counter_mode != "turn" {
             self.settings.counter_mode = "fight".to_string();

@@ -84,6 +84,19 @@ struct SpellCast {
     shields: Vec<Hit>,
 }
 
+impl TurnRecord {
+    /// Damage from the spells cast this turn.
+    fn direct(&self) -> u64 {
+        self.spells.iter().flat_map(|s| &s.hits).map(|h| h.amount).sum()
+    }
+
+    /// Damage not tied to a spell cast this turn: bleeds, poisons, glyphs,
+    /// beacons, passives, and effects that ticked after the turn ended.
+    fn indirect(&self) -> u64 {
+        self.others.iter().map(|(_, amount, _)| amount).sum()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct TurnRecord {
     turn_id: u64,
@@ -317,6 +330,13 @@ impl FightRecorder {
         self.changed = true;
     }
 
+    /// A state put on a foe by this ally; the latest one wins.
+    pub fn set_effect_owner(&mut self, effect: &str, owner: &str) {
+        if let Some(fight) = self.current.as_mut() {
+            fight.effect_owners.insert(effect.to_string(), owner.to_string());
+        }
+    }
+
     pub fn effect_owner(&self, effect: &str) -> Option<String> {
         self.current
             .as_ref()
@@ -421,12 +441,15 @@ impl FightRecorder {
             *fight.foes.entry(target.to_string()).or_insert(0) += amount;
         }
         let label = tags.source.unwrap_or_else(|| "Efectos / DoT".to_string());
-        add_to_el(
-            &mut fight.fighter_mut(fighter).damage_outside,
-            label,
-            amount,
-            tags.element,
-        );
+        // Damage that ticks after the ally's turn (bleeds, poisons, glyphs, beacons
+        // at the start of the enemy turn) belongs to that ally's last turn, so the
+        // Turn counter and the turn breakdown include it.
+        let record = fight.fighter_mut(fighter);
+        let bucket = match record.turns.last_mut() {
+            Some(turn) => &mut turn.others,
+            None => &mut record.damage_outside,
+        };
+        add_to_el(bucket, label, amount, tags.element);
         self.changed = true;
     }
 
@@ -680,12 +703,25 @@ fn serialize_fight(
     let mut total_armor: u64 = 0;
     let mut total_xp: u64 = 0;
 
+    // Monster picture by name, from the `[_FL_]` breed number.
+    let monster_icon = |name: &str| {
+        fight
+            .enemies
+            .iter()
+            .find(|e| e.name == name)
+            .and_then(|e| icons.monster_icon_url(e.breed_id))
+    };
+
     let mut fighters_json = Vec::new();
     for (name, record) in &fight.fighters {
         let is_ally = fight.allies.contains_key(name);
         let breed_id = fight.allies.get(name).copied();
         let class_key = breed_id.and_then(IconCatalog::class_key_of_breed);
         let class_icon = breed_id.and_then(|id| icons.breed_icon_url(id, prefer_local, local_base));
+        let portrait = match breed_id {
+            Some(id) => icons.portrait_url(id, local_base),
+            None => monster_icon(name),
+        };
 
         let mut f_damage: u64 = 0;
         let mut f_healing: u64 = 0;
@@ -762,6 +798,8 @@ fn serialize_fight(
 
                 json!({
                     "turnId": turn.turn_id,
+                    "direct": turn.direct(),
+                    "indirect": turn.indirect(),
                     "spells": spells_json,
                     "others": labelled_el_json(&turn.others),
                     "healOthers": labelled_json(&turn.heal_others),
@@ -792,6 +830,7 @@ fn serialize_fight(
             total_xp = total_xp.saturating_add(record.xp);
         }
 
+        let prev_turn = record.turns.len().checked_sub(2).map(|i| &record.turns[i]);
         // Compute latest-turn breakdown for coherent HUD Turn mode
         let mut lt_damage: u64 = 0;
         let mut lt_healing: u64 = 0;
@@ -838,6 +877,7 @@ fn serialize_fight(
             "breedId": breed_id,
             "classKey": class_key,
             "classIcon": class_icon,
+            "portrait": portrait,
             "damage": f_damage,
             "healing": f_healing,
             "armor": f_armor,
@@ -846,6 +886,14 @@ fn serialize_fight(
             "xp": record.xp,
             "levelsGained": record.levels_gained,
             "lastTurnDamage": lt_damage,
+            "lastTurnDirect": record.turns.last().map_or(0, TurnRecord::direct),
+            "lastTurnIndirect": record.turns.last().map_or(0, TurnRecord::indirect),
+            "prevTurnDirect": prev_turn.map_or(0, TurnRecord::direct),
+            "prevTurnIndirect": prev_turn.map_or(0, TurnRecord::indirect),
+            "prevTurnDamage": prev_turn.map_or(0, |t| t.direct() + t.indirect()),
+            "damageDirect": record.turns.iter().map(TurnRecord::direct).sum::<u64>(),
+            "damageIndirect": record.turns.iter().map(TurnRecord::indirect).sum::<u64>()
+                + record.damage_outside.iter().map(|(_, a, _)| a).sum::<u64>(),
             "lastTurnHealing": lt_healing,
             "lastTurnArmor": lt_armor,
             "lastTurnElements": lt_el_vec.iter().map(|(e, a)| json!({ "element": e, "amount": a })).collect::<Vec<_>>(),
@@ -870,6 +918,7 @@ fn serialize_fight(
                 "breedId": breed_id,
                 "classKey": IconCatalog::class_key_of_breed(breed_id),
                 "classIcon": icons.breed_icon_url(breed_id, prefer_local, local_base),
+                "portrait": icons.portrait_url(breed_id, local_base),
                 "damage": 0,
                 "healing": 0,
                 "armor": 0,
@@ -934,8 +983,8 @@ fn serialize_fight(
         "kills": fight.kills,
         "isBreach": fight.waves >= 3,
         "foes": foe_names,
-        "foeTotals": foes.iter().map(|(n, amt)| json!({ "name": n, "damage": amt })).collect::<Vec<_>>(),
-        "enemies": fight.enemies.iter().map(|e| json!({ "name": e.name, "breedId": e.breed_id, "count": e.count })).collect::<Vec<_>>(),
+        "foeTotals": foes.iter().map(|(n, amt)| json!({ "name": n, "damage": amt, "icon": monster_icon(n) })).collect::<Vec<_>>(),
+        "enemies": fight.enemies.iter().map(|e| json!({ "name": e.name, "breedId": e.breed_id, "count": e.count, "icon": icons.monster_icon_url(e.breed_id) })).collect::<Vec<_>>(),
         "mobCount": total_mob_count,
         "waves": fight.waves,
         "challenges": fight.challenges.iter().map(|c| json!({ "name": c.name, "passed": c.passed })).collect::<Vec<_>>(),

@@ -121,6 +121,19 @@ Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `H
 - **Hechizos por combate.** Al detectar un combate nuevo (`current_fight_id`), se vacían los hechizos recientes del HUD y del búfer de OBS.
 - **Detección del hechizo bajo el cursor.** El HUD envía un rectángulo por cada hechizo, así que la detección funciona también con varias filas.
 
+## Imágenes del juego instalado
+
+- **Monstruos.** `contents/animations/npcs/npcs.jar` contiene una animación por aspecto de monstruo, con nombre `<familia><id del monstruo con 5 dígitos>.anm`. El id es el `breed` de las líneas `[_FL_]`, así que la lista de nombres del jar relaciona cada monstruo con el número de imagen de Ankama: `static.ankama.com/wakfu/portal/game/monster/42/<número>.png`. Verificado: Wabbit `2566` → `155202566`. En la instalación de pruebas hay 1.618 monstruos. Algunos no tienen imagen en el CDN (Zanahowia `155205531` devuelve 403); en ese caso la interfaz oculta la imagen.
+- **Retratos de clase.** `contents/gui_jar/gui.jar` → `breeds/illustrations/circle/<clase × 10 + sexo>.tga` (48 × 48, TGA de 32 bits sin comprimir). Se convierten a PNG, se guardan en `icon-cache/portraits/` y se sirven en `/icons/portrait/<clase>.png`. El log no incluye el sexo; se usa `clase × 10`.
+- **Cómo se leen.** Un lector zip propio lee solo el directorio y la entrada necesaria (`game_assets.rs`, con `miniz_oxide` y `png`, que ya estaban en el `Cargo.lock`). No se modifica ningún archivo del juego. La instalación se toma del proceso de Wakfu abierto, de `%LOCALAPPDATA%\Ankama\Wakfu` o de las bibliotecas de Steam.
+- **Daño directo e indirecto.** *Directo* es el daño de los golpes que pertenecen a un hechizo lanzado en ese turno (sin etiqueta, o con la etiqueta del hechizo). *Indirecto* es lo demás: golpes con la etiqueta de un efecto que no es un hechizo de ese turno, como pasivas, balizas, sangrados, venenos o glifos, y también los golpes fuera de turno (`TurnRecord::direct` / `indirect`). Cada luchador tiene `damageDirect`/`damageIndirect`, `lastTurnDirect`/`lastTurnIndirect` y `prevTurnDamage`/`prevTurnDirect`/`prevTurnIndirect`. El HUD los muestra en la fila «Dir · Ind · Ant.».
+- **Dueño del daño indirecto.** El orden es:
+  1. El dueño del efecto. Se aprende de los hechizos y golpes, y de los estados con nivel sobre un enemigo (`Objetivo: Estado (Niv. N)` o `(+N niv.)`). Un estado que aparece justo después de cerrarse el turno de un aliado es de ese aliado; así se resuelve la Hemofilia del Sram, que aparece al cerrar el turno.
+  2. Si no se conoce, el último aliado que golpeó a ese enemigo.
+  3. Si no, el único aliado del combate.
+
+  El efecto de un aliado que golpea durante el turno de otro aliado se atribuye a su dueño, salvo que quien juega haya lanzado un hechizo con ese nombre. El daño fuera de turno se suma a `others` del último turno de su dueño. Así, el sangrado que golpea al inicio del turno enemigo cuenta en el turno que lo provocó y aparece en **Ant.** cuando empieza el turno siguiente. Prueba con líneas reales: `hemofilia_after_the_turn_goes_to_the_sram_previous_turn`. Al reproducir los logs reales de la PC de pruebas (`unattributed_damage_on_this_pc`), 1.386.920 de daño a enemigos quedaron atribuidos y 0 sin atribuir. Antes del arreglo, las dos Hemofilias del combate de prueba se perdían.
+
 ## Sprints
 
 - [x] Sprint 1, arranque. Workspace pnpm/Turbo/Cargo, migración inicial e ingesta versionada.

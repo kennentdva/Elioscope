@@ -3,6 +3,7 @@
 //! hybrid Cloud/Local icon cache, OBS Browser Source server, and transparent click-through HUD.
 
 pub mod fight_recap;
+pub mod game_assets;
 pub mod hud_assets;
 pub mod icons;
 pub mod ingame_window;
@@ -705,6 +706,19 @@ impl CombatState {
                     state.hub.broadcast_config(&updated);
                     let _ = app_hud.emit("combat:update", state.full_state_json());
                 }
+                HudRequest::Side(side) => {
+                    let state = app_hud.state::<CombatState>();
+                    let mut next = state.settings();
+                    next.hud_side = Some(side);
+                    let updated = state
+                        .core
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .settings
+                        .update(next);
+                    state.hub.broadcast_config(&updated);
+                    let _ = app_hud.emit("combat:update", state.full_state_json());
+                }
                 HudRequest::Preset(preset) => {
                     let state = app_hud.state::<CombatState>();
                     let mut next = state.settings();
@@ -738,6 +752,7 @@ impl CombatState {
         let app_for_tail = app.clone();
         tauri::async_runtime::spawn(async move {
             let mut next_detection = std::time::Instant::now();
+            let mut next_asset_try = std::time::Instant::now();
             let loop_started = Instant::now();
             // Folders found by the background search, merged into every refresh.
             let discovered: Arc<Mutex<(Vec<Candidate>, Vec<String>)>> = Arc::default();
@@ -758,6 +773,18 @@ impl CombatState {
                         .unwrap_or_else(PoisonError::into_inner)
                         .0
                         .clone();
+                    // Monster pictures and class portraits come from the install in use.
+                    let wanted = roots.running_installs.first().cloned();
+                    let icons = &app_for_tail.state::<CombatState>().icons;
+                    let loaded = icons.game_install();
+                    let retry = loaded.is_none() && now >= next_asset_try;
+                    if retry || (wanted.is_some() && wanted != loaded) {
+                        next_asset_try = now + Duration::from_secs(60);
+                        let assets = game_assets::GameAssets::load(&log_reader::wakfu_install_dirs(&roots));
+                        if assets.is_loaded() {
+                            icons.set_game_assets(assets);
+                        }
+                    }
                     (wakfu_log_candidates(&roots), roots.running_kinds())
                 });
                 {

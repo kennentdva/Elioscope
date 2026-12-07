@@ -797,7 +797,8 @@ input::placeholder { color: #a3b0c1; }
 .rc-mini-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: .78rem; }
 .rc-mini-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rc-loot-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.rc-loot-item img { border-radius: 4px; background: #0f1518; flex-shrink: 0; }
+.rc-loot-item img { border-radius: 4px; background: #0f1518; flex-shrink: 0; object-fit: contain; }
+.rc-portrait { border-radius: 50%; object-fit: cover; flex-shrink: 0; background: #0f1518; }
 .rc-loot-right { display: inline-flex; align-items: baseline; gap: 8px; }
 .rc-loot-est { color: #f2ad4e; font-family: var(--mono); font-size: .71rem; }
 

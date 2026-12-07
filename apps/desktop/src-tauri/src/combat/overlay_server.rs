@@ -38,6 +38,7 @@ pub enum HudRequest {
     Size { width: f64, height: f64 },
     CounterMode(String),
     Preset(String),
+    Side(String),
     Drag,
     Recap,
     GripRect(Option<HudRect>),
@@ -302,6 +303,7 @@ async fn handle_connection(
             "/hud/recap" => Some(HudRequest::Recap),
             "/hud/counter" => param(query, "mode").map(HudRequest::CounterMode),
             "/hud/preset" => param(query, "name").map(HudRequest::Preset),
+            "/hud/side" => param(query, "name").map(HudRequest::Side),
             "/hud/size" => {
                 let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
                 let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());

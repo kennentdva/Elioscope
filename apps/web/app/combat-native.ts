@@ -11,6 +11,8 @@ export interface NativeCombatSettings {
   showHeals: boolean;
   showArmor: boolean;
   onlyAllies: boolean;
+  /** Fighters listed in the HUD meter: 'allies' | 'enemies' | 'all'. */
+  hudSide?: 'allies' | 'enemies' | 'all' | string | null;
   hudOpacity: number;
   hudScale: number;
   /** Text size multiplier, 0.8–1.8. */
@@ -32,6 +34,8 @@ export interface NativeIconCacheStatus {
   cacheDir: string;
   cachedSpells: number;
   totalSpells: number;
+  /** Spells whose picture Ankama does not publish. */
+  unavailableSpells?: number;
   cachedBreeds: number;
   cachedItems: number;
   downloading: boolean;
@@ -79,6 +83,17 @@ export interface NativeFighter {
   breedId: number | null;
   classKey: string | null;
   classIcon: string | null;
+  /** Damage from spells cast vs bleeds, poisons, glyphs, beacons and passives. */
+  damageDirect?: number;
+  damageIndirect?: number;
+  lastTurnDirect?: number;
+  lastTurnIndirect?: number;
+  /** Previous turn, including damage that ticked at the start of the enemy turn. */
+  prevTurnDamage?: number;
+  prevTurnDirect?: number;
+  prevTurnIndirect?: number;
+  /** Class face from the game install, or the monster picture for enemies. */
+  portrait?: string | null;
   damage: number;
   healing: number;
   armor: number;
@@ -119,8 +134,8 @@ export interface NativeFight {
   kills?: number;
   isBreach?: boolean;
   foes: string[];
-  foeTotals: { name: string; damage: number }[];
-  enemies: { name: string; breedId: number; count: number }[];
+  foeTotals: { name: string; damage: number; icon?: string | null }[];
+  enemies: { name: string; breedId: number; count: number; icon?: string | null }[];
   mobCount: number;
   waves: number;
   challenges: { name: string; passed: boolean }[];

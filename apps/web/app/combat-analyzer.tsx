@@ -808,12 +808,17 @@ export function CombatAnalyzer({
                   <span>Mostrar armadura en el HUD</span>
                 </label>
                 <label className="rc-toggle">
-                  <input
-                    type="checkbox"
-                    checked={settings.onlyAllies}
-                    onChange={e => updateSettings({ onlyAllies: e.target.checked })}
-                  />
-                  <span>Solo aliados</span>
+                  <span>Lista del HUD</span>
+                  <select
+                    aria-label="Luchadores en la lista del HUD"
+                    className="rc-mini-select"
+                    value={settings.hudSide ?? (settings.onlyAllies ? 'allies' : 'all')}
+                    onChange={e => updateSettings({ hudSide: e.target.value })}
+                  >
+                    <option value="allies">Aliados</option>
+                    <option value="enemies">Enemigos</option>
+                    <option value="all">Todos</option>
+                  </select>
                 </label>
               </div>
               <div className="rc-sliders">
@@ -924,17 +929,25 @@ export function CombatAnalyzer({
                   <span className="rc-note">
                     {iconStatus.downloading
                       ? `Descargando: ${iconStatus.downloadedNow} / ${iconStatus.downloadTotal}…`
-                      : `En caché local: ${iconStatus.cachedSpells} / ${iconStatus.totalSpells} hechizos`}
+                      : `En caché local: ${iconStatus.cachedSpells} / ${iconStatus.totalSpells} hechizos` +
+                        ((iconStatus.unavailableSpells ?? 0) > 0
+                          ? ` · ${iconStatus.unavailableSpells} sin imagen en Ankama`
+                          : '')}
                   </span>
-                  <button
-                    type="button"
-                    className="rc-btn"
-                    disabled={iconStatus.downloading}
-                    onClick={downloadIconPack}
-                  >
-                    <Download size={12} />
-                    {iconStatus.downloading ? 'Bajando…' : 'Descargar pack'}
-                  </button>
+                  {(() => {
+                    const complete = !iconStatus.downloading && iconStatus.cachedSpells >= iconStatus.totalSpells;
+                    return (
+                      <button
+                        type="button"
+                        className="rc-btn"
+                        disabled={iconStatus.downloading || complete}
+                        onClick={downloadIconPack}
+                      >
+                        <Download size={12} />
+                        {iconStatus.downloading ? 'Bajando…' : complete ? 'Pack completo' : 'Descargar faltantes'}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -1262,7 +1275,18 @@ export function CombatAnalyzer({
                       <div className="rc-fighter-left">
                         <span className="rc-rank">{idx + 1}</span>
                         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        {fighter.breedId ? (
+                        {fighter.portrait ? (
+                          <img
+                            className="rc-portrait"
+                            src={fighter.portrait}
+                            alt=""
+                            width={30}
+                            height={30}
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            onError={e => { e.currentTarget.style.visibility = 'hidden'; }}
+                          />
+                        ) : fighter.breedId ? (
                           <WakfuBreedIcon breedId={fighter.breedId} size={30} />
                         ) : (
                           <WakfuIcon icon={fighter.isAlly ? 'ally' : 'enemy'} size={22} />
@@ -1277,6 +1301,11 @@ export function CombatAnalyzer({
                         <span className="rc-pct">{share}%</span>
                         <small>{fmt(perTurn)}/t</small>
                         {metric === 'damage' && fighter.casts > 0 && <small>{critRate}% crit</small>}
+                        {metric === 'damage' && (fighter.damageIndirect ?? 0) > 0 && (
+                          <small title="Directo: hechizos lanzados. Indirecto: sangrados, venenos, glifos, balizas y pasivas.">
+                            dir {fmt(fighter.damageDirect ?? 0)} · ind {fmt(fighter.damageIndirect ?? 0)}
+                          </small>
+                        )}
                         {(fighter.kills ?? 0) > 0 && <small className="rc-kill-tag">{fighter.kills} KO</small>}
                         {(fighter.levelsGained ?? 0) > 0 && <small className="rc-lvl-tag">+{fighter.levelsGained} niv.</small>}
                       </div>
@@ -1425,7 +1454,10 @@ export function CombatAnalyzer({
                     <ul className="rc-mini-list">
                       {activeFight.foeTotals.map(foe => (
                         <li key={foe.name}>
-                          <span>{foe.name}</span>
+                          <span className="rc-loot-item">
+                            {foe.icon && <img src={foe.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />}
+                            <span>{foe.name}</span>
+                          </span>
                           <strong className="rc-num">-{fmt(foe.damage)} PdV</strong>
                         </li>
                       ))}

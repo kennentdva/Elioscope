@@ -53,6 +53,12 @@ static ARMOR: LazyLock<Regex> = LazyLock::new(|| {
 static INVOKE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(.+?):\s+Invoque(?:\s+un\(e\)\s+(.+?))?\s*$").expect("valid regex")
 });
+/// A state with a level on a fighter, in any language:
+/// `Saco de Papas: Hemofilia (Niv. 159)`, `Saco de Papas: Hemorragia (+10 niv.)`.
+static STATE_LEVEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(.+?):\s+(.+?)\s+\((?:\+\d+\s*)?(?:niv|lvl|nv|lv)\.?\s*\d*\)\s*(?:\(.*\))?$")
+        .expect("valid regex")
+});
 static TURN_END: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"secondes?\s+report[ée]es?\s+pour\s+le\s+tour\s+suivant|Passe\s+son\s+tour")
         .expect("valid regex")
@@ -149,6 +155,10 @@ pub struct TurnTracker {
     pending_summon: Option<Summon>,
     last_spell: HashMap<String, String>,
     fight_totals: HashMap<String, u64>,
+    /// Last ally that hit each foe; owner of last resort for delayed damage.
+    last_hitter: HashMap<String, String>,
+    /// Spells each ally has cast in this fight.
+    spells_cast: HashMap<String, HashSet<String>>,
     copies: u32,
     cast_groups: Vec<(String, CastGroup)>,
     lone_cast: Option<String>,
@@ -178,6 +188,8 @@ impl TurnTracker {
             pending_summon: None,
             last_spell: HashMap::new(),
             fight_totals: HashMap::new(),
+            last_hitter: HashMap::new(),
+            spells_cast: HashMap::new(),
             copies: 1,
             cast_groups: Vec::new(),
             lone_cast: None,
@@ -351,6 +363,7 @@ impl TurnTracker {
             let spell = cast[2].trim().to_string();
             self.last_spell.insert(caster.clone(), spell.clone());
             let actor = self.owner_of(&caster).unwrap_or_else(|| caster.clone());
+            self.spells_cast.entry(actor.clone()).or_default().insert(spell.clone());
             if !self.turn.as_ref().is_some_and(|t| t.character_name == actor) {
                 self.close_turn();
                 let carried = self
@@ -434,10 +447,25 @@ impl TurnTracker {
                     .source
                     .as_deref()
                     .and_then(|src| self.recorder.effect_owner(src))
+                    .or_else(|| self.last_hitter.get(target).cloned())
                     .or_else(|| self.recorder.sole_ally());
                 if let Some(ally) = dot_owner {
-                    self.recorder.hit_outside(&ally, target, amount, tags, true);
-                    *self.fight_totals.entry(ally).or_insert(0) += amount;
+                    self.credit_indirect(&ally, target, amount, tags);
+                    return None;
+                }
+            }
+            // An effect of another ally (a bleed, a glyph) that lands during this
+            // ally's turn belongs to the ally who put it.
+            if owner_is_ally && !target_is_ally {
+                let turn_owner = turn_owner.as_deref().unwrap_or_default();
+                let other = tags.source.as_deref().and_then(|src| {
+                    let cast_it = self.spells_cast.get(turn_owner).is_some_and(|s| s.contains(src));
+                    self.recorder
+                        .effect_owner(src)
+                        .filter(|owner| owner != turn_owner && !cast_it && self.is_ally(owner))
+                });
+                if let Some(ally) = other {
+                    self.credit_indirect(&ally, target, amount, tags);
                     return None;
                 }
             }
@@ -461,6 +489,9 @@ impl TurnTracker {
                 return None;
             }
             let turn_id = self.turn.as_ref().map_or(0, |t| t.turn_id);
+            if owner_is_ally && !self.is_ally(target) {
+                self.last_hitter.insert(target.to_string(), turn_owner.clone());
+            }
             self.recorder
                 .hit(&turn_owner, turn_id, target, amount, tags, owner_is_ally);
             if let Some(turn) = self.turn.as_mut() {
@@ -478,6 +509,20 @@ impl TurnTracker {
         if let Some((owner, _)) = &ally_turn {
             if let Some(effect) = parse_tags(message).source {
                 self.recorder.observe_effect(&effect, owner);
+            }
+        }
+        // States on a foe: the ally in turn put them. A state that shows up right
+        // after an ally's turn closed (Sram's Hemofilia) belongs to that ally.
+        if let Some(state) = STATE_LEVEL.captures(message) {
+            let target = state[1].trim();
+            if !self.is_ally(target) {
+                let owner = match &self.turn {
+                    Some(t) => Some(t.character_name.clone()).filter(|n| self.is_ally(n)),
+                    None => self.last_ally_turn.as_ref().map(|t| t.character_name.clone()),
+                };
+                if let Some(owner) = owner {
+                    self.recorder.set_effect_owner(state[2].trim(), &owner);
+                }
             }
         }
 
@@ -550,6 +595,12 @@ impl TurnTracker {
         self.summon_of(name).and_then(|s| s.spell.clone())
     }
 
+    fn credit_indirect(&mut self, ally: &str, target: &str, amount: u64, tags: super::fight_recap::EffectTags) {
+        self.last_hitter.insert(target.to_string(), ally.to_string());
+        self.recorder.hit_outside(ally, target, amount, tags, true);
+        *self.fight_totals.entry(ally.to_string()).or_insert(0) += amount;
+    }
+
     fn close_turn(&mut self) {
         if let Some(turn) = self.turn.take() {
             if self.is_ally(&turn.character_name) {
@@ -578,6 +629,8 @@ impl TurnTracker {
         self.pending_summon = None;
         self.last_spell.clear();
         self.fight_totals.clear();
+        self.last_hitter.clear();
+        self.spells_cast.clear();
     }
 
     fn is_extra_copy(&mut self, message: &str, now: Option<i64>) -> bool {
@@ -653,6 +706,74 @@ impl TurnTracker {
 
 #[cfg(test)]
 mod tests {
+    /// Replays the real Wakfu log of this PC and lists damage to foes that no ally got.
+    /// Run with `cargo test unattributed_damage_on_this_pc -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn unattributed_damage_on_this_pc() {
+        use super::*;
+        let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap())
+            .join("zaap").join("gamesLogs").join("wakfu").join("logs");
+        let mut tracker = TurnTracker::new();
+        let mut missed: std::collections::BTreeMap<String, (u64, u64)> = Default::default();
+        let (mut credited, mut lost) = (0u64, 0u64);
+        for file in ["wakfu.log.1", "wakfu.log"] {
+            let bytes = std::fs::read(dir.join(file)).unwrap_or_default();
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let before: u64 = tracker.fight_totals.values().sum();
+                tracker.process_raw_line(line);
+                let after: u64 = tracker.fight_totals.values().sum();
+                if !line.contains("(combate)") { continue; }
+                let canon = normalize_line(line);
+                let Some(msg) = canon.split("[Information (combat)] ").nth(1) else { continue };
+                let Some(c) = super::DAMAGE.captures(msg) else { continue };
+                let target = c[1].trim().to_string();
+                let amount = super::parse_amount(&c[2]);
+                if amount == 0 || tracker.is_ally(&target) { continue; }
+                if after > before { credited += amount; continue; }
+                lost += amount;
+                let owner = tracker.turn.as_ref().map(|t| t.character_name.clone()).unwrap_or_default();
+                let key = format!("{} | turno de {} {}", c[3].trim(), owner, if tracker.is_ally(&owner) { "(aliado)" } else { "" });
+                let e = missed.entry(key).or_default();
+                e.0 += 1; e.1 += amount;
+            }
+        }
+        println!("acreditado {credited}  perdido {lost}");
+        let mut rows: Vec<_> = missed.into_iter().collect();
+        rows.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+        for (k, (n, amt)) in rows.into_iter().take(40) { println!("{amt:>8} x{n:<3} {k}"); }
+    }
+
+    /// Prints who got each damage line between two clock times of the real log.
+    /// `ELIO_FROM=22:09:26 ELIO_TO=22:12:10 cargo test trace_attribution_on_this_pc -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn trace_attribution_on_this_pc() {
+        use super::*;
+        let from = std::env::var("ELIO_FROM").unwrap_or_default();
+        let to = std::env::var("ELIO_TO").unwrap_or_else(|_| "99".into());
+        let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap())
+            .join("zaap").join("gamesLogs").join("wakfu").join("logs");
+        let mut tracker = TurnTracker::new();
+        for file in ["wakfu.log.1", "wakfu.log"] {
+            let bytes = std::fs::read(dir.join(file)).unwrap_or_default();
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let before = tracker.fight_totals.clone();
+                tracker.process_raw_line(line);
+                let clock = line.get(6..14).unwrap_or("");
+                if clock < from.as_str() || clock > to.as_str() { continue; }
+                let owner = tracker.turn.as_ref().map(|t| t.character_name.clone()).unwrap_or("-".into());
+                let gained: Vec<String> = tracker.fight_totals.iter()
+                    .filter(|(k, v)| before.get(*k).copied().unwrap_or(0) != **v)
+                    .map(|(k, v)| format!("{k}+{}", v - before.get(k).copied().unwrap_or(0))).collect();
+                let short = line.splitn(2, " - ").nth(1).unwrap_or(line);
+                if short.contains("PdV") || short.contains("lanza") || short.contains("devueltos") || !gained.is_empty() {
+                    println!("{clock} turno={owner:<12} {:<22} {}", gained.join(","), short.chars().take(90).collect::<String>());
+                }
+            }
+        }
+    }
+
     use super::TurnTracker;
     use crate::combat::icons::IconCatalog;
     use std::path::PathBuf;
@@ -691,6 +812,51 @@ mod tests {
             .unwrap();
         assert_eq!(kensra["damage"], 4172 + 8946);
         assert_eq!(kensra["breedId"], 4);
+        // The bleed that ticked after the turn also counts in Turn mode.
+        assert_eq!(kensra["lastTurnDamage"], 4172 + 8946);
+    }
+
+    /// Real lines from a Sram test (22:09–22:10): Hemofilia shows up as a state right
+    /// after Kensra's turn closes and ticks before Kensra plays again, with another
+    /// ally (Lordz Yuca) in the fight. It must go to Kensra's previous turn, as indirect.
+    #[test]
+    fn hemofilia_after_the_turn_goes_to_the_sram_previous_turn() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 22:09:26,619 - [_FL_] fightId=1552035003 Saco de Papas breed : 2335 [-1] isControlledByAI=true obstacleId : -1",
+            " INFO 22:09:26,622 - [_FL_] fightId=1552035003 Lordz Yuca breed : 9 [7133356] isControlledByAI=false obstacleId : -1",
+            " INFO 22:09:27,325 - [_FL_] fightId=1552035003 Kensra breed : 4 [10363305] isControlledByAI=false obstacleId : -1",
+            " INFO 22:09:38,920 - [Información (combate)] Kensra lanza el hechizo Primer Sangrado. (Crítico)",
+            " INFO 22:09:39,422 - [Información (combate)] Saco de Papas: Hemorragia (+10 niv.)",
+            " INFO 22:09:39,424 - [Información (combate)] Saco de Papas: -2.828 PdV  (fuego)",
+            " INFO 22:09:40,000 - [Información (combate)] Saco de Papas: -500 PdV  (fuego) (Experto en Golpes Críticos)",
+            " INFO 22:10:09,471 - [Información (combate)] 33 segundos devueltos para el siguiente turno.",
+            " INFO 22:10:09,668 - [Información (combate)] Saco de Papas: Hemofilia (Niv. 159)",
+            " INFO 22:10:10,000 - [Información (combate)] Lordz Yuca lanza el hechizo Flecha Explosiva.",
+            " INFO 22:10:10,100 - [Información (combate)] Saco de Papas: -1.000 PdV  (fuego)",
+            " INFO 22:10:10,200 - [Información (combate)] Saco de Papas: -700 PdV  (luz) (Fuego) (Hemofilia)",
+            " INFO 22:10:11,551 - [Información (combate)] 103 segundos devueltos para el siguiente turno.",
+            " INFO 22:10:11,756 - [Información (combate)] Saco de Papas: -6.427 PdV  (luz) (Fuego) (Hemofilia)",
+            " INFO 22:10:11,952 - [Información (combate)] Kensra lanza el hechizo Réplica de Sangría Mortal. (Crítico)",
+            " INFO 22:10:13,055 - [Información (combate)] Saco de Papas: -4.218 PdV  (fuego)",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fighters = json["fights"][0]["fighters"].as_array().unwrap().clone();
+        let get = |n: &str| fighters.iter().find(|f| f["name"] == n).unwrap().clone();
+        let kensra = get("Kensra");
+        let lordz = get("Lordz Yuca");
+        // Previous turn: 2.828 direct; 500 passive + 700 + 6.427 Hemofilia indirect.
+        assert_eq!(kensra["prevTurnDirect"], 2828);
+        assert_eq!(kensra["prevTurnIndirect"], 500 + 700 + 6427);
+        assert_eq!(kensra["prevTurnDamage"], 2828 + 500 + 700 + 6427);
+        assert_eq!(kensra["lastTurnDamage"], 4218);
+        assert_eq!(kensra["damage"], 2828 + 500 + 700 + 6427 + 4218);
+        // Lordz only keeps his own arrow.
+        assert_eq!(lordz["damage"], 1000);
     }
 
     #[test]
