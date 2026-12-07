@@ -8,6 +8,8 @@ use std::path::PathBuf;
 #[serde(rename_all = "camelCase", default)]
 pub struct CombatSettings {
     pub log_directory: Option<PathBuf>,
+    /// Last folder that received Wakfu lines, found without a manual choice.
+    pub learned_log_directory: Option<PathBuf>,
     pub hud_enabled: bool,
     pub only_over_wakfu: bool,
     pub auto_hide_out_of_combat: bool,
@@ -35,6 +37,7 @@ impl Default for CombatSettings {
     fn default() -> Self {
         Self {
             log_directory: None,
+            learned_log_directory: None,
             hud_enabled: false,
             only_over_wakfu: true,
             auto_hide_out_of_combat: true,
@@ -105,6 +108,7 @@ impl SettingsStore {
 
     pub fn update(&mut self, mut next: CombatSettings) -> CombatSettings {
         next.log_directory = self.settings.log_directory.clone();
+        next.learned_log_directory = self.settings.learned_log_directory.clone();
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
@@ -126,6 +130,14 @@ impl SettingsStore {
             return Err(format!("No se pudo guardar la ubicación del registro. {error}"));
         }
         Ok(())
+    }
+
+    /// Remembers the folder where Wakfu wrote, so the next start follows it at once.
+    pub fn set_learned_log_directory(&mut self, directory: PathBuf) {
+        if self.settings.learned_log_directory.as_ref() != Some(&directory) {
+            self.settings.learned_log_directory = Some(directory);
+            let _ = self.persist();
+        }
     }
 
     pub fn set_position(&mut self, x: i32, y: i32) {

@@ -24,8 +24,18 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use icons::{IconCacheStatus, IconCatalog, PackDownloadProgress};
 use log_reader::{
-    CandidateRoots, SourceKind, elioscope_data_dir, selected_wakfu_logs_dir, wakfu_log_candidates,
+    Candidate, CandidateRoots, SourceKind, elioscope_data_dir, kind_for_path, path_pattern,
+    selected_wakfu_logs_dir, wakfu_log_candidates,
 };
+
+/// Puts the folder learned in an earlier session first, so it is followed
+/// from the first second without a wide search.
+fn with_learned(settings: &CombatSettings, mut candidates: Vec<Candidate>) -> Vec<Candidate> {
+    if let Some(dir) = settings.learned_log_directory.clone() {
+        candidates.insert(0, Candidate { kind: kind_for_path(&dir), dir });
+    }
+    candidates
+}
 use overlay_server::{HudRequest, OverlayHub};
 use saved_fights::SavedFights;
 use settings::{CombatSettings, SettingsStore};
@@ -253,6 +263,10 @@ struct CombatDiagnostics {
     hidden_outside_combat: u64,
     hidden_for_foreground: u64,
     source_switches: u64,
+    deep_searches: u64,
+    deep_search_folders: u64,
+    /// Where the wide search found logs, without personal data.
+    deep_search_patterns: Vec<String>,
     technical_lines: u64,
     chat_lines: u64,
     selected_lines: u64,
@@ -346,8 +360,18 @@ impl Core {
             ReaderStatus::Searching => {
                 "Buscando Wakfu. Abre el juego desde Steam o Ankama Launcher.".to_string()
             }
+            ReaderStatus::Waiting if !report.running_clients.is_empty() => {
+                let client = if report.running_clients.iter().any(|kind| {
+                    matches!(kind, SourceKind::SteamGame | SourceKind::SteamLauncher)
+                }) {
+                    "Steam"
+                } else {
+                    "Ankama"
+                };
+                format!("Wakfu ({client}) está abierto. Buscando la carpeta donde escribe; el daño aparecerá solo.")
+            }
             ReaderStatus::Waiting => format!(
-                "Registro encontrado ({label}), sin líneas nuevas todavía. Entra con tu personaje o escribe en el chat de Wakfu."
+                "Registro encontrado ({label}). Esperando actividad de Wakfu."
             ),
             ReaderStatus::Error => format!(
                 "No se puede leer el registro de Wakfu ({label}). Reinicia Wakfu o elige la carpeta a mano."
@@ -405,9 +429,10 @@ impl CombatState {
         let saved = SavedFights::open(data_dir.join("saved_fights.json"));
         let settings = SettingsStore::open(data_dir.join("combat_settings.json"));
         let mut watcher = SourceWatcher::new();
+        let cfg = settings.get();
         watcher.refresh(
-            settings.get().log_directory.as_deref(),
-            &wakfu_log_candidates(&CandidateRoots::from_env()),
+            cfg.log_directory.as_deref(),
+            &with_learned(&cfg, wakfu_log_candidates(&CandidateRoots::from_env())),
         );
 
         Self {
@@ -650,6 +675,12 @@ impl CombatState {
         let app_for_tail = app.clone();
         tauri::async_runtime::spawn(async move {
             let mut next_detection = std::time::Instant::now();
+            let loop_started = Instant::now();
+            // Folders found by the background search, merged into every refresh.
+            let discovered: Arc<Mutex<(Vec<Candidate>, Vec<String>)>> = Arc::default();
+            let searching = Arc::new(AtomicBool::new(false));
+            let mut last_search: Option<Instant> = None;
+            let mut client_running = false;
             loop {
                 let mut should_emit = false;
                 let mut new_casts: Vec<Value> = Vec::new();
@@ -657,7 +688,12 @@ impl CombatState {
                 // Folder discovery touches the registry and AppData; keep it outside the lock.
                 let candidates = (now >= next_detection).then(|| {
                     next_detection = now + Duration::from_secs(2);
-                    let roots = CandidateRoots::from_env();
+                    let mut roots = CandidateRoots::from_env();
+                    roots.discovered = discovered
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0
+                        .clone();
                     (wakfu_log_candidates(&roots), roots.running_kinds())
                 });
                 {
@@ -666,9 +702,36 @@ impl CombatState {
                     let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
                     let status_before = core.reader_status();
                     if let Some((candidates, running)) = candidates {
-                        let manual = core.settings.get().log_directory;
-                        core.watcher.refresh(manual.as_deref(), &candidates);
+                        client_running = !running.is_empty();
+                        let cfg = core.settings.get();
+                        let candidates = with_learned(&cfg, candidates);
+                        core.watcher.refresh(cfg.log_directory.as_deref(), &candidates);
                         core.watcher.set_running(running);
+                        let found = discovered.lock().unwrap_or_else(PoisonError::into_inner);
+                        core.diagnostics.deep_search_folders = found.0.len() as u64;
+                        core.diagnostics.deep_search_patterns = found.1.clone();
+                        drop(found);
+                    }
+                    // Wakfu is open but no folder writes: search wider in the background.
+                    // With no detected client, wait longer and search less often.
+                    let interval = if client_running { 120 } else { 300 };
+                    if !core.paused
+                        && core.watcher.active().is_none()
+                        && (client_running || now.duration_since(loop_started).as_secs() >= 90)
+                        && last_search.is_none_or(|at| now.duration_since(at).as_secs() >= interval)
+                        && !searching.swap(true, Ordering::SeqCst)
+                    {
+                        last_search = Some(now);
+                        core.diagnostics.deep_searches += 1;
+                        let discovered = Arc::clone(&discovered);
+                        let searching = Arc::clone(&searching);
+                        std::thread::spawn(move || {
+                            let roots = CandidateRoots::from_env();
+                            let found = log_reader::deep_search(&roots);
+                            let patterns = found.iter().map(|c| path_pattern(&c.dir, &roots)).collect();
+                            *discovered.lock().unwrap_or_else(PoisonError::into_inner) = (found, patterns);
+                            searching.store(false, Ordering::SeqCst);
+                        });
                     }
                     if core.paused {
                         // Keep offsets current so resuming does not replay paused lines.
@@ -680,6 +743,15 @@ impl CombatState {
                             core.on_source_changed();
                             core.diagnostics.source_switches += 1;
                             should_emit = true;
+                            // Remember a folder found by writes, unless it is the manual choice.
+                            let learned = core
+                                .watcher
+                                .active()
+                                .filter(|s| !s.is_manual())
+                                .map(|s| s.dir().to_path_buf());
+                            if let Some(dir) = learned {
+                                core.settings.set_learned_log_directory(dir);
+                            }
                         }
                         let (technical, chat) = (polled.technical, polled.chat);
                         core.diagnostics.technical_lines += technical.len() as u64;
@@ -723,7 +795,10 @@ impl CombatState {
                             }
                         }
                         if core.tracker.recorder.take_changed() || !new_casts.is_empty() {
-                            core.diagnostics.combat_update_batches += 1;
+                            // A change flag without lines is internal state, not combat from Wakfu.
+                            if !lines.is_empty() {
+                                core.diagnostics.combat_update_batches += 1;
+                            }
                             should_emit = true;
                         }
                     }
@@ -765,7 +840,10 @@ pub async fn combat_get_diagnostics(
         _ => None,
     };
     let reader = core.reader_json(Instant::now());
-    Ok(json!({
+    let active_dir = core.watcher.active().map(|s| s.dir().to_path_buf());
+    let learned = settings.learned_log_directory.is_some();
+    let session = serde_json::to_value(&core.diagnostics).unwrap_or(Value::Null);
+    let mut report = json!({
         "appVersion": app.package_info().version.to_string(),
         "os": std::env::consts::OS,
         "hudEnabled": settings.hud_enabled,
@@ -775,11 +853,18 @@ pub async fn combat_get_diagnostics(
         "logSource": source,
         "manualLogLocation": settings.log_directory.is_some(),
         "paused": core.paused,
+        "learnedLogLocation": learned,
         "readerStatus": reader["status"],
         "readerWarnings": reader["warnings"].as_array().map_or(0, Vec::len),
         "sources": reader["source"],
-        "session": &core.diagnostics,
-    }))
+        "session": session,
+    });
+    drop(core);
+    // Where Wakfu writes on this PC, without personal data. It lets the next
+    // version add this layout to the fixed list for every user.
+    let roots = CandidateRoots::from_env();
+    report["activePathPattern"] = json!(active_dir.map(|dir| path_pattern(&dir, &roots)));
+    Ok(report)
 }
 
 #[tauri::command]
@@ -796,6 +881,7 @@ pub async fn combat_set_log_location(
     {
         let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
         core.settings.set_log_directory(choice.clone())?;
+        let candidates = with_learned(&core.settings.get(), candidates);
         core.watcher.refresh(choice.as_deref(), &candidates);
         core.on_source_changed();
     }

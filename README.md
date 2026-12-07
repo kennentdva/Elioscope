@@ -27,7 +27,7 @@ El indicador de **Combate** y una nota en el HUD muestran el estado de la lectur
 | Estado | Qué ocurre | Qué hacer |
 | --- | --- | --- |
 | **Buscando Wakfu** | No hay ningún registro de Wakfu en las carpetas conocidas. | Abre Wakfu y entra con tu personaje. |
-| **Registro sin datos nuevos** | Se encontró un registro, pero no ha recibido líneas desde que abriste Elioscope. | Escribe algo en el chat o da un golpe. |
+| **Registro sin datos nuevos** | Se encontró un registro, pero no ha recibido líneas desde que abriste Elioscope. Si Wakfu está abierto, Elioscope sigue buscando la carpeta correcta. | Nada. Juega con normalidad. |
 | **Llegan líneas · sin combate** | Wakfu escribe, pero aún no hay eventos de combate reconocidos. | Entra en un combate. |
 | **Recibiendo combate** | El contador suma los golpes. | Nada. |
 | **Error de lectura** | El archivo existe, pero Windows no deja leerlo. | Reinicia Wakfu o elige la carpeta a mano. |
@@ -36,10 +36,9 @@ Mientras la lectura no esté en **Recibiendo combate**, el HUD se mantiene visib
 
 ### Sigue en cero después de un golpe
 
-1. Mira el estado de lectura. Si dice **Registro sin datos nuevos** después de escribir en el chat, Wakfu está escribiendo en una carpeta que Elioscope no conoce.
-2. En Wakfu, abre **Opciones → Carpeta del juego → Abrir la carpeta de logs** y busca la carpeta que contiene `wakfu_chat.log` o `wakfu.log`. [Guía de Ankama](https://support.ankama.com/hc/es/articles/17045319145361--WAKFU-Problemas-con-el-funcionamiento-del-juego-WAKFU)
-3. Copia la ruta desde la barra de direcciones del Explorador. En **Combate → Ubicación del registro**, pégala y pulsa **Usar esta ubicación**. Si esa carpeta deja de recibir datos y otra instalación sí escribe, Elioscope cambia a la que escribe y muestra un aviso. Con **Volver a detección automática** se olvida la carpeta elegida.
-4. Si sigue sin funcionar, pulsa **Copiar diagnóstico** y pega el informe en tu conversación de soporte. El informe incluye el estado de lectura, el tipo de cada carpeta (Steam, Ankama, elegida a mano), el estado de cada archivo y los conteos de líneas. No incluye nombres, rutas ni contenido del chat.
+Elioscope busca sola. Si Wakfu está abierto y ninguna carpeta conocida recibe datos, hace una búsqueda amplia en segundo plano en AppData, la carpeta del usuario, Steam y la instalación del juego. Repite la búsqueda cada 2 minutos mientras siga sin datos y usa la carpeta donde Wakfu escribe. Solo mira nombres de carpetas y archivos.
+
+Si después de unos minutos sigue en cero, pulsa **Combate → Ubicación del registro → Copiar diagnóstico** y envía el informe. Contiene conteos, tipos de carpeta y estados, sin nombres, rutas ni contenido del chat. Si conoces la carpeta de registros, puedes pegarla en **Combate → Ubicación del registro → Usar esta ubicación**. Con **Volver a detección automática** se olvida esa carpeta.
 
 ## Sistemas compatibles
 

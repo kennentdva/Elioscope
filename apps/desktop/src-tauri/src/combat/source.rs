@@ -70,6 +70,10 @@ impl WatchedSource {
     pub fn chat_exists(&self) -> bool {
         self.chat.exists()
     }
+
+    pub fn is_manual(&self) -> bool {
+        self.manual
+    }
 }
 
 #[derive(Default)]

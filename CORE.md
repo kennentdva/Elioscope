@@ -69,6 +69,8 @@ Ejemplo de un archivo de importación. Usar IDs propios estables y `occurred_at`
 | Steam, sin `ZAAP_LOGS_PATH` | `<biblioteca>\steamapps\common\Wakfu\logs` | **No verificada.** Candidata por si las rutas relativas se resuelven desde la carpeta de instalación. |
 | Otros launchers | `%APPDATA%\*\gamesLogs\wakfu\logs` y `%LOCALAPPDATA%\*\gamesLogs\wakfu\logs` | Barrido de un nivel. Solo se añaden las carpetas que existen. |
 | Cliente abierto | `<instalación>\logs` | La carpeta de instalación se obtiene de la ruta del ejecutable en marcha (`...\Wakfu\jre\bin\javaw.exe`). |
+| Carpeta de trabajo | `<Steam>\logs`, `%USERPROFILE%\logs` | **No verificada.** log4j resuelve `logs/` desde la carpeta de trabajo del proceso, y Steam puede arrancar el cliente desde la suya. |
+| Búsqueda amplia | Cualquier carpeta con `wakfu_chat.log` o `wakfu.log` | Se activa si no hay carpeta activa y Wakfu está abierto (cada 2 min) o tras 90 s sin cliente detectado (cada 5 min). Recorre la instalación abierta, las carpetas de Wakfu en Steam, la raíz de Steam (2 niveles), `%USERPROFILE%` (4 niveles, sin AppData), AppData y LocalAppData (6 niveles). Salta recursos del juego, Java, cachés, `Temp`, `Packages` y carpetas de navegadores. Tiene un límite de 400.000 entradas, no sigue enlaces y solo lee nombres. En un PC de pruebas tardó entre 1,9 y 10,7 s en un hilo aparte. |
 
 Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `HKLM\...\Valve\Steam\InstallPath` y de `steamapps\libraryfolders.vdf`. El proceso del juego se identifica solo por la ruta de su ejecutable (`QueryFullProcessImageNameW`). Elioscope no lee la memoria del proceso, su entorno ni su línea de comandos, así que no puede conocer `ZAAP_LOGS_PATH`. Por eso la decisión final depende de la escritura observada.
 
@@ -88,7 +90,11 @@ Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `H
 
 `reader.status` vale `searching`, `waiting` (hay archivo pero no líneas nuevas), `error` (permiso denegado o error de E/S), `no_combat` (entran líneas, pero ninguna actualización de combate), `receiving` o `paused`. La interfaz principal y el HUD muestran el mismo mensaje. El HUD no se oculta por falta de combate hasta llegar a `receiving`.
 
-**Copiar diagnóstico** añade `readerStatus`, `readerWarnings` y `sources`. `sources` incluye `runningClients`, `activeKind`, `shownKind`, `manualStale`, `otherSourceWriting`, `switches`, `droppedLines` y, por carpeta, el tipo, el estado de cada archivo (`missing`, `present`, `permission_denied`, `read_error`), los conteos de líneas y los segundos desde la última escritura. No incluye rutas, nombres ni texto del chat.
+**Carpeta aprendida.** Cuando una carpeta pasa a ser la activa por escritura, y no es la elegida a mano, se guarda como `learnedLogDirectory` en `combat_settings.json`. En los siguientes arranques se vigila desde el primer segundo, sin búsqueda amplia, y la escritura sigue decidiendo si se usa.
+
+**Patrón de ruta.** El diagnóstico incluye `activePathPattern` y `session.deepSearchPatterns`, la forma de la ruta sin datos personales. Por ejemplo `%APPDATA%\zaap\gamesLogs\wakfu\logs`, `<Steam>\logs`, `<instalación de Wakfu>\game\logs` u `<otra carpeta>\…\Wakfu\logs`. Cuando un patrón nuevo aparece en un informe, se añade a la lista fija de `wakfu_log_candidates`, así funciona al instante para todos.
+
+**Copiar diagnóstico** añade `learnedLogLocation`, `session.deepSearches` y `session.deepSearchFolders` (búsquedas amplias y carpetas encontradas), `readerStatus`, `readerWarnings` y `sources`. `sources` incluye `runningClients`, `activeKind`, `shownKind`, `manualStale`, `otherSourceWriting`, `switches`, `droppedLines` y, por carpeta, el tipo, el estado de cada archivo (`missing`, `present`, `permission_denied`, `read_error`), los conteos de líneas y los segundos desde la última escritura. No incluye rutas, nombres ni texto del chat.
 
 | Campo de `session` | Cómo leerlo |
 | --- | --- |
@@ -102,6 +108,7 @@ Las bibliotecas de Steam se leen de `HKCU\Software\Valve\Steam\SteamPath`, de `H
 
 - **Con archivos ficticios (pruebas en `cargo test`):** Steam y Ankama juntos, con el registro antiguo más reciente en Ankama. Elioscope abierto antes que Wakfu. Carpeta que aparece tarde. Rotación. Carpeta manual inactiva. Dos fuentes que escriben a la vez sin perder el primer golpe. Golpe solo en `wakfu.log` con el chat inactivo. Reflejo en el chat sin duplicar. Estado de lectura e informe sin rutas.
 - **Con el ejecutable de escritorio y un `APPDATA` simulado:** una carpeta manual de Ankama inactiva y Zaapi como carpeta que escribe. Al arrancar no se importó historial y el HUD mostró la nota de espera. Un golpe de 120 llegó primero por `wakfu.log` y después por `wakfu_chat.log`. El HUD mostró «Daño observado 120» una sola vez con el estado `receiving · Steam`. Tras reiniciar no se reimportó.
+- **Diagnóstico real de Steam con la v0.1.4:** se detectó el cliente de Steam (`runningClients: steam_game`). De 8 carpetas candidatas, solo tenía archivos la de Ankama elegida a mano, y no recibió líneas. Ni `zaapi\gamesLogs\wakfu\logs` ni `<instalación de Steam>\logs` contenían registros. Por eso se añadieron la carpeta de trabajo y la búsqueda amplia. La opción «Abrir la carpeta de logs» que citaba una guía de Ankama no existe en el cliente usado.
 - **Pendiente con el juego real:** la carpeta en la que escribe Wakfu abierto desde Steam y la detección del proceso de Steam. Hay que comprobarlo en el PC afectado con el informe de **Copiar diagnóstico** (`activeKind`, `runningClients`).
 
 ## Sprints

@@ -224,6 +224,10 @@ pub struct CandidateRoots {
     pub steam_roots: Vec<PathBuf>,
     /// Install folders of running Wakfu clients, from their executable path.
     pub running_installs: Vec<PathBuf>,
+    /// `%USERPROFILE%`, for clients that resolve `logs/` from the home folder.
+    pub home: Option<PathBuf>,
+    /// Folders found by the background search.
+    pub discovered: Vec<Candidate>,
 }
 
 impl CandidateRoots {
@@ -233,6 +237,8 @@ impl CandidateRoots {
             local_appdata: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
             steam_roots: steam_roots(),
             running_installs: process::running_wakfu_installs(),
+            home: std::env::var_os("USERPROFILE").map(PathBuf::from),
+            discovered: Vec::new(),
         }
     }
 
@@ -249,6 +255,71 @@ impl CandidateRoots {
     }
 }
 
+/// Best guess of the installation a log folder belongs to, from its path.
+pub fn kind_for_path(path: &Path) -> SourceKind {
+    let text = path.to_string_lossy().to_lowercase().replace('/', "\\");
+    if text.contains("steamapps") || text.contains("\\steam\\") {
+        SourceKind::SteamGame
+    } else if text.contains("\\zaapi") {
+        SourceKind::SteamLauncher
+    } else if text.contains("\\zaap") || text.contains("\\ankama") {
+        SourceKind::Ankama
+    } else {
+        SourceKind::Other
+    }
+}
+
+/// Describes where a log folder sits without personal data, for example
+/// `%APPDATA%\zaapi\gamesLogs\wakfu\logs` or `<Steam>\logs`. Used to add new
+/// layouts to the fixed list for every user.
+pub fn path_pattern(path: &Path, roots: &CandidateRoots) -> String {
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_string()
+    };
+    let text = norm(path);
+    let lower = text.to_lowercase();
+    let mut prefixes: Vec<(String, &str)> = Vec::new();
+    for install in &roots.running_installs {
+        prefixes.push((norm(install), "<instalación de Wakfu>"));
+    }
+    for library in steam_libraries(&roots.steam_roots) {
+        prefixes.push((
+            norm(&library.join("steamapps").join("common").join("Wakfu")),
+            r"<biblioteca de Steam>\steamapps\common\Wakfu",
+        ));
+    }
+    for root in &roots.steam_roots {
+        prefixes.push((norm(root), "<Steam>"));
+    }
+    for (root, label) in [
+        (&roots.local_appdata, "%LOCALAPPDATA%"),
+        (&roots.appdata, "%APPDATA%"),
+        (&roots.home, "%USERPROFILE%"),
+    ] {
+        if let Some(root) = root {
+            prefixes.push((norm(root), label));
+        }
+    }
+    // The longest matching prefix is the most specific description.
+    prefixes.sort_by_key(|(prefix, _)| std::cmp::Reverse(prefix.len()));
+    for (prefix, label) in prefixes {
+        let prefix_lower = prefix.to_lowercase();
+        if !prefix.is_empty()
+            && (lower == prefix_lower || lower.starts_with(&format!("{prefix_lower}\\")))
+        {
+            return format!("{label}{}", &text[prefix.len()..]);
+        }
+    }
+    let tail: Vec<&str> = text.rsplit('\\').take(2).collect();
+    format!(
+        "<otra carpeta>\\…\\{}",
+        tail.into_iter().rev().collect::<Vec<_>>().join("\\")
+    )
+}
+
 /// Steam installs live under `steamapps`; everything else is treated as Ankama.
 pub fn install_kind(install: &Path) -> SourceKind {
     if install.to_string_lossy().to_lowercase().contains("steamapps") {
@@ -256,6 +327,96 @@ pub fn install_kind(install: &Path) -> SourceKind {
     } else {
         SourceKind::Ankama
     }
+}
+
+/// Folders the bounded search never enters: game assets, runtime and caches.
+const SKIPPED_FOLDERS: [&str; 9] = [
+    "contents", "jre", "lib", "natives", "classpath", "themes", "licenses", "cache", "node_modules",
+];
+const SEARCH_MAX_DEPTH: usize = 4;
+const SEARCH_MAX_ENTRIES: usize = 4000;
+
+/// Finds folders holding `wakfu_chat.log` or `wakfu.log` below `root`, with a
+/// depth and entry budget, for layouts that are not documented.
+pub fn find_log_dirs(root: &Path) -> Vec<PathBuf> {
+    let mut budget = SEARCH_MAX_ENTRIES;
+    search_log_dirs(root, SEARCH_MAX_DEPTH, &mut budget, &[])
+}
+
+/// Breadth-first search that reads only folder listings and file names.
+/// Symbolic links and junctions are not followed.
+fn search_log_dirs(root: &Path, max_depth: usize, budget: &mut usize, extra_skip: &[&str]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
+    while let Some((dir, depth)) = queue.pop_front() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        let mut has_log = false;
+        for entry in entries.flatten() {
+            if *budget == 0 {
+                return found;
+            }
+            *budget -= 1;
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_file() && LOG_FILES.contains(&name.as_str()) {
+                has_log = true;
+            } else if kind.is_dir()
+                && !kind.is_symlink()
+                && depth < max_depth
+                && !SKIPPED_FOLDERS.contains(&name.as_str())
+                && !extra_skip.contains(&name.as_str())
+            {
+                queue.push_back((entry.path(), depth + 1));
+            }
+        }
+        if has_log {
+            found.push(dir);
+        }
+    }
+    found
+}
+
+/// Folders that never hold Wakfu logs and are large in a user profile.
+const PROFILE_SKIP: [&str; 14] = [
+    "microsoft", "google", "mozilla", "packages", "temp", "code cache", "gpucache",
+    ".git", "windows", "nvidia", "nvidia corporation", "discord", "spotify", "steamapps",
+];
+const DEEP_SEARCH_BUDGET: usize = 400_000;
+
+/// Wide background search used when Wakfu is open but no known folder
+/// receives lines. It lists folders and file names only.
+pub fn deep_search(roots: &CandidateRoots) -> Vec<Candidate> {
+    let mut budget = DEEP_SEARCH_BUDGET;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for install in &roots.running_installs {
+        dirs.extend(search_log_dirs(install, 6, &mut budget, &[]));
+    }
+    for library in steam_libraries(&roots.steam_roots) {
+        dirs.extend(search_log_dirs(
+            &library.join("steamapps").join("common").join("Wakfu"),
+            6,
+            &mut budget,
+            &[],
+        ));
+    }
+    for root in &roots.steam_roots {
+        dirs.extend(search_log_dirs(root, 2, &mut budget, &PROFILE_SKIP));
+    }
+    if let Some(home) = &roots.home {
+        let mut skip = PROFILE_SKIP.to_vec();
+        skip.push("appdata");
+        dirs.extend(search_log_dirs(home, 4, &mut budget, &skip));
+    }
+    for root in [&roots.appdata, &roots.local_appdata].into_iter().flatten() {
+        dirs.extend(search_log_dirs(root, 6, &mut budget, &PROFILE_SKIP));
+    }
+    let mut out: Vec<Candidate> = Vec::new();
+    for dir in dirs {
+        if !out.iter().any(|c| c.dir == dir) {
+            out.push(Candidate { kind: kind_for_path(&dir), dir });
+        }
+    }
+    out
 }
 
 /// Wakfu install folder for an executable such as `...\Wakfu\jre\bin\javaw.exe`.
@@ -391,6 +552,26 @@ pub fn wakfu_log_candidates(roots: &CandidateRoots) -> Vec<Candidate> {
     for install in &roots.running_installs {
         let kind = install_kind(install);
         push(install.join("logs"), kind);
+        for dir in find_log_dirs(install) {
+            push(dir, kind);
+        }
+    }
+    // The Steam launcher folder may use a layout other than `gamesLogs\wakfu\logs`.
+    for root in [&roots.appdata, &roots.local_appdata].into_iter().flatten() {
+        for dir in find_log_dirs(&root.join("zaapi")) {
+            push(dir, SourceKind::SteamLauncher);
+        }
+    }
+    // Log4j resolves `logs/` from the working folder. A client started by Steam
+    // may use the Steam folder or the home folder as its working folder.
+    for root in &roots.steam_roots {
+        push(root.join("logs"), SourceKind::SteamGame);
+    }
+    if let Some(home) = &roots.home {
+        push(home.join("logs"), SourceKind::Other);
+    }
+    for candidate in &roots.discovered {
+        push(candidate.dir.clone(), candidate.kind);
     }
     for library in steam_libraries(&roots.steam_roots) {
         let game = library.join("steamapps").join("common").join("Wakfu");
@@ -584,6 +765,7 @@ mod tests {
             local_appdata: Some(local.clone()),
             steam_roots: vec![steam],
             running_installs: vec![root.join("Games").join("Wakfu")],
+            ..Default::default()
         });
         let has = |dir: PathBuf, kind: SourceKind| {
             candidates.iter().any(|c| c.dir == dir && c.kind == kind)
@@ -619,6 +801,91 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(roots.running_kinds(), [SourceKind::SteamGame]);
+    }
+
+    #[test]
+    fn undocumented_layouts_are_found_inside_the_running_install_and_zaapi() {
+        let root = crate::combat::source::tests::scratch("search");
+        let install = root.join("steamapps/common/Wakfu");
+        let nested = install.join("game/logs");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("wakfu_chat.log"), "").unwrap();
+        // Asset folders are skipped even if they contain a log name.
+        fs::create_dir_all(install.join("contents/logs")).unwrap();
+        fs::write(install.join("contents/logs/wakfu.log"), "").unwrap();
+        let appdata = root.join("Roaming");
+        let zaapi = appdata.join("zaapi/logs/wakfu");
+        fs::create_dir_all(&zaapi).unwrap();
+        fs::write(zaapi.join("wakfu.log"), "").unwrap();
+
+        let candidates = wakfu_log_candidates(&CandidateRoots {
+            appdata: Some(appdata),
+            running_installs: vec![install.clone()],
+            ..Default::default()
+        });
+        let found = |dir: &Path, kind| candidates.iter().any(|c| c.dir == dir && c.kind == kind);
+        assert!(found(&nested, SourceKind::SteamGame), "{candidates:?}");
+        assert!(found(&zaapi, SourceKind::SteamLauncher), "{candidates:?}");
+        assert!(!candidates.iter().any(|c| c.dir.ends_with("contents/logs")));
+    }
+
+    #[test]
+    fn deep_search_finds_logs_in_the_steam_folder_and_home_but_skips_heavy_folders() {
+        let root = crate::combat::source::tests::scratch("deep");
+        let steam = root.join("Steam");
+        let home = root.join("Home");
+        fs::create_dir_all(steam.join("logs")).unwrap();
+        fs::write(steam.join("logs/wakfu_chat.log"), "").unwrap();
+        fs::create_dir_all(home.join("Documents/Ankama/Wakfu/logs")).unwrap();
+        fs::write(home.join("Documents/Ankama/Wakfu/logs/wakfu.log"), "").unwrap();
+        fs::create_dir_all(home.join("AppData/Local/Temp/x")).unwrap();
+        fs::write(home.join("AppData/Local/Temp/x/wakfu.log"), "").unwrap();
+
+        let roots = CandidateRoots {
+            steam_roots: vec![steam.clone()],
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        let found = deep_search(&roots);
+        assert!(found.iter().any(|c| c.dir == steam.join("logs") && c.kind == SourceKind::SteamGame), "{found:?}");
+        assert!(found.iter().any(|c| c.dir == home.join("Documents/Ankama/Wakfu/logs")), "{found:?}");
+        assert!(!found.iter().any(|c| c.dir.ends_with("Temp/x")), "{found:?}");
+        assert_eq!(found.len(), 2, "{found:?}");
+        // The Steam folder's `logs` is also a fixed candidate.
+        assert!(wakfu_log_candidates(&roots).iter().any(|c| c.dir == steam.join("logs")));
+    }
+
+    /// Manual check on a real PC: `cargo test deep_search_on_this_pc -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn deep_search_on_this_pc() {
+        let started = std::time::Instant::now();
+        let found = deep_search(&CandidateRoots::from_env());
+        println!("{} ms, {} folders", started.elapsed().as_millis(), found.len());
+        for candidate in found {
+            println!("{:?} {}", candidate.kind, candidate.dir.display());
+        }
+    }
+
+    #[test]
+    fn path_patterns_hide_the_user_and_keep_the_layout() {
+        let roots = CandidateRoots {
+            appdata: Some(PathBuf::from(r"C:\Users\Jalato\AppData\Roaming")),
+            local_appdata: Some(PathBuf::from(r"C:\Users\Jalato\AppData\Local")),
+            home: Some(PathBuf::from(r"C:\Users\Jalato")),
+            steam_roots: vec![PathBuf::from(r"C:\Program Files (x86)\Steam")],
+            running_installs: vec![PathBuf::from(r"D:\SteamLibrary\steamapps\common\Wakfu")],
+            ..Default::default()
+        };
+        let pattern = |p: &str| path_pattern(Path::new(p), &roots);
+        assert_eq!(pattern(r"C:\Users\Jalato\AppData\Roaming\zaapi\gamesLogs\wakfu\logs"), r"%APPDATA%\zaapi\gamesLogs\wakfu\logs");
+        assert_eq!(pattern(r"C:\Users\Jalato\AppData\Local\Ankama\Wakfu\logs"), r"%LOCALAPPDATA%\Ankama\Wakfu\logs");
+        assert_eq!(pattern(r"C:\Program Files (x86)\Steam\logs"), r"<Steam>\logs");
+        assert_eq!(pattern(r"D:\SteamLibrary\steamapps\common\Wakfu\game\logs"), r"<instalación de Wakfu>\game\logs");
+        assert_eq!(pattern(r"C:\Users\Jalato\logs"), r"%USERPROFILE%\logs");
+        let other = pattern(r"E:\Juegos de Jalato\Wakfu\logs");
+        assert_eq!(other, r"<otra carpeta>\…\Wakfu\logs");
+        assert!(!other.contains("Jalato"));
     }
 
     #[test]
