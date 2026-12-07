@@ -190,6 +190,9 @@ export type Workspace = {
   excluded: number[];
   equipped?: Record<number, number>;
   savedProposal?: SetProposal;
+  /** Class (Wakfu breed id) and detailed roles the set is meant for. */
+  job?: number;
+  roles?: PlayRole[];
   records: Movement[];
   journal: DungeonEntry[];
   journalLearning?: JournalLearning;
@@ -198,7 +201,15 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles'>;
+
+/** What a set does in a group. */
+export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;
+export type PlayRole = typeof playRoles[number];
+export const playRoleNames: Record<PlayRole, string> = {
+  dmg_melee: 'Daño melé', dmg_distance: 'Daño distancia', tank: 'Tanque',
+  support: 'Apoyo', heal: 'Curación', placement: 'Posicionamiento',
+};
 export const legacyBuildId = 'current-build';
 
 export const slotNames: Record<number, string> = {

@@ -4,10 +4,11 @@ import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Plus, Sparkles, Undo2, Wan
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
-import { slotNames, type Aptitudes, type CatalogIndex, type IndexItem } from './builder-data';
+import { slotNames, type Aptitudes, type CatalogIndex, type DungeonEntry, type IndexItem, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
+import { CommunityBox } from './community-box';
 import {
   applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
   priorityNames, roleNames, setSheet, styleNames, typicalAt,
@@ -67,7 +68,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet }: {
+export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal }: {
   index: CatalogIndex | null;
   level: number;
   aptitudes: Aptitudes;
@@ -84,6 +85,9 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   /** Pieces read from the game: counted as owned. */
   onInventory: (ids: number[]) => void;
   onSaveAsSet: (equipped: Record<number, number>, title: string) => void;
+  identity: { job?: number; roles?: PlayRole[] };
+  onIdentity: (job: number | undefined, roles: PlayRole[]) => void;
+  journal: DungeonEntry[];
 }) {
   const [form, setForm] = useState<ForgeForm>(defaultForm);
   const [job, setJob] = useState<number | ''>('');
@@ -173,6 +177,10 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
         <h2><Wand2 size={18} /> Armar set desde cero</h2>
         <p>Dime qué quieres en la ficha y el motor busca entre {fmt(index?.items.length ?? 0)} piezas. Los números son como en el juego: base, tus características, el equipo y lo que pongas de engarces y sublimaciones.</p>
       </div>
+
+      <CommunityBox level={level} job={identity.job} roles={identity.roles} onIdentity={onIdentity} equipped={equipped}
+        forged={(result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
+        onEquipSet={next => { setUndo(equipped); onEquipSet(next); }} />
 
       <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
         onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />

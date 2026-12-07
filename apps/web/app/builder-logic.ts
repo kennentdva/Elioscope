@@ -3,6 +3,7 @@ import {
   initialWorkspace,
   exampleCatalog,
   legacyBuildId,
+  playRoles,
   slotNames,
   type Aptitudes,
   type BuildPlan,
@@ -181,6 +182,8 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
       ? Object.fromEntries(Object.entries(data.equipped).filter(([slot, item]) => String(Number(slot)) === slot && validSlotItem(Number(slot), item)))
       : {},
     savedProposal: normalizeSetProposal(data.savedProposal),
+    ...(Number.isInteger(data.job) && (data.job as number) > 0 && (data.job as number) < 100 ? { job: data.job as number } : {}),
+    ...(Array.isArray(data.roles) ? { roles: playRoles.filter(role => (data.roles as unknown[]).includes(role)) } : {}),
   };
 }
 
@@ -275,6 +278,9 @@ export function openBuild(workspace: Workspace, id: string, newTitle?: string): 
   return {
     ...workspace,
     ...plan,
+    // Fields a set may not have: take the set's own value, not the previous set's.
+    job: plan.job,
+    roles: plan.roles,
     pins,
     activeBuildId: id,
     savedBuilds,

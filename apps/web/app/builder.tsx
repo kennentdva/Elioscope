@@ -1187,6 +1187,8 @@ export default function Builder() {
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
             name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))}
             inventory={workspace.inventory} prices={forgePrices}
+            identity={{ job: workspace.job, roles: workspace.roles }} journal={workspace.journal}
+            onIdentity={(job, roles) => update(value => ({ ...value, job, roles }))}
             onInventory={ids => {
               update(value => {
                 const inventory = { ...value.inventory };
@@ -1198,7 +1200,7 @@ export default function Builder() {
             onSaveAsSet={(pieces, title) => void (async () => {
               setSwitchingBuild(true);
               try {
-                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, level: current.level }));
+                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, level: current.level, job: current.job, roles: current.roles }));
                 setMessage(`Conjunto «${title}» creado con la propuesta.`);
               } catch (error) {
                 setMessage(errorText(error));

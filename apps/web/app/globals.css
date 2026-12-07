@@ -1422,3 +1422,14 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .inventory-read select { flex: 1; min-width: 0; font-size: .78rem; }
 .inventory-read small { font-variant-numeric: tabular-nums; color: var(--muted); width: 3.2em; text-align: right; }
 .forge-pieces .price-input { width: 86px; font-size: .7rem; padding: 2px 4px; }
+.community-box { display: grid; gap: 8px; margin: 0 0 12px; }
+.community-identity { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.community-identity .chip-row { flex: 1; }
+.community-share { padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.community-share summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.community-share summary small { font-weight: 400; color: var(--muted); }
+.community-lines { max-height: 160px; overflow: auto; font-size: .7rem; white-space: pre-wrap; word-break: break-all; }
+.community-sets, .community-comps { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.community-sets p, .community-comps p { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+.community-sets .forge-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); max-height: none; }
+.community-comps ul { margin: 0; padding-left: 18px; }
