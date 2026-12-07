@@ -39,8 +39,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      # Restores the cache main keeps warm (ci.yml). A tag can't share what it
+      # saves with the next tag, so saving here would only waste the quota.
       - name: Cache Cargo builds
         uses: swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+          save-if: false
 
       - name: Install wasm-bindgen-cli (exact Cargo.lock version)
         uses: taiki-e/install-action@v2

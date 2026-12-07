@@ -1,0 +1,68 @@
+name: Check main and warm the build cache
+
+# Caches saved by a tag can only be reused by that same tag, so every release
+# used to compile from scratch. Caches saved on main are readable by every tag:
+# this run keeps one warm for the release workflow (same shared-key).
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-main
+  cancel-in-progress: true
+
+jobs:
+  check-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Setup Rust with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo builds
+        uses: swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+
+      - name: Install wasm-bindgen-cli (exact Cargo.lock version)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build WASM core
+        shell: pwsh
+        run: |
+          cargo build -p elioscope-core --target wasm32-unknown-unknown --release --locked
+          wasm-bindgen --target web --out-dir packages/core/pkg target/wasm32-unknown-unknown/release/elioscope_core.wasm
+
+      - name: Run web and WASM tests
+        run: pnpm test
+
+      - name: Build and type-check the web export
+        run: pnpm --filter @elioscope/web build
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build the desktop app in release (what the installer compiles)
+        run: cargo build --release --locked -p elioscope-desktop
