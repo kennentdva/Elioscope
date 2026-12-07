@@ -85,7 +85,6 @@ import {
   summarizeEquippedSet,
   previewEquip,
   equipWith,
-  currentSetStats as totalsOf,
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
@@ -94,6 +93,7 @@ import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
+import { characterSheet } from './character-sheet-logic';
 import { EquipmentForge } from './equipment-forge';
 import { SetForgePanel } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
@@ -451,7 +451,6 @@ export default function Builder() {
   // Pieces whose equip conditions a person checked (the reviewed catalog).
   const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog), [workspace.records, workspace.catalog]);
   const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
-  const setTotals = tab === 'builder' ? totalsOf(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex) : null;
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
   const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
   const indexStats = useMemo(() => {
@@ -1147,7 +1146,7 @@ export default function Builder() {
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
-              current={setTotals} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              sheetFor={pieces => characterSheet(Object.values(pieces).map(id => characteristicsById.get(id)), workspace.level, workspace.aptitudes)} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;

@@ -59,7 +59,7 @@ export function InventoryScan({ index, level, name, graphics, owned, onSave, onK
       await new Promise(resolve => setTimeout(resolve, 20));
       const cells = readGrid(pixels, capture, icons);
       if (!cells.length) {
-        setError('No encontré la lista «Equipables». En Wakfu abre el equipamiento (O) y deja visible la lista de la derecha.');
+        setError('No se ve la lista «Equipables». En Wakfu abre el equipamiento (O) y deja visible la lista de la derecha.');
         return;
       }
       const read: Entry[] = await Promise.all(cells.map(async cell => {
@@ -97,7 +97,7 @@ export function InventoryScan({ index, level, name, graphics, owned, onSave, onK
 
   return (
     <details className="inventory-scan">
-      <summary><Camera size={15} /> Leer mis piezas desde Wakfu <small>beta</small></summary>
+      <summary><Camera size={15} /> Leer mis piezas desde Wakfu</summary>
       <p className="hint">
         En Wakfu abre el equipamiento (<kbd>O</kbd>) para ver la lista «Equipables» y, si quieres tus kamas, también el inventario (<kbd>I</kbd>).
         Pulsa Leer; si la lista tiene más piezas, desplázala y vuelve a pulsar: se juntan sin repetir.

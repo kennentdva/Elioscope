@@ -160,7 +160,7 @@ export function DungeonJournal({
         <div className="dj-empty">
           <EliaCube size={54} />
           <strong>Tu diario se llena solo</strong>
-          <p>Cada combate que termines aparecerá aquí, agrupado por salida. Ponle nombre a una mazmorra una vez y la reconoceré las siguientes.</p>
+          <p>Los combates terminados aparecen aquí, agrupados por salida. Al nombrar una mazmorra, las siguientes salidas se reconocen solas.</p>
         </div>
       ) : view === 'dungeons' ? (
         <DungeonTable stats={stats} onOpen={name => {
@@ -559,7 +559,7 @@ function DungeonTable({ stats, onOpen }: { stats: ReturnType<typeof dungeonStats
       <div className="dj-empty">
         <BookOpen size={36} />
         <strong>Aún no hay mazmorras con nombre</strong>
-        <p>Abre una salida en «Salidas» y dile qué mazmorra era. Desde entonces verás aquí tus tiempos, victorias y botín.</p>
+        <p>Abre una salida en «Salidas» y elige su mazmorra para ver aquí tiempos, victorias y botín.</p>
       </div>
     );
   }
@@ -679,11 +679,11 @@ function StorageNote({ entries, breaks, devotion, archived, usage, rows, onClear
           </label>
           <label className="dj-check">
             <input type="checkbox" checked={what.detail} disabled={what.salidas} onChange={event => setWhat({ ...what, detail: event.target.checked })} />
-            <span>Detalle de combates <small>{details.length} · {formatBytes(detailBytes)} — el resumen se queda</small></span>
+            <span>Detalle de combates <small>{details.length} · {formatBytes(detailBytes)} · se conserva el resumen</small></span>
           </label>
           <label className="dj-check">
             <input type="checkbox" checked={what.salidas} onChange={event => setWhat({ ...what, salidas: event.target.checked, detail: event.target.checked || what.detail })} />
-            <span>Salidas completas <small>{salidaFights} combates — también su detalle</small></span>
+            <span>Salidas completas <small>{salidaFights} combates · con su detalle</small></span>
           </label>
           <label className="dj-check">
             <input type="checkbox" checked={what.breaks} onChange={event => setWhat({ ...what, breaks: event.target.checked })} />
@@ -770,7 +770,7 @@ function BreakView({ breaks }: { breaks?: BreakEntry[] }) {
       <div className="dj-empty">
         <Hammer size={36} />
         <strong>Aún no has roto objetos con Elioscope abierto</strong>
-        <p>Cuando rompas objetos en Wakfu, aquí verás cuántos rompiste y cuánto Polvo y cuántas Esquirlas te dieron, por sesión y por día.</p>
+        <p>Objetos rotos en Wakfu, con el Polvo y las Esquirlas obtenidas, por sesión y por día.</p>
       </div>
     );
   }

@@ -1287,7 +1287,7 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .delta { font: 700 .66rem var(--mono); padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, .05); white-space: nowrap; }
 .delta[data-sign="1"] { color: var(--up); }
 .delta[data-sign="-1"] { color: var(--down); }
-.equip-button { align-self: center; margin-right: 5px; min-width: 64px; min-height: 30px; padding: 0 8px; border-radius: 7px; border: 2px solid var(--outline, #000); font-size: .74rem; font-weight: 700; color: var(--ink); background: linear-gradient(180deg, var(--cream, var(--accent)), var(--accent)); display: grid; place-items: center; }
+.equip-button { align-self: center; margin-right: 5px; min-width: 64px; min-height: 30px; padding: 0 8px; border-radius: 7px; border: 2px solid var(--outline, #000); font-size: .74rem; font-weight: 700; color: var(--ink); background: linear-gradient(180deg, var(--cream, var(--accent)), var(--accent)); display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .equip-button[aria-pressed="true"] { background: var(--raised); color: var(--up); }
 .equip-button:hover:not(:disabled) { filter: brightness(1.08); }
 .forge-empty { padding: 10px; color: var(--muted); font-size: .78rem; text-align: center; }
@@ -1433,3 +1433,26 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .community-sets p, .community-comps p { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
 .community-sets .forge-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); max-height: none; }
 .community-comps ul { margin: 0; padding-left: 18px; }
+
+/* Character sheet (Constructor, right panel) */
+.character-sheet { display: grid; gap: 8px; padding: 8px 9px; font-size: .78rem; }
+.sheet-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.sheet-main-cell { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 2px 5px; padding: 4px 6px; border-radius: 6px; background: var(--raised); }
+.sheet-main-cell strong { font: 700 .9rem var(--mono); }
+.sheet-elements { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sheet-elements th, .sheet-elements td { padding: 2px 4px; text-align: right; }
+.sheet-elements thead th { font-weight: 600; color: var(--muted); font-size: .7rem; }
+.sheet-elements tbody th { text-align: left; width: 22px; }
+.sheet-elements small { color: var(--muted); }
+.sheet-stats { display: grid; gap: 2px; margin: 0; padding-top: 6px; border-top: 1px solid var(--line); }
+.sheet-stats div { display: flex; justify-content: space-between; gap: 6px; }
+.sheet-stats dt { color: var(--muted); }
+.sheet-stats dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sheet-delta { margin-left: 4px; font-style: normal; font-size: .72rem; font-weight: 700; }
+.sheet-delta[data-sign="1"] { color: var(--up); }
+.sheet-delta[data-sign="-1"] { color: var(--down, #e5675a); }
+.forge-quick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.forge-quick .chip-row { margin: 0; }
+.forge-advanced { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.forge-advanced > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.forge-advanced[open] > summary { margin-bottom: 8px; }

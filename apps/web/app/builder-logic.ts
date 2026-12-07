@@ -412,6 +412,7 @@ export function previewEquip(workspace: Workspace, catalog: Catalog, index: Cata
     ?? index?.items.find(item => item.item_id === id && item.slot_ids.includes(position))?.blocked_slots ?? [];
   const rarityOf = (id: number) => catalog.candidates.find(c => c.item_id === id)?.rarity
     ?? index?.items.find(item => item.item_id === id)?.rarity ?? 'ordinary';
+  const nameOf = (id: number) => index?.items.find(item => item.item_id === id)?.name;
   const blocks = blockedBy(itemId, slot);
   const rarity = rarityOf(itemId);
   const conflicts = Object.entries(equipped)
@@ -419,6 +420,8 @@ export function previewEquip(workspace: Workspace, catalog: Catalog, index: Cata
     .filter(other => other.slot !== slot && (blocks.includes(other.slot)
       || blockedBy(other.item_id, other.slot).includes(slot)
       || other.item_id === itemId
+      // Two rarities of one item (same name) can't be worn together either.
+      || (nameOf(other.item_id) !== undefined && nameOf(other.item_id) === nameOf(itemId))
       || (rarity !== 'ordinary' && rarityOf(other.item_id) === rarity)));
   const next = equipWith(equipped, slot, itemId, conflicts);
   const after = summarizeEquippedSet({ ...workspace, equipped: next }, catalog, index);

@@ -88,8 +88,8 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
           Compartir mis conjuntos y combates en grupo, de forma anónima
         </label>
         <p className="hint">
-          Se envía solo esto: clase, roles, nivel y piezas del conjunto; de cada combate en grupo, las clases y qué parte del daño y la curación hizo cada una,
-          si se ganó, los minutos y la mazmorra. Nunca nombres, cuenta ni chat. A cambio ves lo que monta la gente (grupos de 5 jugadores o más).
+          Conjuntos: clase, roles, nivel y piezas. Combates: clases, % de daño y curación, resultado, minutos y mazmorra.
+          Sin nombres, cuenta ni chat. Lo de otros aventureros se muestra a partir de 5.
         </p>
         {on && <details><summary>Ver lo que se enviará ({fmt(pending.length)})</summary><pre className="community-lines">{pending.join('\n') || 'Nada nuevo.'}</pre></details>}
         {status && <p className="hint" role="status">{status}</p>}
@@ -100,7 +100,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
 
       {community && mostWorn && (
         <div className="community-sets">
-          <p><Share2 size={14} /> Lo que montan {fmt(community.players)} jugadores de {BREED_NAMES[job!]}{chosen[0] ? ` (${playRoleNames[chosen[0]].toLowerCase()})` : ''} cerca del nivel {level}:</p>
+          <p><Share2 size={14} /> Lo que llevan {fmt(community.players)} aventureros {BREED_NAMES[job!]}{chosen[0] ? ` (${playRoleNames[chosen[0]].toLowerCase()})` : ''} cerca del nivel {level}:</p>
           <ul className="forge-pieces">
             {Object.entries(community.slots).sort((a, b) => Number(a[0]) - Number(b[0])).map(([slot, top]) => (
               <li key={slot}>
@@ -115,7 +115,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
       )}
       {comps.length > 0 && (
         <div className="community-comps">
-          <p><Users size={14} /> Grupos más jugados cerca del nivel {level}:</p>
+          <p><Users size={14} /> Grupos de mazmorra más vistos cerca del nivel {level}:</p>
           <ul>
             {comps.map(comp => (
               <li key={comp.jobs.join('.')}>{comp.jobs.map(j => BREED_NAMES[j] ?? `Clase ${j}`).join(' + ')}

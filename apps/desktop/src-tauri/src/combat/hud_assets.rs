@@ -91,7 +91,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   body.ingame .bar { display: inline-flex; }
   .drag {
     cursor: grab;
-    padding: 1px 4px;
+    padding: 2px 10px;
+    font-size: 1.25em;
     color: #e6eef2;
     font-weight: 700;
     letter-spacing: 1px;
@@ -651,6 +652,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       '/hud/grip-rect?x=' + Math.round(gr.left) + '&y=' + Math.round(gr.top) +
       '&w=' + Math.round(gr.width) + '&h=' + Math.round(gr.height)
     );
+    const dr = dragEl.getBoundingClientRect();
+    if (dr.width > 0 && dr.height > 0) {
+      hudCall(
+        '/hud/drag-rect?x=' + Math.round(dr.left) + '&y=' + Math.round(dr.top) +
+        '&w=' + Math.round(dr.width) + '&h=' + Math.round(dr.height)
+      );
+    }
     const br = bar.getBoundingClientRect();
     if (br.width > 0 && br.height > 0) {
       hudCall(

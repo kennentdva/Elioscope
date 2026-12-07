@@ -34,6 +34,8 @@ pub struct HudRect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum HudRequest {
     ControlsRect(Option<HudRect>),
+    /// The grab handle: a press there moves the HUD even if the page never sees the click.
+    DragRect(Option<HudRect>),
     ComboRect(Vec<HudRect>),
     /// `grow`: with a size chosen by resizing, grow past it for a while
     /// (the spell card) instead of being ignored.
@@ -351,6 +353,18 @@ async fn handle_connection(
                         Some(HudRequest::ControlsRect(Some(HudRect { x, y, width, height })))
                     }
                     _ => Some(HudRequest::ControlsRect(None)),
+                }
+            }
+            "/hud/drag-rect" => {
+                let x = param(query, "x").and_then(|v| v.parse::<f64>().ok());
+                let y = param(query, "y").and_then(|v| v.parse::<f64>().ok());
+                let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
+                let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());
+                match (x, y, w, h) {
+                    (Some(x), Some(y), Some(width), Some(height)) => {
+                        Some(HudRequest::DragRect(Some(HudRect { x, y, width, height })))
+                    }
+                    _ => Some(HudRequest::DragRect(None)),
                 }
             }
             _ => None,

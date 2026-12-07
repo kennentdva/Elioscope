@@ -802,6 +802,7 @@ impl CombatState {
             let app_hud = app_for_server.clone();
             let hud_handler = Arc::new(move |req: HudRequest| match req {
                 HudRequest::ControlsRect(rect) => ingame_window::set_controls_rect(rect),
+                HudRequest::DragRect(rect) => ingame_window::set_drag_rect(rect),
                 HudRequest::ComboRect(rect) => ingame_window::set_combo_rect(rect),
                 HudRequest::Size { width, height, grow } => {
                     ingame_window::fit(&app_hud, width, height, grow)

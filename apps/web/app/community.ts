@@ -11,7 +11,7 @@ const URL_BASE = 'https://ndqaptldjharlkybiidu.supabase.co/rest/v1';
  * read summaries (see supabase/migrations/002_community.sql). Empty = the
  * community features stay off.
  */
-const KEY = '';
+const KEY = 'sb_publishable_ImalaSGwIqQbITlMCjCKhw_kp_K8bml';
 
 const installKey = 'elioscope-install';
 const optKey = 'elioscope-share';

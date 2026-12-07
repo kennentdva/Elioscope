@@ -32,11 +32,18 @@ static DRAGGING: AtomicBool = AtomicBool::new(false);
 static RESIZING: AtomicBool = AtomicBool::new(false);
 static CONTROLS_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
 static GRIP_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
+static DRAG_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
 static COMBO_RECT: Mutex<Vec<HudRect>> = Mutex::new(Vec::new());
 static LOOP_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_controls_rect(rect: Option<HudRect>) {
     if let Ok(mut guard) = CONTROLS_RECT.lock() {
+        *guard = rect;
+    }
+}
+
+pub fn set_drag_rect(rect: Option<HudRect>) {
+    if let Ok(mut guard) = DRAG_RECT.lock() {
         *guard = rect;
     }
 }
@@ -292,6 +299,7 @@ fn ensure_watcher_loop(app: &AppHandle) {
         let mut last_hover: Option<usize> = None;
         let mut last_visibility = None;
         let mut right_was_down = false;
+        let mut left_was_down = false;
         let mut last_card_read = std::time::Instant::now() - Duration::from_secs(5);
         let mut idle = false;
         let mut last_capture: Option<bool> = None;
@@ -399,6 +407,17 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 }
                 continue;
             }
+
+            // A press on the grab handle starts the move from here, so it works even
+            // when the click never reaches the page (Wakfu in front, click-through lag).
+            let left_down = foreground::left_button_down();
+            if left_down && !left_was_down && !RESIZING.load(Ordering::Relaxed) {
+                let handle = DRAG_RECT.lock().ok().and_then(|g| *g);
+                if handle.is_some_and(|rect| cursor_over(&window, rect)) {
+                    start_drag(&app);
+                }
+            }
+            left_was_down = left_down;
 
             let over_bar = cursor_over_controls(&window);
             let want_ignore = !over_bar

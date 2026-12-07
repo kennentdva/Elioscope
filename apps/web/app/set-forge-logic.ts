@@ -130,6 +130,9 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
     ...(targets.resistance > 0 ? [{ target: { kind: 'resistance_min' }, value: flatForPercent(targets.resistance) }] : []),
     ...(form.budget != null ? [{ target: { kind: 'savings' }, value: -form.budget }] : []),
   ];
+  // Rarities of one item share its name; the first id stands for all of them.
+  const family = new Map<string, number>();
+  for (const item of index.items) if (!family.has(item.name)) family.set(item.name, item.item_id);
   return {
     level: options.level,
     min_level: Math.max(0, options.level - form.floor),
@@ -149,6 +152,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
       nation: Boolean(item.nation),
       owned: owned(item.item_id),
       kamas: options.prices?.get(item.item_id) ?? null,
+      family: family.get(item.name),
     })),
     pinned: options.pinned ?? {},
     banned: options.banned ?? [],
@@ -174,9 +178,9 @@ export type ForgeProposal = {
 export type ForgeResult = { proposals: ForgeProposal[]; considered: number; method: string };
 
 export const styleNames: Record<ForgeProposal['style'], { title: string; hint: string }> = {
-  priority: { title: 'Prioridad', hint: 'Tu primer objetivo manda; lo demás desempata.' },
-  balanced: { title: 'Equilibrado', hint: 'Cede un poco del primer objetivo para ganar mucho en el siguiente.' },
-  alternative: { title: 'Alternativa', hint: 'Otro camino parecido con piezas distintas.' },
+  priority: { title: 'Prioridad', hint: 'El máximo en el primer objetivo.' },
+  balanced: { title: 'Equilibrado', hint: 'Reparte entre los objetivos.' },
+  alternative: { title: 'Alternativa', hint: 'Con otras piezas.' },
 };
 
 const targetName = (target: Target) => target.kind === 'mastery' ? 'dominio'
@@ -256,6 +260,8 @@ export function applyTemplate(form: ForgeForm, role: ClassRole, level: number): 
     elements: form.elements.length === role.elements ? form.elements : [0, 2, 1, 3].slice(0, role.elements).sort(),
     targets: { ...form.targets, ap: targets.ap, mp: targets.mp, range: targets.range, wp: targets.wp, critical: targets.critical },
     priorities: role.role === 'defensive' ? ['resistance', 'hp', 'mastery']
-      : role.role === 'healing' ? ['mastery', 'hp', 'resistance'] : form.priorities,
+      : role.role === 'healing' ? ['mastery', 'hp', 'resistance']
+      // Damage and support: mastery first, whatever order was left from a tank set.
+      : ['mastery', 'resistance', 'hp'],
   };
 }

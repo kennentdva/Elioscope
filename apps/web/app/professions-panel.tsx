@@ -11,7 +11,6 @@ import {
   Plus,
   Route,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -347,7 +346,7 @@ export function ProfessionsPanel({
           detail={effectiveIgnoreLevels ? 'Sin filtrar por nivel' : 'Según tus niveles'}
         />
         <Stat
-          icon={<Sparkles size={15} />}
+          icon={<Package size={15} />}
           label="Casi completas"
           value={fmt(opportunities.totalAlmostReady)}
           detail="Faltan 1–2 recursos"
@@ -394,7 +393,7 @@ export function ProfessionsPanel({
             <div className="section-heading">
               <div>
                 <h2><Package size={19} /> Mi stock de recursos</h2>
-                <p>Compartido con tu inventario local en IndexedDB.</p>
+                <p>El mismo inventario que el resto de la app.</p>
               </div>
             </div>
             <div className="resource-add-row">
@@ -564,7 +563,7 @@ export function ProfessionsPanel({
               className={view === 'opportunities' ? 'tab active' : 'tab'}
               onClick={() => setView('opportunities')}
             >
-              <Sparkles size={14} /> <span>Aprovechar mi stock</span>
+              <Package size={14} /> <span>Aprovechar mi stock</span>
               {opportunities.totalReady > 0 && <span className="tab-badge">{opportunities.totalReady}</span>}
             </button>
             <button
@@ -749,7 +748,7 @@ export function ProfessionsPanel({
                     ))}
                   </div>
                 ) : (
-                  <p className="empty">Aquí aparecerán las recetas en las que ya tienes al menos el 40% de materiales y solo faltan 1 o 2 ingredientes.</p>
+                  <p className="empty">Recetas con al menos el 40 % de materiales y solo 1 o 2 ingredientes por conseguir.</p>
                 )}
               </div>
             </div>

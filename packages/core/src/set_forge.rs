@@ -74,6 +74,9 @@ pub struct Piece {
     /// Known market price in kamas; `None` when nobody recorded one.
     #[serde(default)]
     pub kamas: Option<u64>,
+    /// Rarities of one item share it: Wakfu never lets two of them be worn together.
+    #[serde(default)]
+    pub family: Option<u32>,
 }
 
 /// What the set is measured by: a characteristic or a derived total.
@@ -358,6 +361,7 @@ impl<'a> Forge<'a> {
             && !pb.blocked_slots.contains(&slot_a)
             && !(pa.rarity != Rarity::Ordinary && pa.rarity == pb.rarity)
             && pa.item_id != pb.item_id
+            && (pa.family.is_none() || pa.family != pb.family)
     }
 
     fn fits(&self, set: &Set, position: usize, choice: usize) -> bool {
@@ -863,6 +867,7 @@ mod tests {
             nation: false,
             owned: false,
             kamas: None,
+            family: None,
         }
     }
 
@@ -945,6 +950,14 @@ mod tests {
         assert!(ids.contains(&1) && ids.contains(&3) && !ids.contains(&2), "{ids:?}");
         assert!(ids.contains(&4) && ids.contains(&5), "the same ring is never worn twice: {ids:?}");
         assert_eq!(p.mastery, 300 + 100 + 90 + 40);
+    }
+
+    #[test]
+    fn two_rarities_of_one_ring_are_never_worn_together() {
+        let ring = |id, mastery| Piece { slot_ids: vec![3, 4], family: Some(7), ..piece(id, 3, Rarity::Ordinary, &[("mastery_elemental", mastery)]) };
+        let req = request(vec![ring(7, 90), ring(8, 80), Piece { slot_ids: vec![3, 4], ..piece(9, 3, Rarity::Ordinary, &[("mastery_elemental", 10)]) }]);
+        let ids: Vec<u32> = forge(&req).unwrap().proposals[0].items.iter().map(|i| i.item_id).collect();
+        assert!(ids.contains(&9) && (ids.contains(&7) != ids.contains(&8)), "{ids:?}");
     }
 
     #[test]

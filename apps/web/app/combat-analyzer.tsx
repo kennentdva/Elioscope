@@ -1629,7 +1629,7 @@ export function CombatAnalyzer({
                                       <span
                                         key={`${sp.name}-${sIdx}`}
                                         className={`rc-turn-spell ${sp.crit ? 'crit' : ''}`}
-                                        title={`${sp.name}${sp.crit ? ' (Crítico)' : ''}${sp.description ? ` — ${sp.description}` : ''}`}
+                                        title={`${sp.name}${sp.crit ? ' (Crítico)' : ''}${sp.description ? `: ${sp.description}` : ''}`}
                                       >
                                         {sp.icon ? (
                                           <img src={sp.icon} alt={sp.name} width={22} height={22} referrerPolicy="no-referrer" loading="lazy" />

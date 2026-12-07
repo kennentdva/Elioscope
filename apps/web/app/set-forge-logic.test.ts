@@ -65,7 +65,8 @@ test('shortfalls tell an impossible goal from one not found', () => {
 test('a class template fills the form from the nearest sampled level', () => {
   const role: ClassRole = { role: 'damage', builds: 40, reach: 'distance', extras: ['mastery_critical'], elements: 3,
     targets: [{ level: 140, ap: 12, mp: 4, range: 2, wp: 6, critical: 35 }, { level: 230, ap: 13, mp: 5, range: 3, wp: 8, critical: 60 }] };
-  const form = applyTemplate(defaultForm, role, 215);
+  const form = applyTemplate({ ...defaultForm, priorities: ['resistance', 'hp'] }, role, 215);
+  assert.deepEqual(form.priorities, ['mastery', 'resistance', 'hp']);
   assert.equal(form.reach, 'distance');
   assert.deepEqual(form.extras, ['mastery_critical']);
   assert.equal(form.elements.length, 3);

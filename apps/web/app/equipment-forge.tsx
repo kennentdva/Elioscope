@@ -1,14 +1,16 @@
 'use client';
 
-import { AlertTriangle, ArrowRight, Check, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, Check, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
+import type { CharacterSheet } from './character-sheet-logic';
+import { CharacterSheetView } from './character-sheet';
 import {
-  filterSetEquipment, fmt, noEquipmentFilters,
+  equipWith, filterSetEquipment, fmt, noEquipmentFilters,
   type EquipPreview, type EquipmentFilters, type SetEquipmentRow,
 } from './builder-logic';
-import { WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
+import type { WakfuStatIconKey } from './wakfu-icons';
 
 /** Wakfu rarities 0–7 with the colour family the game uses for each frame. */
 export const qualities = [
@@ -62,12 +64,14 @@ function CharacteristicList({ value }: { value?: Characteristics }) {
   return <dl className="sheet-characteristics">{rows.map(row => <div key={row.key}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}</dl>;
 }
 
+// Flat resistance of the weakest element misleads next to the sheet's per-element view.
+const listGems = gems.filter(gem => gem.key !== 'resistance');
 const statValue = (stats: Stats, key: StatKey) => key === 'resistance' ? Math.min(...stats.resistance) : stats[key];
 const signed = (value: number, unit = '') => `${value > 0 ? '+' : ''}${fmt(value)}${unit}`;
 
 export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
-  name, graphics, qualityOf, characteristicsOf, pieceStats, current, preview, onEquip, onUnequip, itemTools,
+  name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
 }: {
   /** Rows already narrowed by slot and search. */
   rows: SetEquipmentRow[];
@@ -85,7 +89,8 @@ export function EquipmentForge({
   qualityOf: (id: number) => number | undefined;
   characteristicsOf: (id: number) => Characteristics | undefined;
   pieceStats: (id: number, slot: number) => Stats | undefined;
-  current: Stats | null;
+  /** The full character sheet for a set of equipped pieces. */
+  sheetFor: (equipped: Record<number, number>) => CharacterSheet;
   preview: (slot: number, id: number) => EquipPreview;
   onEquip: (slot: number, id: number) => void;
   onUnequip: (slot: number) => void;
@@ -104,6 +109,9 @@ export function EquipmentForge({
   const focusRow = find(hovered) ?? find(inspected);
   const focusPreview = focusRow ? preview(focusRow.slot, focusRow.id) : null;
   const filled = Object.keys(equipped).length;
+  const sheet = sheetFor(equipped);
+  const afterSheet = focusRow && focusPreview && equipped[focusRow.slot] !== focusRow.id
+    ? sheetFor(equipWith(equipped, focusRow.slot, focusRow.id, focusPreview.conflicts)) : null;
 
   const setLevel = (key: 'minLevel' | 'maxLevel', raw: string) => {
     const value = raw.trim() === '' ? null : Math.max(0, Math.min(999, Math.trunc(Number(raw))));
@@ -115,8 +123,8 @@ export function EquipmentForge({
 
   return (
     <div className="forge" aria-busy={busy}>
-      <section className="forge-panel forge-slots" aria-label="Ranuras del equipo">
-        <header className="forge-head"><h2>Equipo</h2><span className="forge-count">{filled}/15</span></header>
+      <section className="forge-panel forge-slots" aria-label="Ranuras del equipamiento">
+        <header className="forge-head"><h2>Equipamiento</h2><span className="forge-count">{filled}/15</span></header>
         <div className="slot-grid">
           {slotOrder.map(id => {
             const itemId = equipped[id];
@@ -204,9 +212,9 @@ export function EquipmentForge({
                     <small>Nv. {row.level}{!slot && ` · ${slotNames[row.slot]}`}{row.quality !== undefined && ` · ${qualities[row.quality]?.label}`}</small>
                   </span>
                   <span className="forge-deltas">
-                    {before && gems.every(gem => statValue(row.stats, gem.key) === statValue(before, gem.key))
+                    {before && listGems.every(gem => statValue(row.stats, gem.key) === statValue(before, gem.key))
                       && <span className="delta">= igual</span>}
-                    {gems.map(gem => {
+                    {listGems.map(gem => {
                       const value = statValue(row.stats, gem.key);
                       const delta = before ? value - statValue(before, gem.key) : value;
                       if (!delta) return null;
@@ -217,15 +225,11 @@ export function EquipmentForge({
                   </span>
                 </button>
                 <button type="button" className="equip-button" disabled={!ready || busy} aria-pressed={isEquipped}
-                  aria-label={isEquipped ? `${row.name} ya está equipado` : `Equipar ${row.name} en ${slotNames[row.slot]}`}
-                  title={isEquipped ? 'Equipado' : 'Equipar'}
-                  onClick={() => {
-                    if (isEquipped) return;
-                    // A piece that also takes another occupied slot opens its sheet with the warning.
-                    if (preview(row.slot, row.id).conflicts.length) setInspected({ id: row.id, slot: row.slot });
-                    else onEquip(row.slot, row.id);
-                  }}>
-                  {isEquipped ? <Check size={16} /> : 'Equipar'}
+                  aria-label={isEquipped ? `Desequipar ${row.name} de ${slotNames[row.slot]}` : `Equipar ${row.name} en ${slotNames[row.slot]}`}
+                  title={isEquipped ? 'Desequipar' : 'Equipar'}
+                  // Like in Wakfu: whatever can't stay with the new piece comes off (the builder says what).
+                  onClick={() => isEquipped ? onUnequip(row.slot) : onEquip(row.slot, row.id)}>
+                  {isEquipped ? <><Check size={14} /> Desequipar</> : 'Equipar'}
                 </button>
               </li>
             );
@@ -237,25 +241,7 @@ export function EquipmentForge({
 
       <section className="forge-panel forge-sheet" aria-label="Estadísticas del conjunto" aria-live="polite">
         <header className="forge-head"><h2>{focusRow ? 'Vista previa' : 'Conjunto'}</h2></header>
-        <div className="gem-list">
-          {gems.map(gem => {
-            const before = current ? statValue(current, gem.key) : null;
-            const after = focusPreview?.after ? statValue(focusPreview.after, gem.key) : null;
-            const delta = before !== null && after !== null ? after - before : null;
-            return (
-              <div className="gem-row" key={gem.key} data-stat={gem.key} title={gem.label}>
-                <span className="gem" aria-hidden="true"><WakfuIcon icon={gem.icon} size={18} /></span>
-                <span className="gem-label">{gem.short}</span>
-                <strong>{before === null ? '—' : `${fmt(before)}${gem.unit ?? ''}`}</strong>
-                {focusRow && delta !== null && delta !== 0 && <>
-                  <ArrowRight size={13} aria-hidden="true" />
-                  <strong className="gem-after" data-sign={Math.sign(delta)}>{fmt(after ?? 0)}{gem.unit ?? ''}</strong>
-                </>}
-              </div>
-            );
-          })}
-        </div>
-        {!current && <p className="sheet-note">Faltan datos de alguna pieza equipada para sumar el conjunto.</p>}
+        <CharacterSheetView sheet={sheet} after={afterSheet} />
         {focusRow && focusPreview && (
           <div className="sheet-item" style={qualityStyle(focusRow.quality)}>
             <div className="sheet-item-title">
@@ -276,16 +262,16 @@ export function EquipmentForge({
             {inspected && inspected.id === focusRow.id && inspected.slot === focusRow.slot && (
               <div className="sheet-actions">
                 {equipped[focusRow.slot] === focusRow.id
-                  ? <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Quitar</button>
+                  ? <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Desequipar</button>
                   : <button type="button" className="button primary compact" disabled={!ready || busy}
                     onClick={() => onEquip(focusRow.slot, focusRow.id)}>{focusPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
                 {itemTools(focusRow)}
               </div>
             )}
-            {!inspected && <p className="sheet-note">Pulsa la pieza para fijarla, contar copias o verificarla.</p>}
+            {!inspected && <p className="sheet-note">Pulsa la pieza para fijarla o contar copias.</p>}
           </div>
         )}
-        {!focusRow && <p className="sheet-note">Pasa el ratón o el foco por una pieza para ver cómo cambia el conjunto.</p>}
+        {!focusRow && <p className="sheet-note">Pasa el ratón por una pieza para compararla.</p>}
       </section>
     </div>
   );

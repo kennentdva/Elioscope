@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Plus, Sparkles, Undo2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
@@ -138,9 +138,12 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   const patch = (next: Partial<ForgeForm>) => setForm(value => ({ ...value, ...next }));
   const target = (key: keyof ForgeForm['targets'], value: number | null) => patch({ targets: { ...form.targets, [key]: value ?? 0 } });
 
-  function useTemplate() {
-    if (!roleTemplate) return;
-    setForm(value => applyTemplate(value, roleTemplate, level));
+  function useTemplate(nextJob: number | '', nextRole: Role) {
+    const entry = templates.classes.find(c => c.id === nextJob);
+    const template = entry?.roles.find(r => r.role === nextRole) ?? entry?.roles[0];
+    if (!template) return;
+    if (template.role !== nextRole) setRole(template.role);
+    setForm(value => applyTemplate(value, template, level));
     // Characteristics: only fill them in when the player hasn't set any yet.
     if (typical && !aptitudes.ap && !aptitudes.mp && !aptitudes.critical) {
       onAptitudes({ ...aptitudes, ap: Math.round(typical.aptitudes.ap), mp: Math.round(typical.aptitudes.mp), critical: Math.round(typical.aptitudes.critical) });
@@ -174,38 +177,29 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   return (
     <section className="panel set-forge" aria-label="Armar set desde cero">
       <div className="set-forge-head">
-        <h2><Wand2 size={18} /> Armar set desde cero</h2>
-        <p>Dime qué quieres en la ficha y el motor busca entre {fmt(index?.items.length ?? 0)} piezas. Los números son como en el juego: base, tus características, el equipo y lo que pongas de engarces y sublimaciones.</p>
+        <h2>Armar set desde cero</h2>
+        <p>{fmt(index?.items.length ?? 0)} piezas. Los valores son los de la ficha del juego: base, características, equipo, engarces y sublimaciones.</p>
       </div>
 
-      <CommunityBox level={level} job={identity.job} roles={identity.roles} onIdentity={onIdentity} equipped={equipped}
-        forged={(result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
-        onEquipSet={next => { setUndo(equipped); onEquipSet(next); }} />
-
-      <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
-        onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />
-
-      <div className="set-forge-form">
-        <fieldset>
-          <legend>Plantilla</legend>
-          <label className="field compact-field"><span>Clase</span>
-            <select value={job} onChange={event => setJob(event.target.value ? Number(event.target.value) : '')}>
-              <option value="">Elegir…</option>
-              {templates.classes.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-            </select>
-          </label>
-          <label className="field compact-field"><span>Rol</span>
-            <select value={role} onChange={event => setRole(event.target.value as Role)}>
-              {(jobTemplates?.roles ?? []).map(entry => <option key={entry.role} value={entry.role}>{roleNames[entry.role]}</option>)}
-              {!jobTemplates && <option value="damage">Daño</option>}
-            </select>
-          </label>
-          <button type="button" className="button secondary compact" disabled={!roleTemplate} onClick={useTemplate}>Usar plantilla</button>
-          {roleTemplate && <small className="hint">Lo que suelen llevar {fmt(roleTemplate.builds)} builds de {jobTemplates?.name} ({roleNames[role].toLowerCase()}) a nivel parecido.</small>}
-        </fieldset>
-
-        <fieldset>
-          <legend>Cómo pegas</legend>
+      <div className="forge-quick">
+        <label className="field compact-field"><span>Clase</span>
+          <select value={job} onChange={event => {
+            const next = event.target.value ? Number(event.target.value) : '';
+            setJob(next);
+            useTemplate(next, role);
+            if (next && !identity.job) onIdentity(next, identity.roles ?? []);
+          }}>
+            <option value="">Elegir…</option>
+            {templates.classes.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>
+        <label className="field compact-field"><span>Rol</span>
+          <select value={role} disabled={!jobTemplates} onChange={event => { const next = event.target.value as Role; setRole(next); useTemplate(job, next); }}>
+            {(jobTemplates?.roles ?? []).map(entry => <option key={entry.role} value={entry.role}>{roleNames[entry.role]}</option>)}
+            {!jobTemplates && <option value="damage">Daño</option>}
+          </select>
+        </label>
+        <div className="field compact-field"><span>Elementos</span>
           <div className="chip-row" role="group" aria-label="Elementos">
             {elementNames.map((label, element) => {
               const on = form.elements.includes(element);
@@ -213,6 +207,18 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
                 onClick={() => patch({ elements: on ? form.elements.filter(e => e !== element) : [...form.elements, element].sort() })}>{label}</button>;
             })}
           </div>
+        </div>
+        <button type="button" className="button primary" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
+          {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
+        </button>
+      </div>
+      {roleTemplate && <small className="hint">Plantilla: media de {fmt(roleTemplate.builds)} builds de {jobTemplates?.name} ({roleNames[role].toLowerCase()}).</small>}
+
+      <details className="forge-advanced">
+        <summary>Ajustes avanzados</summary>
+      <div className="set-forge-form">
+        <fieldset>
+          <legend>Alcance y dominios extra</legend>
           <div className="chip-row" role="group" aria-label="Distancia">
             {(['melee', 'distance'] as const).map(reach => (
               <button key={reach} type="button" className="chip" aria-pressed={form.reach === reach} onClick={() => patch({ reach })}>
@@ -238,14 +244,14 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
             <NumberField label="Crít. %" value={form.targets.critical} max={100} change={v => target('critical', v)} />
             <NumberField label="Res. %" value={form.targets.resistance} max={90} change={v => target('resistance', v)} />
           </div>
-          <small className="hint">0 = sin mínimo. Tus características ya suman:</small>
+          <small className="hint">0 = sin mínimo. Características:</small>
           <div className="mini-grid">
             <NumberField label="+PA" value={aptitudes.ap} max={10} change={v => onAptitudes({ ...aptitudes, ap: v ?? 0 })} />
             <NumberField label="+PM" value={aptitudes.mp} max={10} change={v => onAptitudes({ ...aptitudes, mp: v ?? 0 })} />
             <NumberField label="+Crít. %" value={aptitudes.critical} max={100} change={v => onAptitudes({ ...aptitudes, critical: v ?? 0 })} />
             <NumberField label="+Res." value={aptitudes.resistance} max={500} change={v => onAptitudes({ ...aptitudes, resistance: v ?? 0 })} />
           </div>
-          <small className="hint">Engarces y sublimaciones suman (míralo en la ficha del juego):</small>
+          <small className="hint">Engarces y sublimaciones:</small>
           <div className="mini-grid">
             <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
             <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
@@ -280,16 +286,15 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
           <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
           <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
           <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
-          <small className="hint">Precios conocidos: {fmt(allPrices.size)} piezas (Mercado, catálogo revisado y los que escribas en las propuestas).</small>
+          <small className="hint">Con precio: {fmt(allPrices.size)} piezas.</small>
           <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
         </fieldset>
       </div>
 
+      </details>
+
       <div className="set-forge-run">
-        <button type="button" className="button primary" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
-          {running ? <RunningJalato /> : <Sparkles size={17} />} {running ? 'Armando…' : 'Armar set'}
-        </button>
-        {typical && <small className="hint">Lo normal a nivel {typical.level} en {typical.builds} builds de daño reales: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
+        {typical && <small className="hint">Media de {typical.builds} builds de daño, nv. {typical.level}: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
         {Object.keys(pins).length > 0 && <small className="hint">Respeta las {Object.keys(pins).length} piezas fijadas.</small>}
       </div>
       {error && <p className="callout" role="alert">{error}</p>}
@@ -339,9 +344,16 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
               </article>
             );
           })}
-          <small className="hint">Calculado en {fmt(Math.round(result.ms))} ms. Es una búsqueda aproximada: buenos sets, sin garantía de que sea el mejor posible.</small>
+          <small className="hint">{fmt(Math.round(result.ms))} ms.</small>
         </div>
       )}
+      <CommunityBox level={level} job={identity.job} roles={identity.roles} onIdentity={onIdentity} equipped={equipped}
+        forged={(result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
+        onEquipSet={next => { setUndo(equipped); onEquipSet(next); }} />
+
+      <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
+        onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />
+
     </section>
   );
 }
