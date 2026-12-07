@@ -10,6 +10,12 @@ export interface NativeCombatSettings {
   showMeter: boolean;
   showHeals: boolean;
   showArmor: boolean;
+  /** 'compact' (default) or 'classic' (chips, named states, two spell rows). */
+  hudLayout?: 'compact' | 'classic' | string;
+  /** Active states with icons in the HUD. */
+  showStates?: boolean;
+  /** Read the enemy card on its own after a right click in a fight. */
+  autoEnemyCard?: boolean;
   onlyAllies: boolean;
   /** Fighters listed in the HUD meter: 'allies' | 'enemies' | 'all'. */
   hudSide?: 'allies' | 'enemies' | 'all' | string | null;
@@ -27,6 +33,8 @@ export interface NativeCombatSettings {
   obsEnabled: boolean;
   obsPort: number;
   iconMode: 'cloud' | 'local' | string;
+  /** Characters whose class portrait is the female one. */
+  femaleCharacters?: string[];
 }
 
 export interface NativeIconCacheStatus {
@@ -83,6 +91,8 @@ export interface NativeFighter {
   breedId: number | null;
   classKey: string | null;
   classIcon: string | null;
+  /** Passives and effects: activations and the damage they did. */
+  effects?: { name: string; count: number; damage: number; icon?: string | null }[];
   /** Damage from spells cast vs bleeds, poisons, glyphs, beacons and passives. */
   damageDirect?: number;
   damageIndirect?: number;
@@ -94,6 +104,8 @@ export interface NativeFighter {
   prevTurnIndirect?: number;
   /** Class face from the game install, or the monster picture for enemies. */
   portrait?: string | null;
+  /** The player marked this character as female. */
+  female?: boolean;
   damage: number;
   healing: number;
   armor: number;
@@ -135,6 +147,8 @@ export interface NativeFight {
   isBreach?: boolean;
   foes: string[];
   foeTotals: { name: string; damage: number; icon?: string | null }[];
+  /** States with a level that are active now, read from the log. */
+  states?: { fighter: string; isAlly: boolean; name: string; level: number; source: string | null; icon?: string | null }[];
   enemies: { name: string; breedId: number; count: number; icon?: string | null }[];
   mobCount: number;
   waves: number;
@@ -176,6 +190,23 @@ export interface NativeCombatState {
   obsUrl: string | null;
   obsClients: number;
   iconStatus: NativeIconCacheStatus;
+  /** Enemy cards read from the screen (right click in a fight), by fighter name. */
+  enemyCard?: {
+    status?: 'reading' | 'ok' | 'error' | null;
+    fightId?: number | null;
+    cards?: Record<string, NativeEnemyCard>;
+  } | null;
+}
+
+export interface NativeEnemyCard {
+  name: string;
+  level: number;
+  hp: number | null;
+  hpMax: number | null;
+  ap: [number, number] | null;
+  mp: [number, number] | null;
+  resistances: { element: 'fire' | 'water' | 'earth' | 'air'; flat: number; percent: number }[];
+  weakest: string[];
 }
 
 export interface AggregatedSpellRow {
@@ -191,6 +222,10 @@ export interface AggregatedSpellRow {
   armor: number;
   element: string;
   isDot: boolean;
+  /** Indirect damage the log tags with this spell's name (beacons, glyphs, effects). */
+  linkedIndirect?: number;
+  /** Average direct damage by the order it was cast in its turn: 1st, 2nd, 3rd+. */
+  byCastIndex?: { avg: number; count: number }[];
 }
 
 export function aggregateFighterSpells(fighter: NativeFighter): AggregatedSpellRow[] {
@@ -215,11 +250,21 @@ export function aggregateFighterSpells(fighter: NativeFighter): AggregatedSpellR
     return row;
   };
 
+  const castOrder = new Map<string, { sum: number; count: number }[]>();
   for (const turn of fighter.turns) {
+    const seenInTurn = new Map<string, number>();
     for (const sp of turn.spells) {
       const firstEl = sp.hits[0]?.element ?? sp.heals[0]?.element ?? 'chromatic';
       const row = ensure(sp.name, sp.icon, sp.description ?? null, false, firstEl);
       row.casts += 1;
+      // Damage by the order of the cast in the turn: combos grow on repeat casts.
+      const nth = Math.min(seenInTurn.get(sp.name) ?? 0, 2);
+      seenInTurn.set(sp.name, nth + 1);
+      const order = castOrder.get(sp.name) ?? [];
+      while (order.length <= nth) order.push({ sum: 0, count: 0 });
+      order[nth].sum += sp.hits.reduce((s, h) => s + h.amount, 0);
+      order[nth].count += 1;
+      castOrder.set(sp.name, order);
       if (sp.crit) row.crits += 1;
       for (const h of sp.hits) {
         row.hits += 1;
@@ -261,6 +306,14 @@ export function aggregateFighterSpells(fighter: NativeFighter): AggregatedSpellR
     row.armor += s.amount;
   }
 
+  // Spell value: its hits plus indirect damage tagged with its name, and the
+  // damage of the 1st, 2nd and 3rd+ cast in a turn.
+  for (const row of map.values()) {
+    if (row.isDot) continue;
+    row.linkedIndirect = map.get(`dot:${row.name}`)?.damage ?? 0;
+    const order = castOrder.get(row.name) ?? [];
+    row.byCastIndex = order.map(o => ({ avg: o.count ? Math.round(o.sum / o.count) : 0, count: o.count }));
+  }
   return [...map.values()].sort(
     (a, b) => (b.damage + b.healing + b.armor) - (a.damage + a.healing + a.armor),
   );

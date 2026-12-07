@@ -46,11 +46,14 @@ import {
   type NativeFighter,
 } from './combat-native';
 import { BREED_NAMES, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
+import { shareRecapImage } from './recap-image';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
 type MeterMetric = 'damage' | 'healing' | 'armor' | 'taken';
-type FighterDetailTab = 'spells' | 'turns';
+const ELEMENT_ES: Record<string, string> = { fire: 'Fuego', water: 'Agua', earth: 'Tierra', air: 'Aire' };
+
+type FighterDetailTab = 'spells' | 'turns' | 'effects';
 
 const ELEMENT_COLORS: Record<string, string> = {
   fire: 'var(--el-fire)',
@@ -101,6 +104,11 @@ export function CombatAnalyzer({
   const [sideFilter, setSideFilter] = useState<'allies' | 'enemies' | 'all'>('allies');
   const [expandedFighter, setExpandedFighter] = useState<string | null>(null);
   const [fighterTab, setFighterTab] = useState<FighterDetailTab>('spells');
+  const [shareStatus, setShareStatus] = useState('');
+  const [showGuide, setShowGuide] = useState(false);
+  useEffect(() => {
+    try { setShowGuide(localStorage.getItem('elio-guide-v1') !== 'closed'); } catch { /* ignore */ }
+  }, []);
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
 
   const [showHudDrawer, setShowHudDrawer] = useState(false);
@@ -158,6 +166,47 @@ export function CombatAnalyzer({
 
   const settings = nativeState?.settings ?? null;
   const iconStatus = nativeState?.iconStatus ?? null;
+  // Whole-session numbers and the same enemy group in earlier fights.
+  const sessionSummary = useMemo(() => {
+    const fights = allFights.filter(f => !f.live || f.totalDamage > 0);
+    if (fights.length < 2) return null;
+    return {
+      fights: fights.length,
+      wins: fights.filter(f => f.victory).length,
+      damage: fights.reduce((s, f) => s + f.totalDamage, 0),
+      minutes: Math.round(fights.reduce((s, f) => s + (f.durationSec || 0), 0) / 60),
+      xp: fights.reduce((s, f) => s + (f.totalXp ?? 0), 0),
+      kamas: fights.reduce((s, f) => s + (f.kamas || 0), 0),
+    };
+  }, [allFights]);
+  const groupComparison = useMemo(() => {
+    if (!activeFight) return null;
+    const key = (f: NativeFight) => [...new Set(f.enemies.map(e => e.name))].sort().join('|');
+    const mine = key(activeFight);
+    if (!mine) return null;
+    const others = allFights.filter(f => f.id !== activeFight.id && !f.live && f.totalDamage > 0 && key(f) === mine);
+    if (others.length === 0) return null;
+    const totals = others.map(f => f.totalDamage);
+    return {
+      count: others.length,
+      best: Math.max(...totals),
+      avg: Math.round(totals.reduce((a, b) => a + b, 0) / totals.length),
+    };
+  }, [activeFight, allFights]);
+
+  // Allies seen in any fight, for the portrait (male / female) picker.
+  const knownCharacters = useMemo(() => {
+    const byName = new Map<string, { name: string; breedId: number; portrait: string | null; female: boolean }>();
+    for (const fight of nativeState?.fights ?? []) {
+      for (const f of fight.fighters) {
+        if (!f.isAlly || !f.breedId || byName.has(f.name)) continue;
+        byName.set(f.name, { name: f.name, breedId: f.breedId, portrait: f.portrait ?? null, female: !!f.female });
+      }
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [nativeState]);
+  const enemyCards = nativeState?.enemyCard?.cards ?? {};
+  const enemyCardsFightId = nativeState?.enemyCard?.fightId ?? null;
 
   // Poll icon pack download progress while downloading
   useEffect(() => {
@@ -227,6 +276,16 @@ export function CombatAnalyzer({
         next: { ...settings, ...patch },
       });
       onNativeStateChange(next);
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function setCharacterSex(name: string, female: boolean) {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    try {
+      onNativeStateChange(await bridge.core.invoke<NativeCombatState>('combat_set_character_sex', { name, female }));
     } catch (err) {
       onStatus(err instanceof Error ? err.message : String(err));
     }
@@ -726,6 +785,25 @@ export function CombatAnalyzer({
           </section>
         )}
 
+        {/* First-use guide: what each part of the HUD means */}
+        {desktop && showGuide && (
+          <section className="rc-drawer single rc-guide" aria-label="Cómo leer el HUD">
+            <div className="rc-drawer-cap">Cómo leer el HUD</div>
+            <ul>
+              <li><b>Número grande</b>: daño de tu turno (o del combate, con el botón Turno/Combate). Debajo, <b>Dir</b> es lo que pegan tus hechizos, <b>Ind</b> lo que pega después (sangrados, venenos, glifos, balizas, pasivas) y <b>Ant.</b> el total del turno anterior.</li>
+              <li><b>Tarjeta del enemigo</b>: en combate, haz <b>clic derecho</b> sobre un enemigo en Wakfu y Elioscope la lee sola. Muestra PdV, PA/PM, resistencias y a qué elemento es más débil, con tus hechizos de ese elemento.</li>
+              <li><b>Chapas con icono</b>: estados activos con su nivel (Afiladura 140…). Pasa el ratón para ver el nombre. Si uno tuyo termina, sale tachado unos segundos.</li>
+              <li><b>Fila de iconos</b>: últimos hechizos lanzados; pasa el ratón para ver su descripción.</li>
+              <li><b>Lista</b>: daño de cada aliado o enemigo (botón Aliados/Enemigos/Todos).</li>
+              <li>Botones pequeños: ◧ vista, ▣ leer tarjeta, ☰ abrir el Recap. Arrastra desde ⋮⋮ para moverlo y desde la esquina para cambiar el tamaño.</li>
+            </ul>
+            <p className="rc-note">Elioscope solo lee los registros de Wakfu y, para la tarjeta, una captura de la ventana. No toca el juego.</p>
+            <button type="button" className="rc-btn" onClick={() => { setShowGuide(false); try { localStorage.setItem('elio-guide-v1', 'closed'); } catch { /* ignore */ } }}>
+              Entendido
+            </button>
+          </section>
+        )}
+
         {/* Collapsible HUD / OBS / Icon Mode Settings Drawer */}
         {showHudDrawer && settings && (
           <section className="rc-drawer">
@@ -806,6 +884,34 @@ export function CombatAnalyzer({
                     onChange={e => updateSettings({ showArmor: e.target.checked })}
                   />
                   <span>Mostrar armadura en el HUD</span>
+                </label>
+                <label className="rc-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.showStates !== false}
+                    onChange={e => updateSettings({ showStates: e.target.checked })}
+                  />
+                  <span>Mostrar estados y pasivas en el HUD</span>
+                </label>
+                <label className="rc-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.autoEnemyCard !== false}
+                    onChange={e => updateSettings({ autoEnemyCard: e.target.checked })}
+                  />
+                  <span>Leer la tarjeta del enemigo con clic derecho (en combate)</span>
+                </label>
+                <label className="rc-toggle">
+                  <span>Diseño del HUD</span>
+                  <select
+                    aria-label="Diseño del HUD"
+                    className="rc-mini-select"
+                    value={settings.hudLayout === 'classic' ? 'classic' : 'compact'}
+                    onChange={e => updateSettings({ hudLayout: e.target.value })}
+                  >
+                    <option value="compact">Compacto</option>
+                    <option value="classic">Clásico (como antes)</option>
+                  </select>
                 </label>
                 <label className="rc-toggle">
                   <span>Lista del HUD</span>
@@ -951,6 +1057,28 @@ export function CombatAnalyzer({
                 </div>
               )}
             </div>
+            {knownCharacters.length > 0 && (
+              <div className="rc-drawer-col">
+                <div className="rc-drawer-cap">Tus personajes · retrato</div>
+                <p className="rc-note">El registro de Wakfu no dice si el personaje es hombre o mujer. Elígelo una vez y el retrato se ajusta en el HUD y en el Recap.</p>
+                <ul className="rc-char-list">
+                  {knownCharacters.map(ch => (
+                    <li key={ch.name}>
+                      {ch.portrait ? (
+                        <img className="rc-portrait" src={ch.portrait} alt="" width={26} height={26} onError={e => { e.currentTarget.style.visibility = 'hidden'; }} />
+                      ) : (
+                        <WakfuBreedIcon breedId={ch.breedId} size={26} />
+                      )}
+                      <span className="rc-char-name">{ch.name}</span>
+                      <div className="rc-seg-row" role="group" aria-label={`Retrato de ${ch.name}`}>
+                        <button type="button" className={`rc-seg ${!ch.female ? 'on' : ''}`} aria-pressed={!ch.female} onClick={() => void setCharacterSex(ch.name, false)}>♂</button>
+                        <button type="button" className={`rc-seg ${ch.female ? 'on' : ''}`} aria-pressed={ch.female} onClick={() => void setCharacterSex(ch.name, true)}>♀</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         )}
 
@@ -1147,6 +1275,47 @@ export function CombatAnalyzer({
           </div>
         ) : (
           <>
+            {/* Session summary and comparison with earlier fights against the same group */}
+            {(
+              <div className="rc-insights">
+                {sessionSummary && (
+                  <span title="Combates leídos desde que abriste Elioscope (y los guardados)">
+                    <b>Sesión</b> · {formatCount(sessionSummary.fights, 'combate', 'combates')}
+                    {sessionSummary.wins > 0 && ` · ${sessionSummary.wins} victoria${sessionSummary.wins === 1 ? '' : 's'}`}
+                    {` · ${fmt(sessionSummary.damage)} daño`}
+                    {sessionSummary.minutes > 0 && ` · ${sessionSummary.minutes} min en combate`}
+                    {sessionSummary.xp > 0 && ` · +${fmt(sessionSummary.xp)} XP`}
+                    {sessionSummary.kamas > 0 && ` · ${currency(sessionSummary.kamas)}`}
+                  </span>
+                )}
+                {groupComparison && (
+                  <span title="Otros combates contra los mismos monstruos">
+                    <b>Contra este grupo</b> · {formatCount(groupComparison.count, 'combate previo', 'combates previos')}
+                    {` · mejor ${fmt(groupComparison.best)} · media ${fmt(groupComparison.avg)}`}
+                    {groupComparison.avg > 0 && (
+                      <em className={activeFight.totalDamage >= groupComparison.avg ? 'up' : 'down'}>
+                        {` · este ${activeFight.totalDamage >= groupComparison.avg ? '+' : ''}${Math.round(((activeFight.totalDamage - groupComparison.avg) / groupComparison.avg) * 100)}%`}
+                      </em>
+                    )}
+                    {activeFight.totalDamage > groupComparison.best && <em className="up"> · ¡récord!</em>}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="rc-btn rc-share"
+                  title="Copia una imagen del recap para pegarla en Discord (se crea en tu PC, no se sube a ningún sitio)"
+                  onClick={() => {
+                    void shareRecapImage(activeFight)
+                      .then(result => setShareStatus(result === 'copied' ? 'Imagen copiada: pégala en Discord.' : 'Imagen descargada.'))
+                      .catch(err => setShareStatus(err instanceof Error ? err.message : String(err)));
+                  }}
+                >
+                  <Download size={13} /> Imagen
+                </button>
+                {shareStatus && <span role="status">{shareStatus}</span>}
+              </div>
+            )}
+
             {/* Compact Flat Summary Strip (No bloated glowing KPI cards) */}
             <div className="rc-summary-strip">
               <div className="rc-stat">
@@ -1342,6 +1511,27 @@ export function CombatAnalyzer({
 
                     {isOpen && (
                       <div className="rc-fighter-detail">
+                        {fighter.isAlly && fighter.breedId ? (
+                          <div className="rc-sex-pick" role="group" aria-label="Retrato del personaje">
+                            <small>Retrato</small>
+                            <button
+                              type="button"
+                              className={`rc-seg ${!fighter.female ? 'on' : ''}`}
+                              aria-pressed={!fighter.female}
+                              onClick={() => void setCharacterSex(fighter.name, false)}
+                            >
+                              ♂ Hombre
+                            </button>
+                            <button
+                              type="button"
+                              className={`rc-seg ${fighter.female ? 'on' : ''}`}
+                              aria-pressed={!!fighter.female}
+                              onClick={() => void setCharacterSex(fighter.name, true)}
+                            >
+                              ♀ Mujer
+                            </button>
+                          </div>
+                        ) : null}
                         <div className="rc-detail-tabs">
                           <button
                             type="button"
@@ -1356,6 +1546,13 @@ export function CombatAnalyzer({
                             onClick={() => setFighterTab('turns')}
                           >
                             Turnos ({fighter.turns.length})
+                          </button>
+                          <button
+                            type="button"
+                            className={`rc-seg ${fighterTab === 'effects' ? 'on' : ''}`}
+                            onClick={() => setFighterTab('effects')}
+                          >
+                            Pasivas y efectos ({(fighter.effects ?? []).length})
                           </button>
                         </div>
 
@@ -1386,6 +1583,13 @@ export function CombatAnalyzer({
                                           ? `Efecto / DoT · ${sp.hits} impacto(s)`
                                           : `${sp.casts} uso(s)${sp.crits > 0 ? ` · ${spCrit}% crit` : ''}${sp.maxHit > 0 ? ` · máx. ${fmt(sp.maxHit)}` : ''}`}
                                       </small>
+                                      {!sp.isDot && sp.casts > 0 && ((sp.linkedIndirect ?? 0) > 0 || (sp.byCastIndex?.length ?? 0) > 1) && (
+                                        <small className="rc-spell-sub rc-spell-value" title="Valor por uso: su daño directo más el daño indirecto que el registro marca con su nombre (balizas, glifos, efectos), dividido entre los usos. La progresión muestra el daño medio de la 1.ª, 2.ª y 3.ª vez que se lanza en un turno.">
+                                          Valor/uso {fmt(Math.round((sp.damage + (sp.linkedIndirect ?? 0)) / sp.casts))}
+                                          {(sp.linkedIndirect ?? 0) > 0 && ` · +${fmt(sp.linkedIndirect ?? 0)} ind.`}
+                                          {(sp.byCastIndex?.length ?? 0) > 1 && ` · ${sp.byCastIndex!.map((o, i) => `${i < 2 ? `${i + 1}.ª` : '3.ª+'} ${fmt(o.avg)}`).join(' → ')}`}
+                                        </small>
+                                      )}
                                     </div>
                                   </div>
                                   <div className="rc-spell-right">
@@ -1408,7 +1612,7 @@ export function CombatAnalyzer({
                               );
                             })}
                           </div>
-                        ) : (
+                        ) : fighterTab === 'turns' ? (
                           <div className="rc-turn-list">
                             {fighter.turns.map((turn, tIdx) => {
                               const turnDmg =
@@ -1437,6 +1641,31 @@ export function CombatAnalyzer({
                               );
                             })}
                           </div>
+                        ) : (
+                          <div className="rc-effect-list">
+                            {(fighter.effects ?? []).length === 0 ? (
+                              <p className="rc-note">Sin pasivas ni efectos registrados en este combate.</p>
+                            ) : (
+                              <ul className="rc-mini-list">
+                                {(fighter.effects ?? []).map(effect => (
+                                  <li key={effect.name}>
+                                    <span className="rc-loot-item">
+                                      {effect.icon ? (
+                                        <img src={effect.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />
+                                      ) : (
+                                        <span className="rc-effect-ini" aria-hidden="true">{effect.name.charAt(0)}</span>
+                                      )}
+                                      <span>{effect.name}</span>
+                                    </span>
+                                    <span className="rc-loot-right">
+                                      {effect.count > 0 && <small>×{effect.count}</small>}
+                                      {effect.damage > 0 && <strong className="rc-num">{fmt(effect.damage)}</strong>}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -1452,15 +1681,29 @@ export function CombatAnalyzer({
                   <div className="rc-foot-card">
                     <div className="rc-drawer-cap">Objetivos golpeados</div>
                     <ul className="rc-mini-list">
-                      {activeFight.foeTotals.map(foe => (
-                        <li key={foe.name}>
-                          <span className="rc-loot-item">
-                            {foe.icon && <img src={foe.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />}
-                            <span>{foe.name}</span>
-                          </span>
-                          <strong className="rc-num">-{fmt(foe.damage)} PdV</strong>
-                        </li>
-                      ))}
+                      {activeFight.foeTotals.map(foe => {
+                        // Card read with a right click on this enemy during this fight.
+                        const card = String(enemyCardsFightId) === String(activeFight.id) ? enemyCards[foe.name] : undefined;
+                        const weak = card?.weakest?.map(e => ELEMENT_ES[e] ?? e).join(', ');
+                        return (
+                          <li key={foe.name}>
+                            <span className="rc-loot-item">
+                              {foe.icon && <img src={foe.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />}
+                              <span>
+                                {foe.name}
+                                {card && (
+                                  <small className="rc-card-line">
+                                    {card.level ? `Niv. ${card.level}` : ''}
+                                    {card.resistances.length > 0 && ` · ${card.resistances.map(r => `${ELEMENT_ES[r.element] ?? r.element} ${r.percent}%`).join(' · ')}`}
+                                    {weak && ` · débil a ${weak}`}
+                                  </small>
+                                )}
+                              </span>
+                            </span>
+                            <strong className="rc-num">-{fmt(foe.damage)} PdV</strong>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}

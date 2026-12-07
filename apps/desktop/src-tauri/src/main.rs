@@ -418,6 +418,7 @@ fn main() {
         combat::combat_update_settings,
         combat::combat_apply_hud_preset,
         combat::combat_reset_hud_size,
+        combat::combat_set_character_sex,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
         combat::combat_parse_manual_log,
@@ -445,6 +446,7 @@ fn main() {
         combat::combat_update_settings,
         combat::combat_apply_hud_preset,
         combat::combat_reset_hud_size,
+        combat::combat_set_character_sex,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
         combat::combat_parse_manual_log

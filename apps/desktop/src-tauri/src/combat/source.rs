@@ -42,8 +42,12 @@ impl WatchedSource {
                 LogTail::new(path)
             }
         };
+        let mut technical = open("wakfu.log");
+        if !from_start {
+            technical.seek_to_open_fight();
+        }
         Self {
-            technical: open("wakfu.log"),
+            technical,
             chat: open("wakfu_chat.log"),
             dir,
             kind,

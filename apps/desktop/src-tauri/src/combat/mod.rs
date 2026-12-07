@@ -2,6 +2,7 @@
 //! Coordinates real-time local log tailing, saved fights,
 //! hybrid Cloud/Local icon cache, OBS Browser Source server, and transparent click-through HUD.
 
+pub mod enemy_card;
 pub mod fight_recap;
 pub mod game_assets;
 pub mod hud_assets;
@@ -466,6 +467,8 @@ pub struct CombatState {
     hub: Arc<OverlayHub>,
     overlay_port: AtomicU16,
     started: AtomicBool,
+    /// Last enemy card read from the screen: `{status, card?, message?, readAt}`.
+    enemy_card: Mutex<Value>,
 }
 
 impl CombatState {
@@ -476,6 +479,7 @@ impl CombatState {
         let settings = SettingsStore::open(data_dir.join("combat_settings.json"));
         let mut watcher = SourceWatcher::new();
         let cfg = settings.get();
+        icons.set_female_characters(&cfg.female_characters);
         watcher.refresh(
             cfg.log_directory.as_deref(),
             &with_learned(&cfg, wakfu_log_candidates(&CandidateRoots::from_env())),
@@ -498,6 +502,7 @@ impl CombatState {
             hub: Arc::new(OverlayHub::default()),
             overlay_port: AtomicU16::new(0),
             started: AtomicBool::new(false),
+            enemy_card: Mutex::new(Value::Null),
         }
     }
 
@@ -599,6 +604,7 @@ impl CombatState {
             "obsUrl": obs_url,
             "obsClients": self.hub.obs_client_count(),
             "iconStatus": self.icons.status(&cfg.icon_mode, &self.pack_progress),
+            "enemyCard": self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone(),
         })
     }
 
@@ -609,6 +615,80 @@ impl CombatState {
             .unwrap_or_else(PoisonError::into_inner)
             .reader_status()
             == ReaderStatus::Receiving
+    }
+
+    /// Reads the enemy card open in Wakfu. `auto` (after a right click in a
+    /// fight) stays silent when no card was open, so stray clicks show nothing.
+    /// Cards read in the same fight are kept by fighter name.
+    pub fn read_enemy_card(&self, app: &AppHandle, auto: bool) {
+        let fight_id = self
+            .core
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tracker
+            .recorder
+            .current_fight_id();
+        let previous = {
+            let mut card = self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner);
+            if card["status"] == "reading" {
+                return;
+            }
+            let previous = card.clone();
+            if !auto {
+                let mut next = previous.clone();
+                if !next.is_object() {
+                    next = json!({});
+                }
+                next["status"] = json!("reading");
+                *card = next;
+            }
+            previous
+        };
+        if !auto {
+            self.push_overlay_snapshot();
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let result = enemy_card::read_enemy_card().await;
+            let state = app.state::<CombatState>();
+            let mut next = if previous.is_object() { previous.clone() } else { json!({}) };
+            // Cards of another fight are dropped.
+            if next["fightId"] != json!(fight_id) {
+                next["cards"] = json!({});
+                next["fightId"] = json!(fight_id);
+            }
+            match result {
+                Ok(card) => {
+                    let mut value = serde_json::to_value(&card).unwrap_or(Value::Null);
+                    // What the foe had taken and how many resistance changes there were
+                    // when the card was read: later damage and changes update the card.
+                    {
+                        let core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+                        value["damageAtRead"] = json!(core.tracker.recorder.foe_damage(&card.name));
+                        value["resistChangesAtRead"] = json!(core.tracker.recorder.resist_change_count());
+                    }
+                    if !next["cards"].is_object() {
+                        next["cards"] = json!({});
+                    }
+                    next["cards"][card.name.as_str()] = value.clone();
+                    next["card"] = value;
+                    next["status"] = json!("ok");
+                    next["readAt"] = json!(saved_fights::now_ms());
+                    next.as_object_mut().map(|o| o.remove("message"));
+                }
+                Err(_) if auto => {
+                    // A right click that didn't open a card: keep everything as it was.
+                    next["status"] = previous.get("status").cloned().unwrap_or(Value::Null);
+                }
+                Err(message) => {
+                    next["status"] = json!("error");
+                    next["message"] = json!(message);
+                }
+            }
+            *state.enemy_card.lock().unwrap_or_else(PoisonError::into_inner) = next;
+            state.push_overlay_snapshot();
+            let _ = app.emit("combat:update", state.full_state_json());
+        });
     }
 
     pub fn hud_activity_state(&self) -> (bool, Option<i64>) {
@@ -647,6 +727,7 @@ impl CombatState {
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
         let reader = core.reader_json(Instant::now());
         drop(core);
+        let card = self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone();
 
         self.hub.broadcast_snapshot(&json!({
             "fight": latest,
@@ -657,6 +738,7 @@ impl CombatState {
             "turnActive": turn_active,
             "recentCasts": casts,
             "reader": { "status": reader["status"], "message": reader["message"] },
+            "enemyCard": card,
         }));
     }
 
@@ -678,12 +760,17 @@ impl CombatState {
             let hud_handler = Arc::new(move |req: HudRequest| match req {
                 HudRequest::ControlsRect(rect) => ingame_window::set_controls_rect(rect),
                 HudRequest::ComboRect(rect) => ingame_window::set_combo_rect(rect),
-                HudRequest::Size { width, height } => ingame_window::fit(&app_hud, width, height),
+                HudRequest::Size { width, height, grow } => {
+                    ingame_window::fit(&app_hud, width, height, grow)
+                }
                 HudRequest::Drag => ingame_window::start_drag(&app_hud),
                 HudRequest::GripRect(rect) => ingame_window::set_grip_rect(rect),
                 HudRequest::Resize => ingame_window::start_resize(&app_hud),
                 HudRequest::ResizeReset => {
                     app_hud.state::<CombatState>().save_hud_size(&app_hud, None);
+                }
+                HudRequest::Card => {
+                    app_hud.state::<CombatState>().read_enemy_card(&app_hud, false);
                 }
                 HudRequest::Recap => {
                     ingame_window::focus_main_window(&app_hud);
@@ -710,6 +797,19 @@ impl CombatState {
                     let state = app_hud.state::<CombatState>();
                     let mut next = state.settings();
                     next.hud_side = Some(side);
+                    let updated = state
+                        .core
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .settings
+                        .update(next);
+                    state.hub.broadcast_config(&updated);
+                    let _ = app_hud.emit("combat:update", state.full_state_json());
+                }
+                HudRequest::Layout(layout) => {
+                    let state = app_hud.state::<CombatState>();
+                    let mut next = state.settings();
+                    next.hud_layout = layout;
                     let updated = state
                         .core
                         .lock()
@@ -891,6 +991,8 @@ impl CombatState {
                                 new_casts.push(payload);
                             }
                         }
+                        let learned = core.tracker.recorder.take_learned_state_spells();
+                        state.icons.learn_state_spells(&learned);
                         if core.tracker.recorder.take_changed() || !new_casts.is_empty() {
                             // A change flag without lines is internal state, not combat from Wakfu.
                             if !lines.is_empty() {
@@ -1109,6 +1211,26 @@ pub async fn combat_update_settings(
         ingame_window::close(&app);
     }
 
+    let snap = state.full_state_json();
+    let _ = app.emit("combat:update", snap.clone());
+    Ok(snap)
+}
+
+/// Marks a character as female or male; its class portrait follows.
+#[tauri::command]
+pub async fn combat_set_character_sex(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+    name: String,
+    female: bool,
+) -> Result<Value, String> {
+    let list = {
+        let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+        core.settings.set_character_female(name.trim(), female);
+        core.settings.get().female_characters
+    };
+    state.icons.set_female_characters(&list);
+    state.push_overlay_snapshot();
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
     Ok(snap)

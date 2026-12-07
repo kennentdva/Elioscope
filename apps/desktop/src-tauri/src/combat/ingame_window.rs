@@ -20,6 +20,8 @@ pub const INGAME_WINDOW: &str = "combat-hud";
 const DEFAULT_WIDTH: f64 = 330.0;
 const DEFAULT_HEIGHT: f64 = 300.0;
 const POLL_INTERVAL: Duration = Duration::from_millis(55);
+/// Time Wakfu takes to draw the card after the right click.
+const CARD_OPEN_DELAY: Duration = Duration::from_millis(350);
 const DRAG_INTERVAL: Duration = Duration::from_millis(8);
 const CONTROLS_MARGIN: f64 = 3.0;
 
@@ -169,7 +171,7 @@ pub fn close(app: &AppHandle) {
     }
 }
 
-pub fn fit(app: &AppHandle, width: f64, height: f64) {
+pub fn fit(app: &AppHandle, width: f64, height: f64, grow: bool) {
     let Some(window) = app.get_webview_window(INGAME_WINDOW) else {
         return;
     };
@@ -179,11 +181,13 @@ pub fn fit(app: &AppHandle, width: f64, height: f64) {
     if RESIZING.load(Ordering::Relaxed) {
         return;
     }
-    // A size chosen by resizing wins over the size the content asks for.
-    let (width, height) = fixed_size(app).unwrap_or((
-        width.clamp(160.0, 900.0).ceil(),
-        height.clamp(60.0, 1000.0).ceil(),
-    ));
+    let asked = (width.clamp(160.0, 900.0).ceil(), height.clamp(60.0, 1000.0).ceil());
+    // A size chosen by resizing wins, except while the spell card needs more room.
+    let (width, height) = match fixed_size(app) {
+        Some((w, h)) if grow => (w.max(asked.0), h.max(asked.1)),
+        Some(fixed) => fixed,
+        None => asked,
+    };
     let new_size: PhysicalSize<u32> = LogicalSize::new(width, height).to_physical(scale);
     let Some(old) = window_rect(&window) else { return };
     if (old.w, old.h) == (new_size.width as i32, new_size.height as i32) {
@@ -284,6 +288,8 @@ fn ensure_watcher_loop(app: &AppHandle) {
         let mut last_ignore = true;
         let mut last_hover: Option<usize> = None;
         let mut last_visibility = None;
+        let mut right_was_down = false;
+        let mut last_card_read = std::time::Instant::now() - Duration::from_secs(5);
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
             let state = app.state::<CombatState>();
@@ -311,6 +317,23 @@ fn ensure_watcher_loop(app: &AppHandle) {
             }
 
             let own_in_front = foreground::own_in_front(&window);
+
+            // Right click in Wakfu during a fight opens a fighter's card: read it
+            // a moment later. Only the mouse state is read, from Windows.
+            let right_down = foreground::right_button_down();
+            if settings.auto_enemy_card && right_was_down && !right_down && !own_in_front
+                && last_card_read.elapsed() >= Duration::from_millis(900)
+                && state.hud_activity_state().0
+                && foreground::wakfu_or_own_in_front(&window) == Some(true)
+            {
+                last_card_read = std::time::Instant::now();
+                let app_card = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(CARD_OPEN_DELAY).await;
+                    app_card.state::<CombatState>().read_enemy_card(&app_card, true);
+                });
+            }
+            right_was_down = right_down;
             let front_ok = if !settings.only_over_wakfu || DRAGGING.load(Ordering::Relaxed) {
                 true
             } else {
@@ -434,7 +457,8 @@ fn cursor_over(window: &WebviewWindow, rect: HudRect) -> bool {
 }
 
 fn is_wakfu_title(title: &str) -> bool {
-    title.to_ascii_lowercase().contains("wakfu")
+    let title = title.trim().to_ascii_lowercase();
+    title == "wakfu" || title.ends_with(" - wakfu")
 }
 
 /// Wakfu runs as `jre\bin\javaw.exe` inside its install folder for both
@@ -483,6 +507,9 @@ mod tests {
         assert!(is_wakfu_title("WAKFU"));
         assert!(is_wakfu_title("Jalató - Wakfu"));
         assert!(!is_wakfu_title("Elioscope"));
+        assert!(is_wakfu_title("Kensra - WAKFU"));
+        assert!(!is_wakfu_title("Wakfu | Lordz - Discord"));
+        assert!(!is_wakfu_title("Elioscope y registros de Wakfu"));
         assert!(is_wakfu_executable(r"D:\SteamLibrary\steamapps\common\Wakfu\jre\bin\javaw.exe"));
         assert!(is_wakfu_executable(r"C:\Users\a\AppData\Local\Ankama\Wakfu\jre\bin\javaw.exe"));
         assert!(!is_wakfu_executable(r"C:\Program Files\Java\bin\javaw.exe"));
@@ -495,7 +522,7 @@ mod foreground {
         use super::super::{is_wakfu_executable, is_wakfu_title};
         use tauri::WebviewWindow;
         use windows_sys::Win32::Foundation::POINT;
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
             IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -529,11 +556,16 @@ mod foreground {
                 }
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hwnd, &mut pid);
+                // Only the HUD itself counts as "ours": over the main Elioscope
+                // window (Alt+Tab) the HUD must hide like over any other app.
                 if pid == std::process::id() {
-                    return Some(true);
+                    return Some(false);
                 }
-                if process_path(pid).is_some_and(|path| is_wakfu_executable(&path)) {
-                    return Some(true);
+                // The game process decides. The title is only a fallback when the
+                // path can't be read, and must be Wakfu's own (`Name - WAKFU`), not
+                // a Discord channel or a browser tab that mentions Wakfu.
+                if let Some(path) = process_path(pid) {
+                    return Some(is_wakfu_executable(&path));
                 }
                 let mut buffer = [0u16; 256];
                 let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
@@ -554,6 +586,10 @@ mod foreground {
 
         pub fn left_button_down() -> bool {
             unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) as u16 & 0x8000 != 0 }
+        }
+
+        pub fn right_button_down() -> bool {
+            unsafe { GetAsyncKeyState(i32::from(VK_RBUTTON)) as u16 & 0x8000 != 0 }
         }
 
         pub fn set_shown(window: &WebviewWindow, show: bool) {
@@ -580,6 +616,9 @@ mod foreground {
             None
         }
         pub fn left_button_down() -> bool {
+            false
+        }
+        pub fn right_button_down() -> bool {
             false
         }
         pub fn set_shown(window: &WebviewWindow, show: bool) {

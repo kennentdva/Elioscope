@@ -74,3 +74,22 @@ La prueba fue de solo lectura. Los ejemplos de esta nota describen la estructura
 - **Entradas controladas y mensajes de catálogo:** el título del conjunto y las copias de inventario usan estado local durante la edición para evitar saltos de cursor con IndexedDB; las acciones de catálogo esperan confirmación de persistencia antes de mostrar éxito.
 - **Lectura de combate y truncado:** `read_active_combat_log` decodifica `wakfu_chat.log` línea a línea para no fallar por bytes no UTF-8 en otros canales, y el analizador web avisa cuando la vista previa del log está truncada a 50.000 caracteres al límite de línea.
 - **Índice web y control de versiones:** `stage-engine.mjs` solo ignora `ENOENT` si falta `gamedata/` (dejando fallar errores reales de JSON/esquema) y se inicializó Git con la base actual verificada (35 pruebas Rust, 30 pruebas Node/WASM y compilación estática web).
+
+## Combate en vivo · estado tras las pruebas con el juego (noche del 6 de diciembre)
+
+Verificado con líneas reales del log o capturas del juego:
+
+- Balizas del Ocra como daño indirecto y Hemofilia del Sram en el turno anterior (pruebas `ocra_beacon_hits_are_indirect` y `hemofilia_after_the_turn_goes_to_the_sram_previous_turn`).
+- Estados con nivel, fin de estados y activaciones de pasivas (`tracks_states_and_passive_activations`).
+- Lectura de la tarjeta del enemigo sobre capturas reales: Saco de Papas (todos los valores) y Bulbambú nivel 153 (todo menos PA; se añadió la recuperación de «6/6» leído como «616»).
+- Reanudar un combate abierto al iniciar (`finds_the_start_of_a_fight_still_in_progress`).
+- HUD oculto fuera de Wakfu: la causa era un canal de Discord y la terminal con «Wakfu» en el título.
+
+Pendiente de probar en juego:
+
+- Lectura automática con clic derecho durante un combate real y con otras resoluciones o escalas de interfaz.
+- Reanudación al abrir Elioscope a mitad de combate.
+- Iconos aprendidos de estados tras varios combates.
+- Copia de la imagen del recap al portapapeles desde la aplicación instalada.
+
+Límites conocidos: el log no incluye el sexo del personaje, el nivel de los monstruos ni el coste en PA de los hechizos. El enlace estado-icono completo y los datos de la enciclopedia están en `bdata`, que se decidió no descifrar por ahora.

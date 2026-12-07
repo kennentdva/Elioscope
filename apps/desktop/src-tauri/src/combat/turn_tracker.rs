@@ -56,9 +56,29 @@ static INVOKE: LazyLock<Regex> = LazyLock::new(|| {
 /// A state with a level on a fighter, in any language:
 /// `Saco de Papas: Hemofilia (Niv. 159)`, `Saco de Papas: Hemorragia (+10 niv.)`.
 static STATE_LEVEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(.+?):\s+(.+?)\s+\((?:\+\d+\s*)?(?:niv|lvl|nv|lv)\.?\s*\d*\)\s*(?:\(.*\))?$")
-        .expect("valid regex")
+    Regex::new(
+        r"(?i)^(.+?):\s+(.+?)\s+\((?:\+(\d+)\s*(?:niv|lvl|nv|lv)\.?|(?:niv|lvl|nv|lv)\.?\s*(\d+))\)\s*(?:\((.+)\))?$",
+    )
+    .expect("valid regex")
 });
+/// `Lordz Yuca: ya no se encuentra bajo el estado 'Baliza Afilada'` (Spanish verified).
+static STATE_END: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(.+?):\s+(?:ya no se encuentra bajo el estado|n'est plus sous l'état|is no longer under the state|não está mais sob o estado)\s+'(.+)'",
+    )
+    .expect("valid regex")
+});
+/// Any `Name: … (Source)` line, to count passive activations on allies.
+/// `Bulbambú: -40 resistencia elemental (Hechizo)`: resistance change on a fighter.
+/// Spanish verified; French and English forms are best effort.
+static RESIST_CHANGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(.+?):\s+([+-]?\d[\d.,]*)\s+(?:de\s+)?(?:resistencia\s+(elemental|fuego|agua|tierra|aire)|r[ée]sistance\s+([ée]l[ée]mentaire|feu|eau|terre|air)|(elemental|fire|water|earth|air)\s+resistance)\b",
+    )
+    .expect("valid regex")
+});
+static SUBJECT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.+?):\s").expect("valid regex"));
 static TURN_END: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"secondes?\s+report[ée]es?\s+pour\s+le\s+tour\s+suivant|Passe\s+son\s+tour")
         .expect("valid regex")
@@ -513,8 +533,59 @@ impl TurnTracker {
         }
         // States on a foe: the ally in turn put them. A state that shows up right
         // after an ally's turn closed (Sram's Hemofilia) belongs to that ally.
+        if let Some(change) = RESIST_CHANGE.captures(message) {
+            let target = change[1].trim();
+            if !self.is_ally(target) {
+                let amount: i64 = {
+                    let raw = &change[2];
+                    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+                    let value: i64 = digits.parse().unwrap_or(0);
+                    if raw.starts_with('-') { -value } else { value }
+                };
+                let word = change.get(3).or(change.get(4)).or(change.get(5)).map_or("", |m| m.as_str()).to_lowercase();
+                let element = match word.as_str() {
+                    "fuego" | "feu" | "fire" => "fire",
+                    "agua" | "eau" | "water" => "water",
+                    "tierra" | "terre" | "earth" => "earth",
+                    "aire" | "air" => "air",
+                    _ => "all",
+                };
+                if amount != 0 {
+                    self.recorder.resist_change(target, element, amount);
+                }
+            }
+        }
+        if let Some(end) = STATE_END.captures(message) {
+            self.recorder.end_state(end[1].trim(), end[2].trim());
+            return None;
+        }
+        // Passives that fire on an ally: `Lordz Yuca: 30% de daños infligidos (Esquivo)`.
+        if let (Some(subject), Some(source)) = (SUBJECT.captures(message), parse_tags(message).source) {
+            let subject = subject[1].trim();
+            if self.is_ally(subject) && !source.contains("niv") && !source.contains("Niv") {
+                let owner = self.owner_of(subject).unwrap_or_else(|| subject.to_string());
+                self.recorder.add_proc(&owner, &source);
+            }
+        }
         if let Some(state) = STATE_LEVEL.captures(message) {
             let target = state[1].trim();
+            let level = state
+                .get(3)
+                .or(state.get(4))
+                .and_then(|m| m.as_str().parse::<u32>().ok())
+                .unwrap_or(0);
+            let source = state.get(5).map(|m| m.as_str().trim());
+            let state_name = state[2].trim();
+            self.recorder.set_state(target, state_name, level, source);
+            // Learn which spell gives each state, for its icon: the passive in the
+            // line, else the spell the fighter in turn just cast.
+            let giver = source.map(str::to_string).or_else(|| {
+                let owner = self.turn.as_ref()?.character_name.clone();
+                self.recorder.last_spell(&owner)
+            });
+            if let Some(giver) = giver {
+                self.recorder.learn_state_spell(state_name, &giver);
+            }
             if !self.is_ally(target) {
                 let owner = match &self.turn {
                     Some(t) => Some(t.character_name.clone()).filter(|n| self.is_ally(n)),
@@ -857,6 +928,77 @@ mod tests {
         assert_eq!(kensra["damage"], 2828 + 500 + 700 + 6427 + 4218);
         // Lordz only keeps his own arrow.
         assert_eq!(lordz["damage"], 1000);
+    }
+
+    /// Real lines (22:32): an Ocra beacon placed with its own spell hits when the
+    /// Ocra casts another arrow. The arrow is direct, the beacon indirect.
+    #[test]
+    fn ocra_beacon_hits_are_indirect() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 22:31:00,000 - [_FL_] fightId=1552035119 Saco de Papas breed : 2335 [-1] isControlledByAI=true obstacleId : -1",
+            " INFO 22:31:00,001 - [_FL_] fightId=1552035119 Lordz Yuca breed : 9 [7133356] isControlledByAI=false obstacleId : -1",
+            " INFO 22:32:01,000 - [Información (combate)] Lordz Yuca lanza el hechizo Baliza de Contacto.",
+            " INFO 22:32:08,000 - [Información (combate)] Lordz Yuca lanza el hechizo Flecha Flamígera. (Crítico)",
+            " INFO 22:32:09,000 - [Información (combate)] Saco de Papas: -22.014 PdV (fuego)",
+            " INFO 22:32:09,100 - [Información (combate)] Saco de Papas: -7.769 PdV (fuego) (Baliza de Contacto)",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let lordz = json["fights"][0]["fighters"].as_array().unwrap().iter()
+            .find(|f| f["name"] == "Lordz Yuca").unwrap().clone();
+        assert_eq!(lordz["lastTurnDirect"], 22014);
+        assert_eq!(lordz["lastTurnIndirect"], 7769);
+        assert_eq!(lordz["lastTurnDamage"], 22014 + 7769);
+    }
+
+    /// Real lines: passives on the Ocra, a state on the dummy, and a state ending.
+    #[test]
+    fn tracks_states_and_passive_activations() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 22:31:00,000 - [_FL_] fightId=1552035119 Saco de Papas breed : 2335 [-1] isControlledByAI=true obstacleId : -1",
+            " INFO 22:31:00,001 - [_FL_] fightId=1552035119 Lordz Yuca breed : 9 [7133356] isControlledByAI=false obstacleId : -1",
+            " INFO 22:31:01,000 - [Información (combate)] Lordz Yuca: 30% de daños infligidos (Esquivo)",
+            " INFO 22:31:01,100 - [Información (combate)] Lordz Yuca: 1% de golpe crítico (Influjo lento)",
+            " INFO 22:31:02,000 - [Información (combate)] Lordz Yuca lanza el hechizo Baliza de Contacto.",
+            " INFO 22:31:02,100 - [Información (combate)] Lordz Yuca: Baliza Afilada (+1 niv.)",
+            " INFO 22:31:03,000 - [Información (combate)] Lordz Yuca lanza el hechizo Flecha Flamígera. (Crítico)",
+            " INFO 22:31:03,100 - [Información (combate)] Saco de Papas: -11.637 PdV (fuego)",
+            " INFO 22:31:03,200 - [Información (combate)] Saco de Papas: Escaldado (Niv. 3)",
+            " INFO 22:31:03,300 - [Información (combate)] Saco de Papas: -4.107 PdV (fuego) (Baliza de Contacto)",
+            " INFO 22:31:04,000 - [Información (combate)] Lordz Yuca: Afiladura (+40 niv.) (Esquivo)",
+            " INFO 22:31:05,000 - [Información (combate)] Lordz Yuca: ya no se encuentra bajo el estado 'Baliza Afilada'",
+            " INFO 22:31:05,100 - [Información (combate)] Saco de Papas: -40 resistencia elemental (Murmullos de debilitamiento)",
+            " INFO 22:31:05,200 - [Información (combate)] Saco de Papas: -50 de resistencia por la espalda",
+            " INFO 22:31:05,300 - [Información (combate)] Lordz Yuca: 100 Resistencia elemental",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fight = &json["fights"][0];
+        let states: Vec<String> = fight["states"].as_array().unwrap().iter()
+            .map(|s| format!("{}:{}:{}", s["fighter"].as_str().unwrap(), s["name"].as_str().unwrap(), s["level"])).collect();
+        assert_eq!(states, ["Saco de Papas:Escaldado:3", "Lordz Yuca:Afiladura:40"]);
+        let changes = fight["resistChanges"].as_array().unwrap();
+        assert_eq!(changes.len(), 1, "only the foe's elemental change: {changes:?}");
+        assert_eq!((changes[0]["element"].as_str(), changes[0]["amount"].as_i64()), (Some("all"), Some(-40)));
+        let lordz = fight["fighters"].as_array().unwrap().iter().find(|f| f["name"] == "Lordz Yuca").unwrap().clone();
+        let effect = |n: &str| lordz["effects"].as_array().unwrap().iter().find(|e| e["name"] == n).cloned().unwrap();
+        assert_eq!(effect("Esquivo")["count"], 2);
+        assert_eq!(effect("Influjo lento")["count"], 1);
+        assert_eq!(effect("Baliza de Contacto")["count"], 1);
+        assert_eq!(effect("Baliza de Contacto")["damage"], 4107);
+        assert_eq!(tracker.recorder.foe_damage("Saco de Papas"), 11_637 + 4_107);
+        // The state's giver is learned for its icon: from the line, or the last spell cast.
+        let learned = tracker.recorder.take_learned_state_spells();
+        assert!(learned.contains(&("Baliza Afilada".to_string(), "Baliza de Contacto".to_string())));
+        assert!(learned.contains(&("Afiladura".to_string(), "Esquivo".to_string())));
     }
 
     #[test]

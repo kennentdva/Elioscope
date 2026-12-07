@@ -6,8 +6,13 @@
 //!   picture id that Ankama's site uses (`static.ankama.com/.../monster/42/<id>.png`).
 //! - **Class portraits.** `contents/gui_jar/gui.jar` holds the round faces of the class
 //!   selection screen in `breeds/illustrations/circle/<breed × 10 + sex>.tga`. The log
-//!   does not say the sex, so the first portrait of the class is used. They are turned
+//!   does not say the sex: the player marks each character once (male by default). They are turned
 //!   into PNG and kept in the icon cache.
+//!
+//! - **State icons.** `gui.jar` also has `icons/states/<state id>.tga`, and the texts
+//!   in `contents/i18n/i18n_<lang>.jar` name each state (`content.8.<state id>=Name`).
+//!   Together they turn a state name from the log into its icon. Not every state has
+//!   a file under its own id (the rest are only linked in the binary data).
 //!
 //! Only the zip directory and single entries are read; the game files are never changed.
 
@@ -23,6 +28,8 @@ pub struct GameAssets {
     pub install: Option<PathBuf>,
     gui_jar: Option<PathBuf>,
     monster_pictures: HashMap<u32, u64>,
+    /// Normalized state name (any game language) → state id that has an icon.
+    state_icons: HashMap<String, u32>,
 }
 
 impl GameAssets {
@@ -35,10 +42,12 @@ impl GameAssets {
             let Ok(names) = zip_entries(&npcs).map(|e| e.into_iter().map(|e| e.name)) else {
                 continue;
             };
+            let state_icons = if gui.is_file() { load_state_icons(&contents, &gui) } else { HashMap::new() };
             return Self {
                 install: Some(install.clone()),
                 gui_jar: gui.is_file().then_some(gui),
                 monster_pictures: monster_picture_ids(names),
+                state_icons,
             };
         }
         Self::default()
@@ -62,15 +71,40 @@ impl GameAssets {
         self.gui_jar.is_some()
     }
 
+    /// State id with an icon for a state name from the log, in any game language.
+    pub fn state_icon_id(&self, name: &str) -> Option<u32> {
+        self.state_icons.get(&normalize_state(name)).copied()
+    }
+
+    /// PNG of a state icon, from the cache or extracted from the game.
+    pub fn state_png(&self, state_id: u32, cache_dir: &Path) -> Option<Vec<u8>> {
+        let cached = cache_dir.join("states").join(format!("{state_id}.png"));
+        if let Ok(bytes) = fs::read(&cached) {
+            return Some(bytes);
+        }
+        let jar = self.gui_jar.as_ref()?;
+        let name = format!("icons/states/{state_id}.tga");
+        let entries = zip_entries(jar).ok()?;
+        let entry = entries.iter().find(|e| e.name == name)?;
+        let png = tga_to_png(&read_entry(jar, entry).ok()?)?;
+        if let Some(dir) = cached.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fs::write(&cached, &png);
+        Some(png)
+    }
+
     /// PNG of the class portrait, from the cache or extracted from the game.
-    pub fn portrait_png(&self, breed_id: u32, cache_dir: &Path) -> Option<Vec<u8>> {
-        let cached = cache_dir.join("portraits").join(format!("{breed_id}.png"));
+    /// `sex`: 0 male, 1 female; the other one is used if that face is missing.
+    pub fn portrait_png(&self, breed_id: u32, sex: u32, cache_dir: &Path) -> Option<Vec<u8>> {
+        let code = breed_id * 10 + sex;
+        let cached = cache_dir.join("portraits-v2").join(format!("{code}.png"));
         if let Ok(bytes) = fs::read(&cached) {
             return Some(bytes);
         }
         let jar = self.gui_jar.as_ref()?;
         let entries = zip_entries(jar).ok()?;
-        let tga = [0, 1].iter().find_map(|sex| {
+        let tga = [sex, 1 - sex].iter().find_map(|sex| {
             let name = format!("breeds/illustrations/circle/{}.tga", breed_id * 10 + sex);
             let entry = entries.iter().find(|e| e.name == name)?;
             read_entry(jar, entry).ok()
@@ -82,6 +116,70 @@ impl GameAssets {
         let _ = fs::write(&cached, &png);
         Some(png)
     }
+}
+
+fn normalize_state(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// Java `.properties` text: Latin-1 bytes with `\uXXXX` escapes.
+fn decode_properties(bytes: &[u8]) -> String {
+    let latin: String = bytes.iter().map(|&b| b as char).collect();
+    if !latin.contains("\\u") {
+        return latin;
+    }
+    let mut out = String::with_capacity(latin.len());
+    let mut chars = latin.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek() == Some(&'u') {
+            let hex: String = chars.clone().skip(1).take(4).collect();
+            if let Some(decoded) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                out.push(decoded);
+                for _ in 0..5 {
+                    chars.next();
+                }
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// State names of every installed language whose id has an icon in `gui.jar`.
+fn load_state_icons(contents: &Path, gui: &Path) -> HashMap<String, u32> {
+    let Ok(entries) = zip_entries(gui) else { return HashMap::new() };
+    let with_icon: std::collections::HashSet<u32> = entries
+        .iter()
+        .filter_map(|e| e.name.strip_prefix("icons/states/")?.strip_suffix(".tga")?.parse().ok())
+        .collect();
+    let mut map = HashMap::new();
+    for lang in ["es", "fr", "en", "pt"] {
+        let jar = contents.join("i18n").join(format!("i18n_{lang}.jar"));
+        let Ok(entries) = zip_entries(&jar) else { continue };
+        let file = format!("texts_{lang}.properties");
+        let Some(entry) = entries.iter().find(|e| e.name == file) else { continue };
+        let Ok(bytes) = read_entry(&jar, entry) else { continue };
+        for (name, id) in state_names(&decode_properties(&bytes), &with_icon) {
+            map.entry(name).or_insert(id);
+        }
+    }
+    map
+}
+
+/// `content.8.<id>=Name` lines whose id has an icon. The lowest id wins for a name.
+fn state_names(text: &str, with_icon: &std::collections::HashSet<u32>) -> HashMap<String, u32> {
+    let mut map: HashMap<String, u32> = HashMap::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("content.8.") else { continue };
+        let Some((id, name)) = rest.split_once('=') else { continue };
+        let Ok(id) = id.parse::<u32>() else { continue };
+        if !with_icon.contains(&id) || name.trim().is_empty() {
+            continue;
+        }
+        map.entry(normalize_state(name)).and_modify(|v| *v = (*v).min(id)).or_insert(id);
+    }
+    map
 }
 
 /// Monster id (last five digits) → picture id. The lowest picture wins for ids
@@ -230,6 +328,17 @@ mod tests {
     }
 
     #[test]
+    fn state_names_map_to_ids_that_have_an_icon() {
+        let text = "content.8.3114=Punto Débil\ncontent.8.752=Escaldado\ncontent.8.9000=Baliza Afilada\ncontent.8.8897=Baliza Afilada\ncontent.9.3114=texto";
+        let with_icon = [3114, 8897, 9000].into_iter().collect();
+        let map = state_names(text, &with_icon);
+        assert_eq!(map.get("punto débil"), Some(&3114));
+        assert_eq!(map.get("baliza afilada"), Some(&8897));
+        assert_eq!(map.get("escaldado"), None, "no icon file for 752");
+        assert_eq!(decode_properties(b"Jalat\\u00f3 y Jalat\xf3n"), "Jalató y Jalatón");
+    }
+
+    #[test]
     fn bottom_up_tga_becomes_a_png() {
         // 1×2 image, bottom-up: the first stored pixel is the bottom one.
         let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 32, 8];
@@ -257,7 +366,7 @@ mod tests {
         assert_eq!(assets.monster_icon_url(2566).as_deref(), Some("https://static.ankama.com/wakfu/portal/game/monster/42/155202566.png"));
         let dir = std::env::temp_dir().join("elioscope-portrait-test");
         let _ = fs::remove_dir_all(&dir);
-        let png = assets.portrait_png(8, &dir).expect("iop portrait");
+        let png = assets.portrait_png(8, 1, &dir).expect("iop portrait");
         assert_eq!(&png[1..4], b"PNG");
         fs::write(dir.join("iop.png"), &png).unwrap();
         println!("portrait: {}", dir.join("iop.png").display());

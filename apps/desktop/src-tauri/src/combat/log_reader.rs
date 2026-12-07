@@ -180,6 +180,68 @@ impl LogTail {
     }
 }
 
+/// Bytes from the end of `wakfu.log` searched for a fight still in progress.
+const OPEN_FIGHT_WINDOW: u64 = 8 * 1024 * 1024;
+/// A fight without an end line older than this is a crash, not a fight in progress.
+const OPEN_FIGHT_MAX_IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+impl LogTail {
+    /// When Elioscope opens during a fight, start at that fight's first `[_FL_]`
+    /// line instead of the end, so its allies and damage so far are read too.
+    /// Returns true when it moved back.
+    pub fn seek_to_open_fight(&mut self) -> bool {
+        let Some(path) = self.path.clone() else { return false };
+        let Ok(meta) = fs::metadata(&path) else { return false };
+        let recent = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|age| age <= OPEN_FIGHT_MAX_IDLE);
+        if !recent {
+            return false;
+        }
+        let Ok(mut file) = File::open(&path) else { return false };
+        let start = meta.len().saturating_sub(OPEN_FIGHT_WINDOW);
+        if file.seek(SeekFrom::Start(start)).is_err() {
+            return false;
+        }
+        let mut bytes = Vec::new();
+        if file.take(OPEN_FIGHT_WINDOW).read_to_end(&mut bytes).is_err() {
+            return false;
+        }
+        let Some(relative) = open_fight_start(&bytes) else { return false };
+        self.offset = start + relative as u64;
+        self.carry.clear();
+        self.skip_partial = false;
+        true
+    }
+}
+
+/// Byte offset of the first `[_FL_]` line of the last fight, if that fight has
+/// no `End fight` line after it.
+pub(crate) fn open_fight_start(bytes: &[u8]) -> Option<usize> {
+    const MARK: &[u8] = b"[_FL_] fightId=";
+    let last = rfind_bytes(bytes, MARK)?;
+    let id: Vec<u8> = bytes[last + MARK.len()..].iter().copied().take_while(u8::is_ascii_digit).collect();
+    if id.is_empty() {
+        return None;
+    }
+    let end = [b"End fight with id ".as_slice(), &id].concat();
+    if find_bytes(&bytes[last..], &end).is_some() {
+        return None;
+    }
+    let first = find_bytes(bytes, &[MARK, &id, b" "].concat())?;
+    Some(bytes[..first].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1))
+}
+
+fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn rfind_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).rposition(|w| w == needle)
+}
+
 fn read_head(file: &mut File, len: u64) -> Vec<u8> {
     if len == 0 || file.seek(SeekFrom::Start(0)).is_err() {
         return Vec::new();
@@ -762,6 +824,26 @@ pub fn elioscope_data_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_start_of_a_fight_still_in_progress() {
+        let ended = "a
+ x - [_FL_] fightId=1 Wabbit breed : 1
+ x - [FIGHT] End fight with id 1
+";
+        assert_eq!(open_fight_start(ended.as_bytes()), None);
+        let open = format!("{ended}noise é
+ x - [_FL_] fightId=22 Jalató breed : 1
+ x - [_FL_] fightId=22 Kensra breed : 4
+ dmg
+");
+        let at = open_fight_start(open.as_bytes()).unwrap();
+        assert!(open[at..].starts_with(" x - [_FL_] fightId=22 Jalató"));
+        // A later fight that ended doesn't reopen the previous one.
+        let both = format!("{open} x - [FIGHT] End fight with id 22
+");
+        assert_eq!(open_fight_start(both.as_bytes()), None);
+    }
 
     #[test]
     fn candidates_cover_ankama_steam_launcher_custom_folders_and_steam_libraries() {

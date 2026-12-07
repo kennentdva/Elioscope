@@ -110,6 +110,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .pill:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
   .pill.on { color: #43d1c1; }
+  .pill.ico { font-size: calc(12px * var(--font-scale)); padding: 0 4px; line-height: 1; }
 
   /* Floating K1 lead row */
   .lead-row { display: flex; align-items: stretch; gap: 6px; width: var(--panel-w); }
@@ -123,6 +124,24 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     opacity: var(--hud-opacity);
     transition: opacity 160ms ease;
   }
+  .k1-sub {
+    display: flex; gap: 6px; justify-content: space-between; width: var(--panel-w); box-sizing: border-box;
+    padding: 0 4px; overflow: hidden; opacity: var(--hud-opacity); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+    font: 600 calc(9.5px * var(--font-scale)) / 1.2 "IBM Plex Mono", Consolas, monospace;
+    color: #9fb3bb; white-space: nowrap;
+  }
+  .k1-sub[hidden] { display: none; }
+  body.classic .k1-sub { gap: 5px; padding: 0; font-size: calc(10px * var(--font-scale)); }
+  body.classic .k1-sub > span {
+    padding: 3px 7px; border-radius: 5px; background: rgba(12, 16, 20, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12); color: #c9d6dc;
+  }
+  body.classic .k1-sub > span:first-child { flex: 1; }
+  body.classic .k1-sub .prev { border-color: rgba(var(--td-rgb), 0.45); }
+  .k1-sub b { color: #fff; font-variant-numeric: tabular-nums; }
+  .k1-sub .ind b { color: #f2ad4e; }
+  .k1-sub .prev { color: rgb(var(--td-light)); }
+  .k1-sub .prev[hidden] { display: none; }
   .k1-counter.stale { opacity: calc(var(--hud-opacity) * 0.78); }
   .k1-counter.hit { animation: k1-flare 0.45s ease-out; }
   @keyframes k1-flare {
@@ -247,6 +266,56 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .split-chip .ind b { color: #f2ad4e; }
   .split-chip.prev { border-color: rgba(var(--td-rgb), 0.45); }
   .split-chip.prev[hidden] { display: none; }
+
+  /* Enemy card read from the screen */
+  .card {
+    width: var(--panel-w); opacity: var(--hud-opacity); box-sizing: border-box;
+    padding: 4px 7px; border-radius: 7px; background: rgba(12, 16, 20, 0.9);
+    border: 1px solid rgba(255, 110, 96, 0.5); display: flex; flex-direction: column; gap: 3px;
+    font: 600 calc(10px * var(--font-scale)) / 1.3 "IBM Plex Sans", system-ui, sans-serif; color: #e6eef2;
+  }
+  .card[hidden] { display: none; }
+  .card .cd-head { display: flex; align-items: baseline; gap: 6px; }
+  .card .cd-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .cd-stats { color: #b9c8ce; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .card .cd-x { cursor: pointer; color: #9fb3bb; padding: 0 2px; }
+  .card .cd-hp { position: relative; height: calc(9px * var(--font-scale)); border-radius: 3px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  .card .cd-hp > i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #b8322b, #e2554a); }
+  .card .cd-hp > span { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: calc(8px * var(--font-scale)); color: #fff; text-shadow: 0 1px 2px #000; }
+  .card .cd-res { display: flex; gap: 4px; flex-wrap: wrap; }
+  .card .cd-el { padding: 0 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--el) 55%, transparent); color: var(--el); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .card .cd-el.weak { background: color-mix(in srgb, var(--el) 22%, transparent); color: #fff; }
+  .card .cd-el.changed { border-style: dashed; }
+  .card .cd-weak { color: #8ef0a4; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .cd-msg { color: #ffb0a6; font-weight: 500; }
+  .card .st-line { margin-top: 1px; }
+
+  /* Active states (log): the ally in turn and the foes */
+  .states { display: flex; flex-direction: column; gap: 3px; width: var(--panel-w); opacity: var(--hud-opacity); }
+  .states[hidden] { display: none; }
+  .st-line { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+  .st-who {
+    font: 600 calc(9px * var(--font-scale)) / 1.2 "IBM Plex Mono", Consolas, monospace;
+    color: #9fb3bb; text-transform: uppercase; letter-spacing: 0.06em; margin-right: 2px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .st-chip {
+    padding: 1px 6px; border-radius: 999px; white-space: nowrap;
+    background: rgba(12, 16, 20, 0.88); border: 1px solid rgba(var(--td-rgb), 0.45);
+    font: 600 calc(10px * var(--font-scale)) / 1.4 "IBM Plex Sans", system-ui, sans-serif; color: #e6eef2;
+  }
+  .st-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 1px; }
+  .st-chip img { width: calc(15px * var(--icon-scale, 1)); height: calc(15px * var(--icon-scale, 1)); border-radius: 50%; object-fit: cover; }
+  .st-ini {
+    width: calc(15px * var(--icon-scale, 1)); height: calc(15px * var(--icon-scale, 1)); border-radius: 50%;
+    display: inline-grid; place-items: center; font-style: normal; font-size: 0.8em;
+    background: rgba(var(--td-rgb), 0.35); color: #fff;
+  }
+  .st-chip b { color: rgb(var(--td-light)); margin-left: 1px; font-variant-numeric: tabular-nums; }
+  .st-chip.ended { border-color: rgba(255, 110, 96, 0.8); color: #ffb0a6; padding: 1px 6px; animation: st-ended 6s ease-out forwards; }
+  @keyframes st-ended { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+  .st-line.foe .st-chip { border-color: rgba(255, 110, 96, 0.6); }
+  .st-line.foe .st-chip b { color: #ffb0a6; }
 
   /* Floating spell combo strip */
   .combo-strip {
@@ -406,9 +475,12 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     <span id="drag" class="drag" title="Arrastrar HUD">⋮⋮</span>
     <span class="sep"></span>
     <button id="btn-mode" class="pill" title="Alternar Turno / Combate">Turno</button>
-    <button id="btn-preset" class="pill" title="Cambiar vista: Simple / Cómoda / Completa">Cómoda</button>
     <button id="btn-side" class="pill" title="Luchadores en la lista: Aliados / Enemigos / Todos">Aliados</button>
-    <button id="btn-recap" class="pill" title="Abrir Recap en Elioscope">Recap</button>
+    <span class="sep"></span>
+    <button id="btn-preset" class="pill" title="Qué se ve: Simple / Cómoda / Completa (la Completa incluye las barras de daño)">Cómoda</button>
+    <button id="btn-layout" class="pill" title="Diseño: Compacto o Clásico (como antes: chips, nombres de estados y dos filas de hechizos)">Compacto</button>
+    <button id="btn-card" class="pill ico" title="Leer la tarjeta del enemigo (también se lee sola con clic derecho en combate)" aria-label="Leer tarjeta">▣</button>
+    <button id="btn-recap" class="pill ico" title="Abrir el Recap en Elioscope" aria-label="Abrir Recap">☰</button>
   </div>
 
   <div class="lead-row">
@@ -444,15 +516,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   </div>
 
   <div id="el-strip" class="el-strip" hidden></div>
-  <div id="split" class="split-row" hidden>
-    <div class="split-chip grow" title="Directo: daño de los hechizos lanzados. Indirecto: sangrados, venenos, glifos, balizas y pasivas, también los que golpean después del turno.">
-      <span>Dir <b id="val-direct">0</b></span>
-      <span class="ind">Ind <b id="val-indirect">0</b></span>
-    </div>
-    <div id="prev-chip" class="split-chip prev" title="Daño total del turno anterior, con lo que golpeó al inicio del turno enemigo">
-      <span>Ant.</span><b id="val-prev">0</b>
-    </div>
-  </div>
+  <span id="split" class="k1-sub" hidden title="Dir (directo): daño de los hechizos lanzados. Ind (indirecto): sangrados, venenos, glifos, balizas y pasivas, también los que golpean después del turno. Ant.: total del turno anterior.">
+        <span>Dir <b id="val-direct">0</b></span>
+        <span class="ind">Ind <b id="val-indirect">0</b></span>
+        <span id="prev-chip" class="prev">Ant. <b id="val-prev">0</b></span>
+      </span>
+  <div id="card" class="card" hidden></div>
+  <div id="states" class="states" hidden></div>
   <div id="combo" class="combo-strip" hidden></div>
   <div id="meter" class="meter-list" hidden></div>
   <div id="spell-tip" class="spell-tip" hidden></div>
@@ -481,6 +551,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const spellTip = document.getElementById('spell-tip');
   const elStrip = document.getElementById('el-strip');
   const splitEl = document.getElementById('split');
+  const statesEl = document.getElementById('states');
   const valDirect = document.getElementById('val-direct');
   const valIndirect = document.getElementById('val-indirect');
   const prevChip = document.getElementById('prev-chip');
@@ -490,6 +561,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
+  const btnLayout = document.getElementById('btn-layout');
+  const btnCard = document.getElementById('btn-card');
+  const cardEl = document.getElementById('card');
+  let cardClosedAt = 0;
   const btnSide = document.getElementById('btn-side');
   const SIDE_NAMES = { allies: 'Aliados', enemies: 'Enemigos', all: 'Todos' };
   const sideOf = () => SIDE_NAMES[cfg.hudSide] ? cfg.hudSide : (cfg.onlyAllies === false ? 'all' : 'allies');
@@ -514,6 +589,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     showMeter: false,
     showHeals: true,
     showArmor: true,
+    showStates: true,
     onlyAllies: true,
     hudSide: null,
     hudOpacity: 0.94,
@@ -556,7 +632,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   function reportGeometry() {
     if (!isIngame) return;
     // With a size chosen by resizing, the window keeps it and the content flows inside.
-    if (!isSized()) {
+    if (isSized()) {
+      // The spell card may need more height than the chosen size: grow while it shows.
+      const need = spellTip.hidden ? 0 : Math.ceil(spellTip.getBoundingClientRect().bottom) + 6;
+      hudCall('/hud/size?grow=1&w=160&h=' + Math.max(60, need));
+    } else {
       const rect = root.getBoundingClientRect();
       // The spell card floats over the content, so it may reach below the root.
       const bottom = spellTip.hidden ? rect.bottom : Math.max(rect.bottom, spellTip.getBoundingClientRect().bottom);
@@ -587,6 +667,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
 
   function render() {
+    const classic = cfg.hudLayout === 'classic';
+    document.body.classList.toggle('classic', classic);
     // Over the game, say why the counter is still empty instead of showing a bare zero.
     const reader = latestSnapshot && latestSnapshot.reader;
     const showNote = Boolean(isIngame && reader && reader.status !== 'receiving' && reader.message);
@@ -604,6 +686,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const presetNames = { simple: 'Simple', comfortable: 'Cómoda', complete: 'Completa' };
     const isTurnMode = cfg.counterMode === 'turn';
     btnPreset.textContent = presetNames[cfg.hudPreset] || 'Cómoda';
+    btnLayout.textContent = classic ? 'Clásico' : 'Compacto';
     btnMode.textContent = isTurnMode ? 'Turno' : 'Combate';
     btnMode.classList.toggle('on', isTurnMode);
 
@@ -629,9 +712,16 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const attributed = !fight
       ? 0
       : isTurnMode
-        ? (latestSnapshot.turnDamage || (activeFighter ? activeFighter.lastTurnDamage : 0) || 0)
+        // The fighter's last turn includes what ticked after it (bleeds at the start
+        // of the enemy turn), so the counter always equals Dir + Ind.
+        ? ((activeFighter && activeFighter.name === latestSnapshot.turnOwner
+              ? activeFighter.lastTurnDamage
+              : latestSnapshot.turnDamage) || 0)
         : (fight.totalDamage || 0);
-    const useObserved = !!fight && attributed === 0 && fight.totalDamage === 0 && fight.observedDamage > 0;
+    // "Observed" (every hit, also on allies) is only a fallback when the app opened
+    // mid-fight and doesn't know who the allies are; otherwise enemy hits on allies
+    // would show as our damage.
+    const useObserved = !!fight && !(fight.allyCount > 0) && attributed === 0 && fight.totalDamage === 0 && fight.observedDamage > 0;
     const val = useObserved ? fight.observedDamage : attributed;
     const tagBase = useObserved ? 'Daño observado' : isTurnMode ? (turnActive ? 'Turno' : 'Últ. turno') : 'Combate';
     k1Tag.textContent = isTurnMode && !useObserved && activeFighter ? tagBase + ' · ' + activeFighter.name : tagBase;
@@ -686,12 +776,12 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 
     // Floating spell combo strip
     // A wider HUD shows more spells: as many as fit in two rows.
-    let castLimit = 6;
+    let castLimit = classic ? 6 : 7;
     if (isIngame && isSized()) {
       const scale = cfg.hudScale ?? 1.0;
       const pitch = (36 * (cfg.hudIconScale ?? 1.0) + 5) * scale;
       const perRow = Math.max(1, Math.floor((window.innerWidth - 8 * scale) / pitch));
-      castLimit = Math.min(16, perRow * 2);
+      castLimit = classic ? Math.min(16, perRow * 2) : Math.min(12, perRow);
     }
     const casts = recentCasts.slice(-castLimit);
     if (cfg.showCombo && casts.length > 0) {
@@ -709,13 +799,18 @@ pub const HUD_HTML: &str = r#"<!doctype html>
           img.src = c.icon;
           img.alt = c.spell || '';
           img.referrerPolicy = 'no-referrer';
-          img.onerror = () => {
+          const fallback = () => {
+            if (!img.isConnected) return;
             img.remove();
             const fb = document.createElement('span');
             fb.className = 'cast-fb';
             fb.textContent = (c.spell || '?').slice(0, 2).toUpperCase();
             tile.appendChild(fb);
           };
+          img.onerror = fallback;
+          // Some icons load as an empty picture: show the initials instead of a blank tile.
+          img.onload = () => { if (img.naturalWidth < 4) fallback(); };
+          tile.title = c.spell || '';
           tile.appendChild(img);
         } else {
           const fb = document.createElement('span');
@@ -808,6 +903,177 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     prevChip.hidden = !isTurnMode || prev === 0;
     valPrev.textContent = fmt.format(prev);
 
+    // States as icons with their level; the name is in the tooltip.
+    const allStates = fight && Array.isArray(fight.states) ? fight.states : [];
+    const showStates = cfg.hudPreset !== 'simple' && cfg.showStates !== false;
+    const stateChip = (st) => {
+      const chip = document.createElement('span');
+      chip.className = 'st-chip';
+      chip.title = st.name + ' · nivel ' + st.level + (st.source ? ' · ' + st.source : '');
+      if (st.icon) {
+        const img = document.createElement('img');
+        img.src = st.icon;
+        img.alt = '';
+        img.onerror = () => { img.replaceWith(Object.assign(document.createElement('i'), { className: 'st-ini', textContent: st.name.charAt(0) })); };
+        chip.appendChild(img);
+      } else {
+        const ini = document.createElement('i');
+        ini.className = 'st-ini';
+        ini.textContent = st.name.charAt(0);
+        chip.appendChild(ini);
+      }
+      if (classic) {
+        const label = document.createElement('span');
+        label.className = 'st-name';
+        label.textContent = st.name;
+        chip.appendChild(label);
+      }
+      if (st.level > 0) {
+        const b = document.createElement('b');
+        b.textContent = st.level >= 1000 ? Math.round(st.level / 1000) + 'k' : String(st.level);
+        chip.appendChild(b);
+      }
+      return chip;
+    };
+    const stateLine = (who, list, foe) => {
+      const line = document.createElement('div');
+      line.className = 'st-line' + (foe ? ' foe' : '');
+      if (who) {
+        const label = document.createElement('span');
+        label.className = 'st-who';
+        label.textContent = who;
+        label.title = who;
+        line.appendChild(label);
+      }
+      for (const st of list.slice(0, 10)) line.appendChild(stateChip(st));
+      return line;
+    };
+
+    // Enemy card (right click in a fight, or the button), compact.
+    const ec = latestSnapshot && latestSnapshot.enemyCard;
+    const c = ec && ec.card;
+    const cardName = c && ec.status !== 'reading' ? c.name : null;
+    cardEl.innerHTML = '';
+    if (ec && ec.status && (ec.status === 'reading' || !cardClosedAt || (ec.readAt || 0) > cardClosedAt)) {
+      const names = { fire: 'Fuego', water: 'Agua', earth: 'Tierra', air: 'Aire' };
+      const head = document.createElement('div');
+      head.className = 'cd-head';
+      const nm = document.createElement('span');
+      nm.className = 'cd-name';
+      nm.textContent = ec.status === 'reading' ? 'Leyendo tarjeta…' : (c ? c.name + (c.level ? ' · ' + c.level : '') : 'Tarjeta');
+      nm.title = 'Se lee sola al hacer clic derecho sobre un luchador en combate';
+      head.appendChild(nm);
+      if (c && ec.status !== 'reading') {
+        const st = document.createElement('span');
+        st.className = 'cd-stats';
+        st.textContent = [c.ap ? c.ap[0] + ' PA' : null, c.mp ? c.mp[0] + ' PM' : null].filter(Boolean).join(' · ');
+        head.appendChild(st);
+      }
+      const x = document.createElement('span');
+      x.className = 'cd-x';
+      x.textContent = '×';
+      x.title = 'Ocultar';
+      x.addEventListener('click', () => { cardClosedAt = Date.now(); render(); });
+      head.appendChild(x);
+      cardEl.appendChild(head);
+      if (ec.status === 'error' && ec.message) {
+        const m = document.createElement('div');
+        m.className = 'cd-msg';
+        m.textContent = ec.message;
+        cardEl.appendChild(m);
+      }
+      if (c && ec.status !== 'reading') {
+        // Live values: the card is a picture at reading time; the log says what came after.
+        const sameFight = fight && String(fight.id) === String(ec.fightId);
+        const foeTotal = sameFight ? (fight.foeTotals || []).find((f) => f.name === c.name) : null;
+        const dmgSince = foeTotal && typeof c.damageAtRead === 'number' ? Math.max(0, foeTotal.damage - c.damageAtRead) : 0;
+        const changes = sameFight ? (fight.resistChanges || []).slice(c.resistChangesAtRead || 0).filter((ch) => ch.target === c.name) : [];
+        if (c.hpMax) {
+          const hpNow = Math.max(0, (c.hp || 0) - dmgSince);
+          const bar = document.createElement('div');
+          bar.className = 'cd-hp';
+          bar.title = 'PdV ' + fmt.format(hpNow) + ' / ' + fmt.format(c.hpMax)
+            + (dmgSince ? ' · leído ' + fmt.format(c.hp || 0) + ', menos ' + fmt.format(dmgSince) + ' de daño desde entonces (no cuenta curas ni robos de vida)' : '');
+          const fill = document.createElement('i');
+          fill.style.width = Math.max(0, Math.min(100, hpNow * 100 / c.hpMax)) + '%';
+          bar.appendChild(fill);
+          const t = document.createElement('span');
+          t.textContent = (dmgSince ? '≈ ' : '') + fmt.format(hpNow);
+          bar.appendChild(t);
+          cardEl.appendChild(bar);
+        }
+        const res = (c.resistances || []).map((r) => {
+          let flat = r.flat;
+          for (const ch of changes) if (ch.element === 'all' || ch.element === r.element) flat += ch.amount;
+          return { element: r.element, flat, base: r.flat, percent: Math.round((1 - Math.pow(0.8, flat / 100)) * 100) };
+        });
+        const low = res.length === 4 ? Math.min(...res.map((r) => r.percent)) : null;
+        const weak = new Set(low !== null && res.some((r) => r.percent !== low) ? res.filter((r) => r.percent === low).map((r) => r.element) : []);
+        const row = document.createElement('div');
+        row.className = 'cd-res';
+        for (const r of res) {
+          const changed = r.flat !== r.base;
+          const span = document.createElement('span');
+          span.className = 'cd-el' + (weak.has(r.element) ? ' weak' : '') + (changed ? ' changed' : '');
+          span.style.setProperty('--el', EL_COLORS[r.element] || '#a6bac4');
+          span.title = (names[r.element] || r.element) + ': ' + r.percent + '% de resistencia (' + r.flat + ')'
+            + (changed ? ' · en la tarjeta ' + r.base + ', cambios del registro ' + (r.flat - r.base > 0 ? '+' : '') + (r.flat - r.base) + '. El registro no avisa cuando un debuff termina.' : '');
+          span.textContent = (changed ? '≈' : '') + (names[r.element] || r.element).slice(0, 3) + ' ' + r.percent + '%';
+          row.appendChild(span);
+        }
+        if (row.childElementCount) cardEl.appendChild(row);
+        // Element advice: your spells of the element it resists least.
+        if (weak.size) {
+          const me = fighters.find((f) => f.local && f.isAlly) || (activeFighter && activeFighter.isAlly ? activeFighter : null);
+          const byElement = {};
+          for (const t of (me && me.turns) || []) {
+            for (const sp of t.spells || []) {
+              let best = null, bestAmt = 0;
+              const perEl = {};
+              for (const h of sp.hits || []) perEl[h.element] = (perEl[h.element] || 0) + (h.amount || 0);
+              for (const [el, amt] of Object.entries(perEl)) if (amt > bestAmt) { best = el; bestAmt = amt; }
+              if (best && weak.has(best)) byElement[sp.name] = (byElement[sp.name] || 0) + bestAmt;
+            }
+          }
+          const tips = Object.entries(byElement).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n);
+          const w = document.createElement('div');
+          w.className = 'cd-weak';
+          w.textContent = 'Débil a ' + [...weak].map((e) => names[e] || e).join(', ') + (tips.length ? ' → ' + tips.join(', ') : '');
+          cardEl.appendChild(w);
+        }
+        // Its states, inside the card.
+        const its = showStates ? allStates.filter((st) => st.fighter === c.name) : [];
+        if (its.length) cardEl.appendChild(stateLine(null, its, true));
+      }
+    }
+    cardEl.hidden = cardEl.childElementCount === 0;
+
+    // States of the ally in turn, and of one foe that has no card open.
+    statesEl.innerHTML = '';
+    if (showStates) {
+      if (activeFighter) {
+        const mine = allStates.filter((st) => st.fighter === activeFighter.name);
+        // A state of an ally that just ended shows for a few seconds, crossed out.
+        const ended = (fight.endedStates || []).filter((st) => st.isAlly && Date.now() - st.at < 6000
+          && (st.fighter === activeFighter.name || fighters.some((f) => f.local && f.name === st.fighter)));
+        if (mine.length || ended.length) {
+          const line = stateLine(null, mine, !activeFighter.isAlly);
+          for (const st of ended) {
+            const chip = document.createElement('span');
+            chip.className = 'st-chip ended';
+            chip.title = st.name + ' terminó (' + st.fighter + ')';
+            chip.textContent = '✕ ' + st.name;
+            line.appendChild(chip);
+          }
+          statesEl.appendChild(line);
+          if (ended.length) setTimeout(render, 6100);
+        }
+      }
+      const foe = [...new Set(allStates.filter((st) => !st.isAlly && st.fighter !== cardName).map((st) => st.fighter))][0];
+      if (foe) statesEl.appendChild(stateLine(foe, allStates.filter((st) => st.fighter === foe), true));
+    }
+    statesEl.hidden = statesEl.childElementCount === 0;
+
     // Coherent vibrant elemental bar (Turn vs Fight)
     const els = !fight
       ? []
@@ -829,7 +1095,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     }
 
     // Coherent floating team bars (Turn damage vs Fight damage!)
-    if (cfg.showMeter && listedSorted.length > 0) {
+    if (cfg.showMeter && (classic ? listedSorted.length > 0 : listedSorted.some((x) => rowValue(x) > 0))) {
       meterEl.hidden = false;
       meterEl.innerHTML = '';
       const head = document.createElement('div');
@@ -840,7 +1106,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       meterEl.appendChild(head);
       const maxVal = Math.max(1, rowValue(listedSorted[0]) || 1);
       const sumVal = Math.max(1, listedSorted.reduce((s, f) => s + rowValue(f), 0));
-      for (const f of listedSorted.slice(0, isIngame && isSized() ? 12 : 6)) {
+      for (const f of listedSorted.filter((x) => classic || rowValue(x) > 0).slice(0, isIngame && isSized() ? 12 : 6)) {
         const v = rowValue(f);
         const pct = sumVal > 0 ? Math.round((v / sumVal) * 100) : 0;
         const w = v > 0 ? Math.max(4, Math.round((v / maxVal) * 100)) : 0;
@@ -914,6 +1180,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     hudCall('/hud/preset?name=' + next);
   });
   btnRecap.addEventListener('click', () => hudCall('/hud/recap'));
+  btnLayout.addEventListener('click', () => {
+    hudCall('/hud/layout?name=' + (cfg.hudLayout === 'classic' ? 'compact' : 'classic'));
+  });
+  btnCard.addEventListener('click', () => { cardClosedAt = 0; hudCall('/hud/card'); });
   btnSide.addEventListener('click', () => {
     const order = ['allies', 'enemies', 'all'];
     hudCall('/hud/side?name=' + order[(order.indexOf(sideOf()) + 1) % order.length]);

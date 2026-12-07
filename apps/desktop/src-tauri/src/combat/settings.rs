@@ -21,12 +21,19 @@ pub struct CombatSettings {
     pub auto_hide_seconds: u32,
     /// "simple" | "comfortable" | "complete"
     pub hud_preset: String,
+    /// "compact" (one line for Dir/Ind, icon states, one spell row) | "classic"
+    /// (chips, named states, two spell rows, every fighter in the list).
+    pub hud_layout: String,
     /// "turn" | "fight"
     pub counter_mode: String,
     pub show_combo: bool,
     pub show_meter: bool,
     pub show_heals: bool,
     pub show_armor: bool,
+    /// Active states (with icons) of the ally in turn and the foes, in the HUD.
+    pub show_states: bool,
+    /// Read the enemy card on its own after a right click in a fight.
+    pub auto_enemy_card: bool,
     pub only_allies: bool,
     /// Fighters listed in the HUD meter: "allies" | "enemies" | "all".
     /// `None` keeps following `only_allies` (settings saved before 0.1.7).
@@ -46,6 +53,9 @@ pub struct CombatSettings {
     pub obs_port: u16,
     /// "cloud" | "local"
     pub icon_mode: String,
+    /// Characters marked as female: the log doesn't say the sex, so the player
+    /// picks it once and the class portrait follows.
+    pub female_characters: Vec<String>,
 }
 
 impl Default for CombatSettings {
@@ -58,11 +68,14 @@ impl Default for CombatSettings {
             auto_hide_out_of_combat: true,
             auto_hide_seconds: 10,
             hud_preset: "comfortable".to_string(),
+            hud_layout: "compact".to_string(),
             counter_mode: "turn".to_string(),
             show_combo: true,
             show_meter: false,
             show_heals: true,
             show_armor: true,
+            show_states: true,
+            auto_enemy_card: true,
             only_allies: true,
             hud_side: None,
             hud_opacity: 0.92,
@@ -76,6 +89,7 @@ impl Default for CombatSettings {
             obs_enabled: true,
             obs_port: 17420,
             icon_mode: "cloud".to_string(),
+            female_characters: Vec::new(),
         }
     }
 }
@@ -135,6 +149,7 @@ impl SettingsStore {
         next.hud_y = self.settings.hud_y;
         next.hud_width = self.settings.hud_width;
         next.hud_height = self.settings.hud_height;
+        next.female_characters = self.settings.female_characters.clone();
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
@@ -154,11 +169,24 @@ impl SettingsStore {
         if let Some(side) = self.settings.hud_side.as_deref() {
             self.settings.only_allies = side == "allies";
         }
+        if self.settings.hud_layout != "classic" {
+            self.settings.hud_layout = "compact".to_string();
+        }
         if self.settings.counter_mode != "turn" {
             self.settings.counter_mode = "fight".to_string();
         }
         let _ = self.persist();
         self.settings.clone()
+    }
+
+    pub fn set_character_female(&mut self, name: &str, female: bool) {
+        let list = &mut self.settings.female_characters;
+        list.retain(|n| n != name);
+        if female {
+            list.push(name.to_string());
+            list.sort();
+        }
+        let _ = self.persist();
     }
 
     pub fn set_log_directory(&mut self, directory: Option<PathBuf>) -> Result<(), String> {

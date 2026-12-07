@@ -201,6 +201,14 @@ struct FightRecord {
     fighters: Vec<(String, FighterRecord)>,
     foes: HashMap<String, u64>,
     effect_owners: HashMap<String, String>,
+    /// Active states with a level, by fighter: (fighter, state, level, source passive).
+    states: Vec<(String, String, u32, Option<String>)>,
+    /// Resistance changes on foes, in order: (target, element or "all", flat amount).
+    resist_changes: Vec<(String, String, i64)>,
+    /// Last states that ended: (fighter, state, wall-clock ms), for a short alert.
+    ended_states: Vec<(String, String, i64)>,
+    /// Activations of passives and effects, by fighter: (fighter, effect, count).
+    procs: Vec<(String, String, u32)>,
     loot: Vec<(String, u64)>,
     kamas: u64,
 }
@@ -227,9 +235,28 @@ pub struct FightRecorder {
     next_id: u64,
     unseen: HashSet<u64>,
     changed: bool,
+    /// State → spell or passive that applied it, seen since the last take.
+    learned_state_spells: Vec<(String, String)>,
 }
 
 impl FightRecorder {
+    /// Last spell the fighter cast in the fight in progress.
+    pub fn last_spell(&self, fighter: &str) -> Option<String> {
+        let fight = self.current.as_ref()?;
+        let (_, record) = fight.fighters.iter().find(|(name, _)| name == fighter)?;
+        record.turns.last()?.spells.last().map(|s| s.name.clone())
+    }
+
+    pub fn learn_state_spell(&mut self, state: &str, spell: &str) {
+        if state != spell {
+            self.learned_state_spells.push((state.to_string(), spell.to_string()));
+        }
+    }
+
+    pub fn take_learned_state_spells(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.learned_state_spells)
+    }
+
     pub fn set_clock(&mut self, ms_since_midnight: Option<i64>) {
         if ms_since_midnight.is_some() {
             self.clock = ms_since_midnight;
@@ -258,6 +285,10 @@ impl FightRecorder {
                 fighters: Vec::new(),
                 foes: HashMap::new(),
                 effect_owners: HashMap::new(),
+                states: Vec::new(),
+                ended_states: Vec::new(),
+                resist_changes: Vec::new(),
+                procs: Vec::new(),
                 loot: Vec::new(),
                 kamas: 0,
             });
@@ -326,6 +357,50 @@ impl FightRecorder {
                 name: name.to_string(),
                 passed,
             });
+        }
+        self.changed = true;
+    }
+
+    /// A state with a level shows up or changes level on a fighter.
+    pub fn set_state(&mut self, fighter: &str, state: &str, level: u32, source: Option<&str>) {
+        let fight = self.fight();
+        match fight.states.iter_mut().find(|(f, s, _, _)| f == fighter && s == state) {
+            Some(entry) => {
+                entry.2 = level;
+                if source.is_some() {
+                    entry.3 = source.map(str::to_string);
+                }
+            }
+            None => fight.states.push((
+                fighter.to_string(),
+                state.to_string(),
+                level,
+                source.map(str::to_string),
+            )),
+        }
+        self.changed = true;
+    }
+
+    pub fn end_state(&mut self, fighter: &str, state: &str) {
+        if let Some(fight) = self.current.as_mut() {
+            let before = fight.states.len();
+            fight.states.retain(|(f, s, _, _)| !(f == fighter && s == state));
+            if fight.states.len() != before {
+                self.changed = true;
+                fight.ended_states.push((fighter.to_string(), state.to_string(), now_ms()));
+                if fight.ended_states.len() > 6 {
+                    fight.ended_states.remove(0);
+                }
+            }
+        }
+    }
+
+    /// One activation of a passive or effect for this fighter.
+    pub fn add_proc(&mut self, fighter: &str, effect: &str) {
+        let fight = self.fight();
+        match fight.procs.iter_mut().find(|(f, e, _)| f == fighter && e == effect) {
+            Some(entry) => entry.2 += 1,
+            None => fight.procs.push((fighter.to_string(), effect.to_string(), 1)),
         }
         self.changed = true;
     }
@@ -410,18 +485,23 @@ impl FightRecorder {
             target: target.to_string(),
             blocked: tags.blocked,
         };
+        // Direct only when the hit comes from the spell just cast: no tag, or the
+        // tag of that spell. A beacon, glyph or trap placed earlier (Ocra's
+        // `Baliza de Contacto`) is indirect even if its spell was cast this turn.
+        let last = turn.spells.len().checked_sub(1);
         let spell_index = match &tags.source {
-            Some(source) => turn.spells.iter().rposition(|s| &s.name == source),
-            None => turn.spells.len().checked_sub(1),
+            Some(source) => last.filter(|&i| &turn.spells[i].name == source),
+            None => last,
         };
         match spell_index {
             Some(index) => turn.spells[index].hits.push(hit),
-            None => add_to_el(
-                &mut turn.others,
-                tags.source.unwrap_or_else(|| "Otros".to_string()),
-                amount,
-                tags.element,
-            ),
+            None => {
+                let label = tags.source.unwrap_or_else(|| "Otros".to_string());
+                add_to_el(&mut turn.others, label.clone(), amount, tags.element);
+                if target_is_foe {
+                    self.add_proc(fighter, &label);
+                }
+            }
         }
         self.changed = true;
     }
@@ -449,7 +529,8 @@ impl FightRecorder {
             Some(turn) => &mut turn.others,
             None => &mut record.damage_outside,
         };
-        add_to_el(bucket, label, amount, tags.element);
+        add_to_el(bucket, label.clone(), amount, tags.element);
+        self.add_proc(fighter, &label);
         self.changed = true;
     }
 
@@ -656,6 +737,22 @@ impl FightRecorder {
     }
 
     /// Id of the fight in progress, if any.
+    pub fn resist_change(&mut self, target: &str, element: &str, amount: i64) {
+        let fight = self.fight();
+        fight.resist_changes.push((target.to_string(), element.to_string(), amount));
+        self.changed = true;
+    }
+
+    /// Damage the allies did to this foe (by name) in the fight in progress.
+    pub fn foe_damage(&self, name: &str) -> u64 {
+        self.current.as_ref().and_then(|f| f.foes.get(name).copied()).unwrap_or(0)
+    }
+
+    /// How many resistance changes the fight in progress has, to apply only later ones.
+    pub fn resist_change_count(&self) -> usize {
+        self.current.as_ref().map_or(0, |f| f.resist_changes.len())
+    }
+
     pub fn current_fight_id(&self) -> Option<u64> {
         self.current.as_ref().map(|fight| fight.id)
     }
@@ -719,7 +816,7 @@ fn serialize_fight(
         let class_key = breed_id.and_then(IconCatalog::class_key_of_breed);
         let class_icon = breed_id.and_then(|id| icons.breed_icon_url(id, prefer_local, local_base));
         let portrait = match breed_id {
-            Some(id) => icons.portrait_url(id, local_base),
+            Some(id) => icons.portrait_url(id, name, local_base),
             None => monster_icon(name),
         };
 
@@ -831,6 +928,25 @@ fn serialize_fight(
         }
 
         let prev_turn = record.turns.len().checked_sub(2).map(|i| &record.turns[i]);
+        // Passives and effects: how many times each fired and the damage it did.
+        let mut effects: Vec<(String, u32, u64)> = fight
+            .procs
+            .iter()
+            .filter(|(f, _, _)| f == name)
+            .map(|(_, e, n)| (e.clone(), *n, 0))
+            .collect();
+        for (label, amount, _) in record
+            .turns
+            .iter()
+            .flat_map(|t| &t.others)
+            .chain(&record.damage_outside)
+        {
+            match effects.iter_mut().find(|(e, _, _)| e == label) {
+                Some(entry) => entry.2 += amount,
+                None => effects.push((label.clone(), 0, *amount)),
+            }
+        }
+        effects.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
         // Compute latest-turn breakdown for coherent HUD Turn mode
         let mut lt_damage: u64 = 0;
         let mut lt_healing: u64 = 0;
@@ -878,6 +994,7 @@ fn serialize_fight(
             "classKey": class_key,
             "classIcon": class_icon,
             "portrait": portrait,
+            "female": icons.is_female(name),
             "damage": f_damage,
             "healing": f_healing,
             "armor": f_armor,
@@ -891,6 +1008,12 @@ fn serialize_fight(
             "prevTurnDirect": prev_turn.map_or(0, TurnRecord::direct),
             "prevTurnIndirect": prev_turn.map_or(0, TurnRecord::indirect),
             "prevTurnDamage": prev_turn.map_or(0, |t| t.direct() + t.indirect()),
+            "effects": effects.iter().map(|(e, n, d)| json!({
+                "name": e,
+                "count": n,
+                "damage": d,
+                "icon": icons.effect_icon_url(breed_id, e, prefer_local, local_base),
+            })).collect::<Vec<_>>(),
             "damageDirect": record.turns.iter().map(TurnRecord::direct).sum::<u64>(),
             "damageIndirect": record.turns.iter().map(TurnRecord::indirect).sum::<u64>()
                 + record.damage_outside.iter().map(|(_, a, _)| a).sum::<u64>(),
@@ -918,7 +1041,8 @@ fn serialize_fight(
                 "breedId": breed_id,
                 "classKey": IconCatalog::class_key_of_breed(breed_id),
                 "classIcon": icons.breed_icon_url(breed_id, prefer_local, local_base),
-                "portrait": icons.portrait_url(breed_id, local_base),
+                "portrait": icons.portrait_url(breed_id, ally_name, local_base),
+                "female": icons.is_female(ally_name),
                 "damage": 0,
                 "healing": 0,
                 "armor": 0,
@@ -977,6 +1101,7 @@ fn serialize_fight(
         "isNew": unseen.contains(&fight.id),
         "totalDamage": total_damage,
         "observedDamage": fight.observed_damage,
+        "allyCount": fight.allies.len(),
         "totalHealing": total_healing,
         "totalArmor": total_armor,
         "totalXp": total_xp,
@@ -985,6 +1110,26 @@ fn serialize_fight(
         "foes": foe_names,
         "foeTotals": foes.iter().map(|(n, amt)| json!({ "name": n, "damage": amt, "icon": monster_icon(n) })).collect::<Vec<_>>(),
         "enemies": fight.enemies.iter().map(|e| json!({ "name": e.name, "breedId": e.breed_id, "count": e.count, "icon": icons.monster_icon_url(e.breed_id) })).collect::<Vec<_>>(),
+        "resistChanges": fight.resist_changes.iter().map(|(t, e, a)| json!({ "target": t, "element": e, "amount": a })).collect::<Vec<_>>(),
+        "endedStates": fight.ended_states.iter().map(|(f, s, at)| json!({
+            "fighter": f,
+            "isAlly": fight.allies.contains_key(f),
+            "name": s,
+            "at": at,
+        })).collect::<Vec<_>>(),
+        "states": fight.states.iter().map(|(f, s, level, source)| json!({
+            "fighter": f,
+            "isAlly": fight.allies.contains_key(f),
+            "name": s,
+            "level": level,
+            "source": source,
+            // Game state icon, else a spell with that name, else the passive or
+            // spell that applied it (from the line, or learned from earlier fights).
+            "icon": icons.state_icon_url(s, local_base)
+                .or_else(|| icons.effect_icon_url(fight.allies.get(f).copied(), s, prefer_local, local_base))
+                .or_else(|| source.as_deref().and_then(|src| icons.effect_icon_url(None, src, prefer_local, local_base)))
+                .or_else(|| icons.learned_state_spell(s).and_then(|src| icons.effect_icon_url(None, &src, prefer_local, local_base))),
+        })).collect::<Vec<_>>(),
         "mobCount": total_mob_count,
         "waves": fight.waves,
         "challenges": fight.challenges.iter().map(|c| json!({ "name": c.name, "passed": c.passed })).collect::<Vec<_>>(),

@@ -35,12 +35,18 @@ pub struct HudRect {
 pub enum HudRequest {
     ControlsRect(Option<HudRect>),
     ComboRect(Vec<HudRect>),
-    Size { width: f64, height: f64 },
+    /// `grow`: with a size chosen by resizing, grow past it for a while
+    /// (the spell card) instead of being ignored.
+    Size { width: f64, height: f64, grow: bool },
     CounterMode(String),
     Preset(String),
     Side(String),
+    /// "compact" | "classic"
+    Layout(String),
     Drag,
     Recap,
+    /// Read the enemy card shown in the Wakfu window.
+    Card,
     GripRect(Option<HudRect>),
     Resize,
     ResizeReset,
@@ -301,14 +307,20 @@ async fn handle_connection(
                 }
             }
             "/hud/recap" => Some(HudRequest::Recap),
+            "/hud/card" => Some(HudRequest::Card),
             "/hud/counter" => param(query, "mode").map(HudRequest::CounterMode),
             "/hud/preset" => param(query, "name").map(HudRequest::Preset),
             "/hud/side" => param(query, "name").map(HudRequest::Side),
+            "/hud/layout" => param(query, "name").map(HudRequest::Layout),
             "/hud/size" => {
                 let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
                 let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());
                 match (w, h) {
-                    (Some(width), Some(height)) => Some(HudRequest::Size { width, height }),
+                    (Some(width), Some(height)) => Some(HudRequest::Size {
+                        width,
+                        height,
+                        grow: param(query, "grow").is_some(),
+                    }),
                     _ => None,
                 }
             }

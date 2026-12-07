@@ -61,6 +61,10 @@ pub struct IconCatalog {
     cache_dir: PathBuf,
     /// Monster pictures and class portraits read from the local Wakfu install.
     game: RwLock<GameAssets>,
+    /// Characters whose portrait is the female one.
+    female: RwLock<std::collections::HashSet<String>>,
+    /// State → spell that applied it, learned from the log (`state-spells.json`).
+    state_spells: RwLock<HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,8 +144,15 @@ impl IconCatalog {
             global: raw_spells.global,
             items,
             descriptions,
-            cache_dir,
             game: RwLock::new(GameAssets::default()),
+            female: RwLock::new(Default::default()),
+            state_spells: RwLock::new(
+                fs::read_to_string(cache_dir.join("state-spells.json"))
+                    .ok()
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default(),
+            ),
+            cache_dir,
         }
     }
 
@@ -163,14 +174,68 @@ impl IconCatalog {
     }
 
     /// Round class face of the class selection screen, served by the local server.
-    pub fn portrait_url(&self, breed_id: u32, local_base: Option<&str>) -> Option<String> {
+    /// The file is `<breed * 10 + sex>.png`, as in the game (0 male, 1 female).
+    pub fn portrait_url(&self, breed_id: u32, name: &str, local_base: Option<&str>) -> Option<String> {
         let base = local_base?;
         Self::class_key_of_breed(breed_id)?;
+        let code = breed_id * 10 + u32::from(self.is_female(name));
         self.game
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .has_portraits()
-            .then(|| format!("{base}/icons/portrait/{breed_id}.png"))
+            .then(|| format!("{base}/icons/portrait/{code}.png"))
+    }
+
+    /// Icon of a state (by its name in the log), extracted from the game.
+    pub fn state_icon_url(&self, state_name: &str, local_base: Option<&str>) -> Option<String> {
+        let base = local_base?;
+        let id = self.game.read().unwrap_or_else(PoisonError::into_inner).state_icon_id(state_name)?;
+        Some(format!("{base}/icons/state/{id}.png"))
+    }
+
+    /// Icon of a passive or effect: its spell icon, else its state icon.
+    pub fn effect_icon_url(
+        &self,
+        breed_id: Option<u32>,
+        name: &str,
+        prefer_local: bool,
+        local_base: Option<&str>,
+    ) -> Option<String> {
+        self.spell_icon_url(breed_id, name, prefer_local, local_base)
+            .or_else(|| self.state_icon_url(name, local_base))
+    }
+
+    pub fn learned_state_spell(&self, state: &str) -> Option<String> {
+        self.state_spells.read().unwrap_or_else(PoisonError::into_inner).get(state).cloned()
+    }
+
+    /// Keeps the first spell seen for each state, and saves when something is new.
+    pub fn learn_state_spells(&self, pairs: &[(String, String)]) {
+        if pairs.is_empty() {
+            return;
+        }
+        let mut map = self.state_spells.write().unwrap_or_else(PoisonError::into_inner);
+        let mut changed = false;
+        for (state, spell) in pairs {
+            if !map.contains_key(state) {
+                map.insert(state.clone(), spell.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            let _ = fs::create_dir_all(&self.cache_dir);
+            if let Ok(text) = serde_json::to_string_pretty(&*map) {
+                let _ = fs::write(self.cache_dir.join("state-spells.json"), text);
+            }
+        }
+    }
+
+    pub fn is_female(&self, name: &str) -> bool {
+        self.female.read().unwrap_or_else(PoisonError::into_inner).contains(name)
+    }
+
+    pub fn set_female_characters(&self, names: &[String]) {
+        *self.female.write().unwrap_or_else(PoisonError::into_inner) = names.iter().cloned().collect();
     }
 
     pub fn spell_description(&self, spell_name: &str) -> Option<&str> {
@@ -286,13 +351,25 @@ impl IconCatalog {
             return None;
         }
         if kind == "portrait" {
-            let breed_id: u32 = stem.parse().ok()?;
+            let code: u32 = stem.parse().ok()?;
+            let (breed_id, sex) = (code / 10, code % 10);
+            if sex > 1 {
+                return None;
+            }
             Self::class_key_of_breed(breed_id)?;
             return self
                 .game
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
-                .portrait_png(breed_id, &self.cache_dir);
+                .portrait_png(breed_id, sex, &self.cache_dir);
+        }
+        if kind == "state" {
+            let id: u32 = stem.parse().ok()?;
+            return self
+                .game
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .state_png(id, &self.cache_dir);
         }
         let subdir = match kind {
             "spell" => "spells",
