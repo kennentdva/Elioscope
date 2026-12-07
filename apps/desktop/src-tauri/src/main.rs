@@ -371,6 +371,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 fn main() {
     use tauri::{Manager, WindowEvent};
     let builder = tauri::Builder::default()
+        // One Elioscope per PC: a second launch (shortcut, autostart, update relaunch)
+        // would open a second HUD and read the same log twice. It brings this one forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            combat::ingame_window::focus_main_window(app);
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(combat::CombatState::new())
         .setup(|app| {

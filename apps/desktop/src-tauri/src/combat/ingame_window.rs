@@ -294,6 +294,7 @@ fn ensure_watcher_loop(app: &AppHandle) {
         let mut right_was_down = false;
         let mut last_card_read = std::time::Instant::now() - Duration::from_secs(5);
         let mut idle = false;
+        let mut last_capture: Option<bool> = None;
         loop {
             tokio::time::sleep(if idle { IDLE_INTERVAL } else { POLL_INTERVAL }).await;
             let state = app.state::<CombatState>();
@@ -320,6 +321,11 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 break;
             }
 
+            if last_capture != Some(settings.hud_in_captures) {
+                foreground::set_capturable(&window, settings.hud_in_captures);
+                last_capture = Some(settings.hud_in_captures);
+            }
+
             let own_in_front = foreground::own_in_front(&window);
 
             // Right click in Wakfu during a fight opens a fighter's card: read it
@@ -344,12 +350,13 @@ fn ensure_watcher_loop(app: &AppHandle) {
                 foreground::wakfu_or_own_in_front(&window).unwrap_or(true)
             };
 
-            // Until Wakfu lines produce combat updates, the HUD stays up to show
-            // the reader status instead of disappearing over the game.
+            // The HUD stays up outside a fight only to report a reader problem
+            // (no log found, read error). Before the first fight of the session
+            // it hides like after any fight; it used to stay over the game.
             let combat_ok = if !settings.auto_hide_out_of_combat
                 || own_in_front
                 || DRAGGING.load(Ordering::Relaxed)
-                || !state.reader_receiving()
+                || state.reader_needs_attention()
             {
                 true
             } else {
@@ -530,8 +537,19 @@ mod foreground {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-            IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+            IsWindowVisible, SetWindowDisplayAffinity, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+            WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
         };
+
+        /// Hides the HUD from screen captures and streams; the player still sees it.
+        /// Windows 10 2004+; older versions ignore the request and keep it visible.
+        pub fn set_capturable(window: &WebviewWindow, capturable: bool) {
+            if let Ok(hwnd) = window.hwnd() {
+                unsafe {
+                    SetWindowDisplayAffinity(hwnd.0, if capturable { WDA_NONE } else { WDA_EXCLUDEFROMCAPTURE });
+                }
+            }
+        }
 
         pub fn own_in_front(window: &WebviewWindow) -> bool {
             let Ok(overlay) = window.hwnd() else { return false };
@@ -629,6 +647,8 @@ mod foreground {
     #[cfg(not(windows))]
     mod imp {
         use tauri::WebviewWindow;
+        pub fn set_capturable(_window: &WebviewWindow, _capturable: bool) {}
+
         pub fn own_in_front(_window: &WebviewWindow) -> bool {
             false
         }

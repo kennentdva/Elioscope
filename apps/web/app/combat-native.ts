@@ -18,6 +18,8 @@ export interface NativeCombatSettings {
   showStates?: boolean;
   /** Read the enemy card on its own after a right click in a fight. */
   autoEnemyCard?: boolean;
+  /** Let Discord, OBS and screenshots see the HUD. Off by default. */
+  hudInCaptures?: boolean;
   onlyAllies: boolean;
   /** Fighters listed in the HUD meter: 'allies' | 'enemies' | 'all'. */
   hudSide?: 'allies' | 'enemies' | 'all' | string | null;

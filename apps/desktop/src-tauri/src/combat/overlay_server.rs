@@ -47,6 +47,8 @@ pub enum HudRequest {
     Recap,
     /// Read the enemy card shown in the Wakfu window.
     Card,
+    /// Turn the automatic card reading (right click in a fight) on or off.
+    AutoCard(bool),
     GripRect(Option<HudRect>),
     Resize,
     ResizeReset,
@@ -308,6 +310,7 @@ async fn handle_connection(
             }
             "/hud/recap" => Some(HudRequest::Recap),
             "/hud/card" => Some(HudRequest::Card),
+            "/hud/auto-card" => param(query, "on").map(|on| HudRequest::AutoCard(on == "1")),
             "/hud/counter" => param(query, "mode").map(HudRequest::CounterMode),
             "/hud/preset" => param(query, "name").map(HudRequest::Preset),
             "/hud/side" => param(query, "name").map(HudRequest::Side),

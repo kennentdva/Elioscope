@@ -995,6 +995,35 @@ mod tests {
         for (k, (n, amt)) in rows.into_iter().take(40) { println!("{amt:>8} x{n:<3} {k}"); }
     }
 
+    /// Lists the log lines that open a fight for the HUD. Only Wakfu's fight
+    /// start should; any other line leaves the HUD shown outside combat.
+    /// Run with `cargo test fight_openers_on_this_pc -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn fight_openers_on_this_pc() {
+        use super::*;
+        let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap())
+            .join("zaap").join("gamesLogs").join("wakfu").join("logs");
+        let mut tracker = TurnTracker::new();
+        let mut openers: std::collections::BTreeMap<String, (u32, String)> = Default::default();
+        for file in ["wakfu.log.1", "wakfu.log"] {
+            let bytes = std::fs::read(dir.join(file)).unwrap_or_default();
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let before = tracker.recorder.hud_activity_state().0;
+                tracker.process_raw_line(line);
+                if !before && tracker.recorder.hud_activity_state().0 {
+                    let canon = normalize_line(line);
+                    let key: String = canon.split(" - ").nth(1).unwrap_or(&canon).chars().filter(|c| !c.is_ascii_digit()).take(70).collect();
+                    let e = openers.entry(key).or_insert((0, line.chars().take(160).collect()));
+                    e.0 += 1;
+                }
+            }
+        }
+        println!("en combate al final: {}", tracker.recorder.hud_activity_state().0);
+        for (k, (n, sample)) in openers { println!("{n:>4} {k}
+       {sample}"); }
+    }
+
     /// Prints who got each damage line between two clock times of the real log.
     /// `ELIO_FROM=22:09:26 ELIO_TO=22:12:10 cargo test trace_attribution_on_this_pc -- --ignored --nocapture`
     #[test]

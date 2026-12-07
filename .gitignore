@@ -20,3 +20,4 @@ node_modules/
 /_dereferenced/
 /test-results/
 /codememory.db
+/codememory.db-*

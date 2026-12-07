@@ -479,7 +479,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     <span class="sep"></span>
     <button id="btn-preset" class="pill" title="Qué se ve: Simple / Cómoda / Completa (la Completa incluye las barras de daño)">Cómoda</button>
     <button id="btn-layout" class="pill" title="Diseño: Compacto o Clásico (como antes: chips, nombres de estados y dos filas de hechizos)">Compacto</button>
-    <button id="btn-card" class="pill ico" title="Leer la tarjeta del enemigo (también se lee sola con clic derecho en combate)" aria-label="Leer tarjeta">▣</button>
+    <button id="btn-card" class="pill ico" title="Leer ahora la tarjeta del enemigo abierta en Wakfu" aria-label="Leer tarjeta">▣</button>
+    <button id="btn-auto-card" class="pill" title="Lector de tarjetas: con «Auto», la tarjeta se lee sola al hacer clic derecho sobre un luchador en combate" aria-pressed="true">Auto</button>
     <button id="btn-recap" class="pill ico" title="Abrir el Recap en Elioscope" aria-label="Abrir Recap">☰</button>
   </div>
 
@@ -562,6 +563,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
   const btnLayout = document.getElementById('btn-layout');
+  const btnAutoCard = document.getElementById('btn-auto-card');
   const btnCard = document.getElementById('btn-card');
   const cardEl = document.getElementById('card');
   let cardClosedAt = 0;
@@ -687,6 +689,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const isTurnMode = cfg.counterMode === 'turn';
     btnPreset.textContent = presetNames[cfg.hudPreset] || 'Cómoda';
     btnLayout.textContent = classic ? 'Clásico' : 'Compacto';
+    const autoCard = cfg.autoEnemyCard !== false;
+    btnAutoCard.textContent = autoCard ? 'Auto' : 'Manual';
+    btnAutoCard.classList.toggle('on', autoCard);
+    btnAutoCard.setAttribute('aria-pressed', String(autoCard));
     btnMode.textContent = isTurnMode ? 'Turno' : 'Combate';
     btnMode.classList.toggle('on', isTurnMode);
 
@@ -1184,6 +1190,9 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     hudCall('/hud/layout?name=' + (cfg.hudLayout === 'classic' ? 'compact' : 'classic'));
   });
   btnCard.addEventListener('click', () => { cardClosedAt = 0; hudCall('/hud/card'); });
+  btnAutoCard.addEventListener('click', () => {
+    hudCall('/hud/auto-card?on=' + (cfg.autoEnemyCard === false ? '1' : '0'));
+  });
   btnSide.addEventListener('click', () => {
     const order = ['allies', 'enemies', 'all'];
     hudCall('/hud/side?name=' + order[(order.indexOf(sideOf()) + 1) % order.length]);

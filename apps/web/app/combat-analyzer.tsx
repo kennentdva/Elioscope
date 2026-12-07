@@ -896,6 +896,14 @@ export function CombatAnalyzer({
                   <span>Leer la tarjeta del enemigo con clic derecho (en combate)</span>
                 </label>
                 <label className="rc-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.hudInCaptures === true}
+                    onChange={e => updateSettings({ hudInCaptures: e.target.checked })}
+                  />
+                  <span>Mostrar el HUD en transmisiones y capturas (Discord, OBS)</span>
+                </label>
+                <label className="rc-toggle">
                   <span>Diseño del HUD</span>
                   <select
                     aria-label="Diseño del HUD"

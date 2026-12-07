@@ -177,6 +177,8 @@ mod tests {
         let polled = core.watcher.poll(Instant::now());
         core.diagnostics.chat_lines += polled.chat.len() as u64;
         assert_eq!(core.reader_status(), ReaderStatus::NoCombat);
+        // Chat without a fight yet is normal: the HUD must not stay over the game.
+        assert!(!core.reader_status().needs_attention());
 
         append(&setup.steam.join("wakfu_chat.log"), HIT);
         let polled = core.watcher.poll(Instant::now());
@@ -351,6 +353,14 @@ pub enum ReaderStatus {
     Error,
     NoCombat,
     Receiving,
+}
+
+impl ReaderStatus {
+    /// Only these keep the HUD up outside a fight. Paused, waiting for lines and
+    /// no fight yet are normal states: the HUD hides like after any fight.
+    pub fn needs_attention(self) -> bool {
+        matches!(self, ReaderStatus::Searching | ReaderStatus::Error)
+    }
 }
 
 fn kind_label(kind: SourceKind, manual: bool) -> &'static str {
@@ -640,12 +650,14 @@ impl CombatState {
     }
 
     /// True once lines from Wakfu have produced combat updates in this session.
-    pub fn reader_receiving(&self) -> bool {
+    /// The reader has a problem worth showing over the game: no Wakfu log found
+    /// yet, or the log can't be read. Waiting for the first fight is normal.
+    pub fn reader_needs_attention(&self) -> bool {
         self.core
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .reader_status()
-            == ReaderStatus::Receiving
+            .needs_attention()
     }
 
     /// Reads the enemy card open in Wakfu. `auto` (after a right click in a
@@ -828,6 +840,19 @@ impl CombatState {
                     let state = app_hud.state::<CombatState>();
                     let mut next = state.settings();
                     next.hud_side = Some(side);
+                    let updated = state
+                        .core
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .settings
+                        .update(next);
+                    state.hub.broadcast_config(&updated);
+                    let _ = app_hud.emit("combat:update", state.full_state_json());
+                }
+                HudRequest::AutoCard(on) => {
+                    let state = app_hud.state::<CombatState>();
+                    let mut next = state.settings();
+                    next.auto_enemy_card = on;
                     let updated = state
                         .core
                         .lock()

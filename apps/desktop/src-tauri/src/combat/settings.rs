@@ -34,6 +34,10 @@ pub struct CombatSettings {
     pub show_states: bool,
     /// Read the enemy card on its own after a right click in a fight.
     pub auto_enemy_card: bool,
+    /// Let screen captures and streams (Discord, OBS window capture, Snipping
+    /// Tool) see the HUD. Off by default: viewers of a stream saw it as a
+    /// duplicated HUD over their own.
+    pub hud_in_captures: bool,
     pub only_allies: bool,
     /// Fighters listed in the HUD meter: "allies" | "enemies" | "all".
     /// `None` keeps following `only_allies` (settings saved before 0.1.7).
@@ -76,6 +80,7 @@ impl Default for CombatSettings {
             show_armor: true,
             show_states: true,
             auto_enemy_card: true,
+            hud_in_captures: false,
             only_allies: true,
             hud_side: None,
             hud_opacity: 0.92,
