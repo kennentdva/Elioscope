@@ -22,6 +22,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     --armor-light: 174, 242, 202;
     --hud-opacity: 0.94;
     --hud-scale: 1;
+    --font-scale: 1;
+    --icon-scale: 1;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
@@ -31,15 +33,47 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
+  /* The root sits at the right edge and scales from its top-right corner,
+     so a scale below or above 100% never pushes content out of the window. */
+  body.ingame { display: flex; justify-content: flex-end; align-items: flex-start; }
   #root {
     display: inline-flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 6px;
     padding: 4px;
+    flex-shrink: 0;
     transform-origin: top right;
     transform: scale(var(--hud-scale));
   }
+  /* Free size: the window size is chosen by the person and the content flows inside. */
+  body.sized { width: 100vw; height: 100vh; }
+  body.sized #root {
+    width: calc(100vw / var(--hud-scale));
+    height: calc(100vh / var(--hud-scale));
+    overflow: hidden;
+  }
+  body.sized .combo-strip { flex-wrap: wrap; justify-content: flex-start; width: 100%; }
+  body.sized .meter-list, body.sized .el-strip { width: 100%; }
+  body.sized .spell-tip, body.sized .reader-note { max-width: 100%; }
+
+  /* Resize grip, bottom-right corner (in-game only). */
+  .grip {
+    display: none;
+    position: fixed;
+    right: 1px;
+    bottom: 1px;
+    width: 14px;
+    height: 14px;
+    cursor: nwse-resize;
+    opacity: 0.55;
+    background:
+      linear-gradient(135deg, transparent 45%, rgba(230, 238, 242, 0.9) 45% 55%, transparent 55%),
+      linear-gradient(135deg, transparent 70%, rgba(230, 238, 242, 0.9) 70% 80%, transparent 80%);
+    border-radius: 0 0 4px 0;
+  }
+  body.ingame .grip { display: block; }
+  .grip:hover { opacity: 1; }
 
   /* Ultra-slim translucent control pill (in-game only, invisible in OBS) */
   .bar {
@@ -50,7 +84,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     border-radius: 6px;
     background: rgba(12, 16, 20, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale));
     color: #b4c2c9;
   }
   body.ingame .bar { display: inline-flex; }
@@ -67,7 +101,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     border: 0;
     background: transparent;
     color: #b4c2c9;
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale));
     font-weight: 600;
     padding: 2px 5px;
     border-radius: 4px;
@@ -81,8 +115,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 
   .k1-counter {
     position: relative;
-    min-width: 122px;
-    height: 44px;
+    min-width: calc(122px * var(--font-scale));
+    height: calc(44px * var(--font-scale));
     filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36));
     opacity: var(--hud-opacity);
     transition: opacity 160ms ease;
@@ -115,14 +149,14 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     gap: 1px;
   }
   .k1-tag {
-    font: 600 9px / 1.1 "IBM Plex Mono", Consolas, monospace;
+    font: 600 calc(9px * var(--font-scale)) / 1.1 "IBM Plex Mono", Consolas, monospace;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: rgb(var(--td-light));
     white-space: nowrap;
   }
   .k1-val {
-    font: 700 18px / 1.1 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font: 700 calc(18px * var(--font-scale)) / 1.1 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
     color: #f4f4f6;
     white-space: nowrap;
@@ -139,8 +173,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .support-col[hidden] { display: none; }
   .sp {
     position: relative;
-    height: 20px;
-    min-width: 72px;
+    height: calc(20px * var(--font-scale));
+    min-width: calc(72px * var(--font-scale));
     filter: drop-shadow(0 0 3px rgba(var(--sp-rgb), 0.3));
   }
   .sp[hidden] { display: none; }
@@ -165,7 +199,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     align-items: center;
     justify-content: space-between;
     gap: 5px;
-    font: 700 11px / 1 "IBM Plex Sans", system-ui, sans-serif;
+    font: 700 calc(11px * var(--font-scale)) / 1 "IBM Plex Sans", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
     color: #f4f4f6;
   }
@@ -173,8 +207,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 
   /* Class emblem square */
   .lead-icon {
-    width: 44px;
-    height: 44px;
+    width: calc(44px * var(--icon-scale));
+    height: calc(44px * var(--icon-scale));
     border-radius: 6px;
     border: 2px solid rgba(var(--td-rgb), 0.68);
     background: rgba(14, 18, 22, 0.9);
@@ -186,7 +220,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     opacity: var(--hud-opacity);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
   }
-  .lead-icon img { width: 38px; height: 38px; object-fit: contain; display: block; }
+  .lead-icon img { width: calc(38px * var(--icon-scale)); height: calc(38px * var(--icon-scale)); object-fit: contain; display: block; }
   .lead-icon .ph { font: 700 13px / 1 "IBM Plex Mono", monospace; color: #c8d6dc; }
 
   /* Floating spell combo strip */
@@ -200,8 +234,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .combo-strip[hidden] { display: none; }
   .cast-tile {
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: calc(36px * var(--icon-scale));
+    height: calc(36px * var(--icon-scale));
     padding: 2px;
     border-radius: 6px;
     background: rgba(16, 20, 24, 0.9);
@@ -223,11 +257,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     opacity: 1;
   }
   .cast-tile img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
-  .cast-fb { font: 700 10px / 1 "IBM Plex Mono", monospace; color: #b4c2c9; }
+  .cast-fb { font: 700 calc(10px * var(--font-scale)) / 1 "IBM Plex Mono", monospace; color: #b4c2c9; }
 
   /* Click-through-safe hover spell tooltip */
   .spell-tip {
-    width: 256px;
+    width: calc(256px * var(--font-scale));
     padding: 9px 10px;
     border-radius: 8px;
     background: rgba(12, 17, 21, 0.96);
@@ -240,23 +274,23 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .spell-tip[hidden] { display: none; }
   .tip-head { display: flex; align-items: center; gap: 8px; }
-  .tip-head img { width: 26px; height: 26px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0; }
+  .tip-head img { width: calc(26px * var(--icon-scale)); height: calc(26px * var(--icon-scale)); border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0; }
   .tip-title-wrap { min-width: 0; flex: 1; }
-  .tip-name { font-size: 12px; font-weight: 700; color: #f4f7f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tip-sub { font-size: 10px; color: #8fa1a9; }
-  .tip-crit { font-family: "IBM Plex Mono", monospace; font-size: 9.5px; font-weight: 700; color: #f2ad4e; }
+  .tip-name { font-size: calc(12px * var(--font-scale)); font-weight: 700; color: #f4f7f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tip-sub { font-size: calc(10px * var(--font-scale)); color: #8fa1a9; }
+  .tip-crit { font-family: "IBM Plex Mono", monospace; font-size: calc(9.5px * var(--font-scale)); font-weight: 700; color: #f2ad4e; }
   .tip-stats {
     display: flex; flex-wrap: wrap; gap: 6px;
     padding: 4px 6px; border-radius: 5px;
     background: rgba(24, 33, 39, 0.9);
     font-family: "IBM Plex Mono", Consolas, monospace;
-    font-size: 10px; color: #d6e4ea;
+    font-size: calc(10px * var(--font-scale)); color: #d6e4ea;
   }
-  .tip-desc { font-size: 10.5px; line-height: 1.38; color: #c3cfd4; }
+  .tip-desc { font-size: calc(10.5px * var(--font-scale)); line-height: 1.38; color: #c3cfd4; }
 
   /* Vibrant 6px elemental damage bar */
   .el-strip {
-    width: 244px;
+    width: calc(244px * var(--font-scale));
     height: 6px;
     border-radius: 999px;
     background: rgba(10, 14, 18, 0.86);
@@ -274,13 +308,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     display: flex;
     flex-direction: column;
     gap: 3px;
-    width: 244px;
+    width: calc(244px * var(--font-scale));
     opacity: var(--hud-opacity);
   }
   .meter-list[hidden] { display: none; }
   .m-row {
     position: relative;
-    height: 23px;
+    height: calc(23px * max(var(--font-scale), var(--icon-scale)));
     border-radius: 5px;
     background: rgba(12, 16, 20, 0.88);
     border: 1px solid rgba(255, 255, 255, 0.12);
@@ -289,7 +323,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     align-items: center;
     justify-content: space-between;
     padding: 0 7px;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale));
   }
   .m-fill {
     position: absolute;
@@ -306,22 +340,22 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
   }
   .m-who { min-width: 0; font-weight: 700; color: #ffffff; }
-  .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; }
+  .m-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(118px * var(--font-scale)); }
   .m-who img {
-    width: 19px; height: 19px; object-fit: contain; flex-shrink: 0;
+    width: calc(19px * var(--icon-scale)); height: calc(19px * var(--icon-scale)); object-fit: contain; flex-shrink: 0;
     border-radius: 4px; background: rgba(10, 14, 18, 0.72); padding: 1px;
   }
-  .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 700; }
+  .m-val { font-family: "IBM Plex Mono", Consolas, monospace; font-size: calc(10.5px * var(--font-scale)); font-variant-numeric: tabular-nums; color: #ffffff; font-weight: 700; }
   .m-pct { color: #d6e4ea; font-weight: 600; }
   .reader-note {
     margin-top: 4px;
-    max-width: 300px;
+    max-width: calc(300px * var(--font-scale));
     padding: 5px 8px;
     border-radius: 6px;
     background: rgba(12, 18, 22, 0.88);
     border: 1px solid rgba(232, 195, 106, 0.55);
     color: #f1d88f;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale));
     line-height: 1.35;
   }
   .reader-note[data-state="error"] { border-color: rgba(255, 122, 107, 0.7); color: #ffb0a6; }
@@ -376,6 +410,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   <div id="meter" class="meter-list" hidden></div>
   <div id="reader-note" class="reader-note" role="status" hidden></div>
 </div>
+<div id="grip" class="grip" title="Arrastra para cambiar el tamaño. Doble clic: tamaño automático."></div>
 
 <script>
 (function() {
@@ -403,6 +438,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
   const dragEl = document.getElementById('drag');
+  const gripEl = document.getElementById('grip');
 
   const EL_COLORS = {
     fire: '#ff6438',
@@ -425,6 +461,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     onlyAllies: true,
     hudOpacity: 0.94,
     hudScale: 1.0,
+    hudFontScale: 1.0,
+    hudIconScale: 1.0,
+    hudWidth: null,
+    hudHeight: null,
   };
   let latestSnapshot = null;
   let recentCasts = [];
@@ -454,12 +494,22 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     return { casts, crits, hits, dmg, heal, armor };
   }
 
+  const isSized = () => Boolean(cfg.hudWidth && cfg.hudHeight);
+
   function reportGeometry() {
     if (!isIngame) return;
-    const rect = root.getBoundingClientRect();
-    const w = Math.max(240, Math.ceil(rect.width) + 8);
-    const h = Math.max(78, Math.ceil(rect.height) + 8);
-    hudCall('/hud/size?w=' + w + '&h=' + h);
+    // With a size chosen by resizing, the window keeps it and the content flows inside.
+    if (!isSized()) {
+      const rect = root.getBoundingClientRect();
+      const w = Math.max(160, Math.ceil(rect.width) + 8);
+      const h = Math.max(60, Math.ceil(rect.height) + 8);
+      hudCall('/hud/size?w=' + w + '&h=' + h);
+    }
+    const gr = gripEl.getBoundingClientRect();
+    hudCall(
+      '/hud/grip-rect?x=' + Math.round(gr.left) + '&y=' + Math.round(gr.top) +
+      '&w=' + Math.round(gr.width) + '&h=' + Math.round(gr.height)
+    );
     const br = bar.getBoundingClientRect();
     if (br.width > 0 && br.height > 0) {
       hudCall(
@@ -469,21 +519,12 @@ pub const HUD_HTML: &str = r#"<!doctype html>
         '&h=' + Math.round(br.height)
       );
     }
-    if (!comboEl.hidden) {
-      const cr = comboEl.getBoundingClientRect();
-      const count = comboEl.children.length;
-      if (cr.width > 0 && cr.height > 0 && count > 0) {
-        hudCall(
-          '/hud/combo-rect?x=' + Math.round(cr.left) +
-          '&y=' + Math.round(cr.top) +
-          '&w=' + Math.round(cr.width) +
-          '&h=' + Math.round(cr.height) +
-          '&n=' + count
-        );
-      }
-    } else {
-      hudCall('/hud/combo-rect?n=0');
-    }
+    // One rectangle per spell tile, so hover works when the strip wraps into rows.
+    const tiles = comboEl.hidden ? [] : Array.from(comboEl.children).map((tile) => {
+      const r = tile.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+    });
+    hudCall('/hud/combo-rect?tiles=' + tiles.join(';'));
   }
 
   function render() {
@@ -497,6 +538,9 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     }
     document.documentElement.style.setProperty('--hud-opacity', String(cfg.hudOpacity ?? 0.94));
     document.documentElement.style.setProperty('--hud-scale', String(cfg.hudScale ?? 1.0));
+    document.documentElement.style.setProperty('--font-scale', String(cfg.hudFontScale ?? 1.0));
+    document.documentElement.style.setProperty('--icon-scale', String(cfg.hudIconScale ?? 1.0));
+    document.body.classList.toggle('sized', isIngame && isSized());
 
     const presetNames = { simple: 'Simple', comfortable: 'Cómoda', complete: 'Completa' };
     const isTurnMode = cfg.counterMode === 'turn';
@@ -574,7 +618,15 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     if (showA) valArmor.textContent = fmt.format(armorAmt);
 
     // Floating spell combo strip
-    const casts = recentCasts.slice(-6);
+    // A wider HUD shows more spells: as many as fit in two rows.
+    let castLimit = 6;
+    if (isIngame && isSized()) {
+      const scale = cfg.hudScale ?? 1.0;
+      const pitch = (36 * (cfg.hudIconScale ?? 1.0) + 5) * scale;
+      const perRow = Math.max(1, Math.floor((window.innerWidth - 8 * scale) / pitch));
+      castLimit = Math.min(16, perRow * 2);
+    }
+    const casts = recentCasts.slice(-castLimit);
     if (cfg.showCombo && casts.length > 0) {
       comboEl.hidden = false;
       comboEl.innerHTML = '';
@@ -694,7 +746,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       meterEl.innerHTML = '';
       const maxVal = Math.max(1, rowValue(sorted[0]) || 1);
       const sumVal = Math.max(1, sorted.reduce((s, f) => s + rowValue(f), 0));
-      for (const f of sorted.slice(0, 6)) {
+      for (const f of sorted.slice(0, isIngame && isSized() ? 12 : 6)) {
         const v = rowValue(f);
         const pct = sumVal > 0 ? Math.round((v / sumVal) * 100) : 0;
         const w = v > 0 ? Math.max(4, Math.round((v / maxVal) * 100)) : 0;
@@ -750,6 +802,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   dragEl.addEventListener('mousedown', (e) => {
     if (e.button === 0) hudCall('/hud/drag');
   });
+  gripEl.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && e.detail === 1) hudCall('/hud/resize');
+  });
+  gripEl.addEventListener('dblclick', () => hudCall('/hud/resize-reset'));
+  window.addEventListener('resize', () => render());
   btnMode.addEventListener('click', () => {
     hudCall('/hud/counter?mode=' + (cfg.counterMode === 'turn' ? 'fight' : 'turn'));
   });

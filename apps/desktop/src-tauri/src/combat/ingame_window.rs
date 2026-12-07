@@ -13,6 +13,7 @@ use tauri::{
 };
 
 use super::overlay_server::HudRect;
+use super::settings::{HUD_MIN_HEIGHT, HUD_MIN_WIDTH};
 use super::{CombatState, HudVisibility};
 
 pub const INGAME_WINDOW: &str = "combat-hud";
@@ -23,8 +24,10 @@ const DRAG_INTERVAL: Duration = Duration::from_millis(8);
 const CONTROLS_MARGIN: f64 = 3.0;
 
 static DRAGGING: AtomicBool = AtomicBool::new(false);
+static RESIZING: AtomicBool = AtomicBool::new(false);
 static CONTROLS_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
-static COMBO_RECT: Mutex<Option<(HudRect, usize)>> = Mutex::new(None);
+static GRIP_RECT: Mutex<Option<HudRect>> = Mutex::new(None);
+static COMBO_RECT: Mutex<Vec<HudRect>> = Mutex::new(Vec::new());
 static LOOP_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_controls_rect(rect: Option<HudRect>) {
@@ -33,9 +36,61 @@ pub fn set_controls_rect(rect: Option<HudRect>) {
     }
 }
 
-pub fn set_combo_rect(rect: Option<(HudRect, usize)>) {
-    if let Ok(mut guard) = COMBO_RECT.lock() {
+pub fn set_grip_rect(rect: Option<HudRect>) {
+    if let Ok(mut guard) = GRIP_RECT.lock() {
         *guard = rect;
+    }
+}
+
+/// Rectangle in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PxRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// Keeps a window of size `w`×`h` inside `area`, moving it as little as possible.
+pub fn clamp_into(x: i32, y: i32, w: i32, h: i32, area: PxRect) -> (i32, i32) {
+    let x = x.min(area.x + area.w - w).max(area.x);
+    let y = y.min(area.y + area.h - h).max(area.y);
+    (x, y)
+}
+
+/// Where the HUD goes after its content changes size. Its content is aligned
+/// to the right, so the right edge stays put and the HUD grows to the left,
+/// then the whole window is kept on the monitor.
+pub fn place_resized(old: PxRect, new_w: i32, new_h: i32, area: PxRect) -> (i32, i32) {
+    clamp_into(old.x + old.w - new_w, old.y, new_w, new_h, area)
+}
+
+fn work_area(window: &WebviewWindow) -> Option<PxRect> {
+    let monitor = window.current_monitor().ok().flatten()?;
+    let area = monitor.work_area();
+    Some(PxRect {
+        x: area.position.x,
+        y: area.position.y,
+        w: area.size.width as i32,
+        h: area.size.height as i32,
+    })
+}
+
+fn window_rect(window: &WebviewWindow) -> Option<PxRect> {
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(PxRect { x: pos.x, y: pos.y, w: size.width as i32, h: size.height as i32 })
+}
+
+/// Size chosen by resizing, in logical pixels.
+fn fixed_size(app: &AppHandle) -> Option<(f64, f64)> {
+    let settings = app.state::<CombatState>().settings();
+    Some((f64::from(settings.hud_width?), f64::from(settings.hud_height?)))
+}
+
+pub fn set_combo_rect(tiles: Vec<HudRect>) {
+    if let Ok(mut guard) = COMBO_RECT.lock() {
+        *guard = tiles;
     }
 }
 
@@ -54,9 +109,10 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         .parse()
         .map_err(|_| "URL de HUD inválida.")?;
 
+    let (start_w, start_h) = fixed_size(app).unwrap_or((DEFAULT_WIDTH, DEFAULT_HEIGHT));
     let builder = WebviewWindowBuilder::new(app, INGAME_WINDOW, WebviewUrl::External(url))
         .title("Elioscope HUD")
-        .inner_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+        .inner_size(start_w, start_h)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -89,10 +145,17 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         // Default position: right-middle edge (below Turn/Stasis badge, above timeline)
         let area = mon.work_area();
         let scale = window.scale_factor().unwrap_or(1.0);
-        let w_px = (DEFAULT_WIDTH * scale).round() as i32;
+        let w_px = (start_w * scale).round() as i32;
         let x = area.position.x + area.size.width as i32 - w_px - 18;
         let y = area.position.y + ((area.size.height as f64) * 0.16).round() as i32;
         let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    // A saved position from another monitor layout must not leave the HUD off screen.
+    if let (Some(rect), Some(area)) = (window_rect(&window), work_area(&window)) {
+        let (x, y) = clamp_into(rect.x, rect.y, rect.w, rect.h, area);
+        if (x, y) != (rect.x, rect.y) {
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
     }
 
     foreground::set_shown(&window, true);
@@ -113,13 +176,67 @@ pub fn fit(app: &AppHandle, width: f64, height: f64) {
     let Ok(scale) = window.scale_factor() else {
         return;
     };
-    let new_size: PhysicalSize<u32> =
-        LogicalSize::new(width.clamp(220.0, 560.0).ceil(), height.clamp(80.0, 760.0).ceil())
-            .to_physical(scale);
-    if window.outer_size().ok() == Some(new_size) {
+    if RESIZING.load(Ordering::Relaxed) {
+        return;
+    }
+    // A size chosen by resizing wins over the size the content asks for.
+    let (width, height) = fixed_size(app).unwrap_or((
+        width.clamp(160.0, 900.0).ceil(),
+        height.clamp(60.0, 1000.0).ceil(),
+    ));
+    let new_size: PhysicalSize<u32> = LogicalSize::new(width, height).to_physical(scale);
+    let Some(old) = window_rect(&window) else { return };
+    if (old.w, old.h) == (new_size.width as i32, new_size.height as i32) {
         return;
     }
     let _ = window.set_size(new_size);
+    if let Some(area) = work_area(&window) {
+        let (x, y) = place_resized(old, new_size.width as i32, new_size.height as i32, area);
+        if (x, y) != (old.x, old.y) {
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// Resizes the HUD from its bottom-right grip while the left button is held,
+/// then saves the size in logical pixels.
+pub fn start_resize(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(INGAME_WINDOW) else {
+        return;
+    };
+    if RESIZING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let min_w = (f64::from(HUD_MIN_WIDTH) * scale).round() as i32;
+        let min_h = (f64::from(HUD_MIN_HEIGHT) * scale).round() as i32;
+        if let (Some((start_x, start_y)), Some(origin)) =
+            (foreground::cursor_position(), window_rect(&window))
+        {
+            let area = work_area(&window);
+            while foreground::left_button_down() {
+                if let Some((x, y)) = foreground::cursor_position() {
+                    let mut w = (origin.w + x - start_x).max(min_w);
+                    let mut h = (origin.h + y - start_y).max(min_h);
+                    if let Some(area) = area {
+                        w = w.min(area.x + area.w - origin.x).max(min_w);
+                        h = h.min(area.y + area.h - origin.y).max(min_h);
+                    }
+                    let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
+                }
+                tokio::time::sleep(DRAG_INTERVAL).await;
+            }
+            if let Some(rect) = window_rect(&window) {
+                let w = (f64::from(rect.w) / scale).round() as u32;
+                let h = (f64::from(rect.h) / scale).round() as u32;
+                let state = app_handle.state::<CombatState>();
+                state.save_hud_size(&app_handle, Some((w, h)));
+            }
+        }
+        RESIZING.store(false, Ordering::Relaxed);
+    });
 }
 
 pub fn start_drag(app: &AppHandle) {
@@ -249,7 +366,9 @@ fn ensure_watcher_loop(app: &AppHandle) {
             }
 
             let over_bar = cursor_over_controls(&window);
-            let want_ignore = !over_bar && !DRAGGING.load(Ordering::Relaxed);
+            let want_ignore = !over_bar
+                && !DRAGGING.load(Ordering::Relaxed)
+                && !RESIZING.load(Ordering::Relaxed);
             if want_ignore != last_ignore {
                 let _ = window.set_ignore_cursor_events(want_ignore);
                 last_ignore = want_ignore;
@@ -270,8 +389,8 @@ fn ensure_watcher_loop(app: &AppHandle) {
 }
 
 fn hovered_combo_tile(window: &WebviewWindow) -> Option<usize> {
-    let (rect, count) = COMBO_RECT.lock().ok().and_then(|g| *g)?;
-    if count == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
+    let tiles = COMBO_RECT.lock().ok()?.clone();
+    if tiles.is_empty() {
         return None;
     }
     let (cx, cy) = foreground::cursor_position()?;
@@ -279,17 +398,27 @@ fn hovered_combo_tile(window: &WebviewWindow) -> Option<usize> {
     let scale = window.scale_factor().ok()?;
     let lx = f64::from(cx - pos.x) / scale;
     let ly = f64::from(cy - pos.y) / scale;
-    if lx < rect.x || lx > rect.x + rect.width || ly < rect.y || ly > rect.y + rect.height {
-        return None;
-    }
-    let ratio = ((lx - rect.x) / rect.width).clamp(0.0, 0.9999);
-    Some(((ratio * count as f64).floor() as usize).min(count - 1))
+    tile_at(&tiles, lx, ly)
+}
+
+/// Index of the spell tile under a point in the HUD's logical coordinates.
+fn tile_at(tiles: &[HudRect], x: f64, y: f64) -> Option<usize> {
+    tiles
+        .iter()
+        .position(|t| x >= t.x && x <= t.x + t.width && y >= t.y && y <= t.y + t.height)
 }
 
 fn cursor_over_controls(window: &WebviewWindow) -> bool {
-    let rect = CONTROLS_RECT.lock().ok().and_then(|g| *g);
-    let (Some(rect), Some((cx, cy)), Ok(pos), Ok(scale)) = (
-        rect,
+    let grip = GRIP_RECT.lock().ok().and_then(|g| *g);
+    let controls = CONTROLS_RECT.lock().ok().and_then(|g| *g);
+    [controls, grip]
+        .into_iter()
+        .flatten()
+        .any(|rect| cursor_over(window, rect))
+}
+
+fn cursor_over(window: &WebviewWindow, rect: HudRect) -> bool {
+    let (Some((cx, cy)), Ok(pos), Ok(scale)) = (
         foreground::cursor_position(),
         window.outer_position(),
         window.scale_factor(),
@@ -318,6 +447,36 @@ fn is_wakfu_executable(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SCREEN: PxRect = PxRect { x: 0, y: 0, w: 1920, h: 1040 };
+
+    #[test]
+    fn hud_at_the_right_edge_grows_left_and_stays_on_screen() {
+        // Default spot: 330 px wide, 18 px from the right edge (the reported cut).
+        let old = PxRect { x: 1920 - 330 - 18, y: 166, w: 330, h: 120 };
+        let (x, y) = place_resized(old, 560, 300, SCREEN);
+        assert_eq!(x + 560, old.x + old.w, "right edge stays put");
+        assert!(x + 560 <= SCREEN.w && y + 300 <= SCREEN.h);
+    }
+
+    #[test]
+    fn hud_wider_than_the_space_left_is_pushed_back_inside() {
+        let old = PxRect { x: 10, y: 900, w: 200, h: 100 };
+        let (x, y) = place_resized(old, 400, 300, SCREEN);
+        assert_eq!(x, 0);
+        assert_eq!(y, SCREEN.h - 300);
+        // A saved position from a larger monitor is moved back on screen.
+        assert_eq!(clamp_into(2500, -50, 330, 120, SCREEN), (1920 - 330, 0));
+    }
+
+    #[test]
+    fn hover_finds_the_tile_in_a_wrapped_second_row() {
+        let tile = |x: f64, y: f64| HudRect { x, y, width: 36.0, height: 36.0 };
+        let tiles = [tile(4.0, 60.0), tile(45.0, 60.0), tile(4.0, 101.0)];
+        assert_eq!(tile_at(&tiles, 50.0, 70.0), Some(1));
+        assert_eq!(tile_at(&tiles, 10.0, 110.0), Some(2));
+        assert_eq!(tile_at(&tiles, 50.0, 110.0), None);
+    }
 
     #[test]
     fn wakfu_window_is_recognized_by_title_or_install_path() {

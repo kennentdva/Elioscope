@@ -632,6 +632,11 @@ impl FightRecorder {
         (false, ended)
     }
 
+    /// Id of the fight in progress, if any.
+    pub fn current_fight_id(&self) -> Option<u64> {
+        self.current.as_ref().map(|fight| fight.id)
+    }
+
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
     }

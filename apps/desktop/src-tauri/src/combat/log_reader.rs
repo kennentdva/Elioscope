@@ -204,7 +204,9 @@ pub enum SourceKind {
     Ankama,
     /// `%APPDATA%\zaapi\...`, the Steam build of the launcher (`Zaapi.exe`). Not verified yet.
     SteamLauncher,
-    /// `<Steam library>\steamapps\common\Wakfu\...`. Not verified yet.
+    /// `<Steam library>\steamapps\common\Wakfu\preferences\logs`, verified with a
+    /// Steam client (v0.1.5 report). Without the Ankama launcher the client keeps
+    /// its preferences, and the `logs` folder inside them, in its install folder.
     SteamGame,
     /// Another `gamesLogs\wakfu\logs` folder found under AppData.
     Other,
@@ -551,6 +553,7 @@ pub fn wakfu_log_candidates(roots: &CandidateRoots) -> Vec<Candidate> {
     // Install folders of Wakfu clients running right now.
     for install in &roots.running_installs {
         let kind = install_kind(install);
+        push(install.join("preferences").join("logs"), kind);
         push(install.join("logs"), kind);
         for dir in find_log_dirs(install) {
             push(dir, kind);
@@ -575,6 +578,7 @@ pub fn wakfu_log_candidates(roots: &CandidateRoots) -> Vec<Candidate> {
     }
     for library in steam_libraries(&roots.steam_roots) {
         let game = library.join("steamapps").join("common").join("Wakfu");
+        push(game.join("preferences").join("logs"), SourceKind::SteamGame);
         push(game.join("logs"), SourceKind::SteamGame);
         push(game.clone(), SourceKind::SteamGame);
     }
@@ -775,6 +779,9 @@ mod tests {
         assert!(has(appdata.join("Ankama Launcher Next").join("gamesLogs").join("wakfu").join("logs"), SourceKind::Other));
         assert!(has(local.join("zaapi-beta").join("gamesLogs").join("wakfu").join("logs"), SourceKind::SteamLauncher));
         assert!(has(library.join("steamapps").join("common").join("Wakfu").join("logs"), SourceKind::SteamGame));
+        // Verified Steam layout: preferences\logs inside the install folder.
+        assert!(has(library.join("steamapps").join("common").join("Wakfu").join("preferences").join("logs"), SourceKind::SteamGame));
+        assert!(has(root.join("Games").join("Wakfu").join("preferences").join("logs"), SourceKind::Ankama));
         assert!(has(root.join("Games").join("Wakfu").join("logs"), SourceKind::Ankama));
         // The verified Ankama folder is not listed twice by the generic scan.
         assert_eq!(

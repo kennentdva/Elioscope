@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+pub const HUD_MIN_WIDTH: u32 = 160;
+pub const HUD_MAX_WIDTH: u32 = 1600;
+pub const HUD_MIN_HEIGHT: u32 = 60;
+pub const HUD_MAX_HEIGHT: u32 = 1200;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CombatSettings {
@@ -27,6 +32,13 @@ pub struct CombatSettings {
     pub hud_scale: f32,
     pub hud_x: Option<i32>,
     pub hud_y: Option<i32>,
+    /// Size chosen by resizing the HUD, in logical pixels. `None` fits the content.
+    pub hud_width: Option<u32>,
+    pub hud_height: Option<u32>,
+    /// Text size multiplier, independent of icons.
+    pub hud_font_scale: f32,
+    /// Spell, class and fighter icon size multiplier.
+    pub hud_icon_scale: f32,
     pub obs_enabled: bool,
     pub obs_port: u16,
     /// "cloud" | "local"
@@ -53,6 +65,10 @@ impl Default for CombatSettings {
             hud_scale: 1.0,
             hud_x: None,
             hud_y: None,
+            hud_width: None,
+            hud_height: None,
+            hud_font_scale: 1.0,
+            hud_icon_scale: 1.0,
             obs_enabled: true,
             obs_port: 17420,
             icon_mode: "cloud".to_string(),
@@ -109,9 +125,19 @@ impl SettingsStore {
     pub fn update(&mut self, mut next: CombatSettings) -> CombatSettings {
         next.log_directory = self.settings.log_directory.clone();
         next.learned_log_directory = self.settings.learned_log_directory.clone();
+        // Position and size come from dragging the HUD; a stale copy from the
+        // main window must not undo them. They change only through their setters.
+        next.hud_x = self.settings.hud_x;
+        next.hud_y = self.settings.hud_y;
+        next.hud_width = self.settings.hud_width;
+        next.hud_height = self.settings.hud_height;
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
+        self.settings.hud_font_scale = self.settings.hud_font_scale.clamp(0.8, 1.8);
+        self.settings.hud_icon_scale = self.settings.hud_icon_scale.clamp(0.8, 2.0);
+        self.settings.hud_width = self.settings.hud_width.map(|w| w.clamp(HUD_MIN_WIDTH, HUD_MAX_WIDTH));
+        self.settings.hud_height = self.settings.hud_height.map(|h| h.clamp(HUD_MIN_HEIGHT, HUD_MAX_HEIGHT));
         self.settings.auto_hide_seconds = self.settings.auto_hide_seconds.clamp(3, 120);
         if self.settings.icon_mode != "local" {
             self.settings.icon_mode = "cloud".to_string();
@@ -138,6 +164,13 @@ impl SettingsStore {
             self.settings.learned_log_directory = Some(directory);
             let _ = self.persist();
         }
+    }
+
+    /// Stores the size chosen by resizing, or `None` to fit the content again.
+    pub fn set_hud_size(&mut self, size: Option<(u32, u32)>) {
+        self.settings.hud_width = size.map(|(w, _)| w.clamp(HUD_MIN_WIDTH, HUD_MAX_WIDTH));
+        self.settings.hud_height = size.map(|(_, h)| h.clamp(HUD_MIN_HEIGHT, HUD_MAX_HEIGHT));
+        let _ = self.persist();
     }
 
     pub fn set_position(&mut self, x: i32, y: i32) {

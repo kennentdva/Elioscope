@@ -13,6 +13,13 @@ export interface NativeCombatSettings {
   onlyAllies: boolean;
   hudOpacity: number;
   hudScale: number;
+  /** Text size multiplier, 0.8–1.8. */
+  hudFontScale?: number;
+  /** Icon size multiplier, 0.8–2.0. */
+  hudIconScale?: number;
+  /** Size chosen by resizing the HUD; null fits the content. */
+  hudWidth?: number | null;
+  hudHeight?: number | null;
   hudX: number | null;
   hudY: number | null;
   obsEnabled: boolean;

@@ -161,6 +161,7 @@ mod tests {
             settings: SettingsStore::open(setup.steam.join("settings.json")),
             watcher: SourceWatcher::new(),
             recent_casts: VecDeque::new(),
+            casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
@@ -189,6 +190,34 @@ mod tests {
     }
 
     #[test]
+    fn a_new_fight_clears_the_spell_strip_of_the_previous_one() {
+        let root = source::tests::scratch("casts");
+        let mut core = Core {
+            tracker: TurnTracker::new(),
+            saved: SavedFights::open(root.join("saved.json")),
+            settings: SettingsStore::open(root.join("settings.json")),
+            watcher: SourceWatcher::new(),
+            recent_casts: VecDeque::new(),
+            casts_fight_id: None,
+            unmatched_log_messages: VecDeque::new(),
+            paused: false,
+            diagnostics: CombatDiagnostics::default(),
+        };
+        core.tracker.process_raw_line("12:05:01,200 - [Información (combate)] Jalató: -120 PdV (Fuego)");
+        assert!(!core.clear_casts_on_new_fight(), "first fight has nothing to clear");
+        core.recent_casts.push_back(json!({ "spell": "Flecha" }));
+        core.tracker.process_raw_line("12:05:02,000 - [Información (combate)] Jalató: -80 PdV (Fuego)");
+        assert!(!core.clear_casts_on_new_fight(), "same fight keeps its spells");
+        assert_eq!(core.recent_casts.len(), 1);
+
+        core.tracker.process_raw_line(" INFO 12:05:03,000 - [FIGHT] End fight");
+        core.tracker.recorder.finish();
+        core.tracker.process_raw_line("12:07:00,000 - [Información (combate)] Jalató: -50 PdV (Agua)");
+        assert!(core.clear_casts_on_new_fight(), "next fight clears the strip");
+        assert!(core.recent_casts.is_empty());
+    }
+
+    #[test]
     fn reader_status_reports_searching_without_any_log() {
         let mut watcher = SourceWatcher::new();
         let dir = source::tests::scratch("nothing").join("zaapi/gamesLogs/wakfu/logs");
@@ -200,6 +229,7 @@ mod tests {
             settings: SettingsStore::open(root.join("settings.json")),
             watcher,
             recent_casts: VecDeque::new(),
+            casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
@@ -293,6 +323,8 @@ struct Core {
     settings: SettingsStore,
     watcher: SourceWatcher,
     recent_casts: VecDeque<Value>,
+    /// Fight that the spell strip belongs to; a new fight clears the strip.
+    casts_fight_id: Option<u64>,
     unmatched_log_messages: VecDeque<(String, bool)>,
     paused: bool,
     diagnostics: CombatDiagnostics,
@@ -407,6 +439,19 @@ impl Core {
         })
     }
 
+    /// Entering another fight clears the spell strip of the previous one.
+    /// Returns true when casts were removed.
+    fn clear_casts_on_new_fight(&mut self) -> bool {
+        let fight_id = self.tracker.recorder.current_fight_id();
+        if fight_id.is_none() || fight_id == self.casts_fight_id {
+            return false;
+        }
+        self.casts_fight_id = fight_id;
+        let had_casts = !self.recent_casts.is_empty();
+        self.recent_casts.clear();
+        had_casts
+    }
+
     fn on_source_changed(&mut self) {
         // Mirrors are paired within one installation only.
         self.unmatched_log_messages.clear();
@@ -442,6 +487,7 @@ impl CombatState {
                 settings,
                 watcher,
                 recent_casts: VecDeque::new(),
+            casts_fight_id: None,
                 unmatched_log_messages: VecDeque::new(),
                 paused: false,
                 diagnostics: CombatDiagnostics::default(),
@@ -464,6 +510,18 @@ impl CombatState {
             .unwrap_or_else(PoisonError::into_inner)
             .settings
             .get()
+    }
+
+    /// Stores the HUD size chosen by resizing (`None` fits the content again)
+    /// and tells the HUD and the main window.
+    pub fn save_hud_size(&self, app: &AppHandle, size: Option<(u32, u32)>) {
+        let updated = {
+            let mut core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
+            core.settings.set_hud_size(size);
+            core.settings.get()
+        };
+        self.hub.broadcast_config(&updated);
+        let _ = app.emit("combat:update", self.full_state_json());
     }
 
     pub fn save_hud_position(&self, x: i32, y: i32) {
@@ -621,6 +679,11 @@ impl CombatState {
                 HudRequest::ComboRect(rect) => ingame_window::set_combo_rect(rect),
                 HudRequest::Size { width, height } => ingame_window::fit(&app_hud, width, height),
                 HudRequest::Drag => ingame_window::start_drag(&app_hud),
+                HudRequest::GripRect(rect) => ingame_window::set_grip_rect(rect),
+                HudRequest::Resize => ingame_window::start_resize(&app_hud),
+                HudRequest::ResizeReset => {
+                    app_hud.state::<CombatState>().save_hud_size(&app_hud, None);
+                }
                 HudRequest::Recap => {
                     ingame_window::focus_main_window(&app_hud);
                     let _ = app_hud.emit("combat:focus-tab", ());
@@ -684,6 +747,7 @@ impl CombatState {
             loop {
                 let mut should_emit = false;
                 let mut new_casts: Vec<Value> = Vec::new();
+                let mut clear_casts = false;
                 let now = Instant::now();
                 // Folder discovery touches the registry and AppData; keep it outside the lock.
                 let candidates = (now >= next_detection).then(|| {
@@ -760,7 +824,13 @@ impl CombatState {
                             select_log_lines(technical, chat, &mut core.unmatched_log_messages);
                         core.diagnostics.selected_lines += lines.len() as u64;
                         for line in &lines {
-                            if let Some(cast) = core.tracker.process_raw_line(line) {
+                            let cast = core.tracker.process_raw_line(line);
+                            if core.clear_casts_on_new_fight() {
+                                clear_casts = true;
+                                should_emit = true;
+                                new_casts.clear();
+                            }
+                            if let Some(cast) = cast {
                                 let icon_url = state
                                     .icons
                                     .spell_icon_url(
@@ -807,6 +877,9 @@ impl CombatState {
 
                 if should_emit {
                     let state = app_for_tail.state::<CombatState>();
+                    if clear_casts {
+                        state.hub.clear_casts();
+                    }
                     for cast in &new_casts {
                         state.hub.broadcast_cast(cast);
                     }
@@ -1012,6 +1085,16 @@ pub async fn combat_update_settings(
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
     Ok(snap)
+}
+
+/// Lets the HUD fit its content again after a manual resize.
+#[tauri::command]
+pub async fn combat_reset_hud_size(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+) -> Result<Value, String> {
+    state.save_hud_size(&app, None);
+    Ok(state.full_state_json())
 }
 
 #[tauri::command]

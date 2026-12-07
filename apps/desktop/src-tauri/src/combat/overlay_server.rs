@@ -34,12 +34,15 @@ pub struct HudRect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum HudRequest {
     ControlsRect(Option<HudRect>),
-    ComboRect(Option<(HudRect, usize)>),
+    ComboRect(Vec<HudRect>),
     Size { width: f64, height: f64 },
     CounterMode(String),
     Preset(String),
     Drag,
     Recap,
+    GripRect(Option<HudRect>),
+    Resize,
+    ResizeReset,
 }
 
 pub type HudHandler = Arc<dyn Fn(HudRequest) + Send + Sync>;
@@ -282,6 +285,20 @@ async fn handle_connection(
         }
         let req = match path {
             "/hud/drag" => Some(HudRequest::Drag),
+            "/hud/resize" => Some(HudRequest::Resize),
+            "/hud/resize-reset" => Some(HudRequest::ResizeReset),
+            "/hud/grip-rect" => {
+                let x = param(query, "x").and_then(|v| v.parse::<f64>().ok());
+                let y = param(query, "y").and_then(|v| v.parse::<f64>().ok());
+                let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
+                let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());
+                match (x, y, w, h) {
+                    (Some(x), Some(y), Some(width), Some(height)) if width > 0.0 && height > 0.0 => {
+                        Some(HudRequest::GripRect(Some(HudRect { x, y, width, height })))
+                    }
+                    _ => Some(HudRequest::GripRect(None)),
+                }
+            }
             "/hud/recap" => Some(HudRequest::Recap),
             "/hud/counter" => param(query, "mode").map(HudRequest::CounterMode),
             "/hud/preset" => param(query, "name").map(HudRequest::Preset),
@@ -294,17 +311,18 @@ async fn handle_connection(
                 }
             }
             "/hud/combo-rect" => {
-                let x = param(query, "x").and_then(|v| v.parse::<f64>().ok());
-                let y = param(query, "y").and_then(|v| v.parse::<f64>().ok());
-                let w = param(query, "w").and_then(|v| v.parse::<f64>().ok());
-                let h = param(query, "h").and_then(|v| v.parse::<f64>().ok());
-                let n = param(query, "n").and_then(|v| v.parse::<usize>().ok());
-                match (x, y, w, h, n) {
-                    (Some(x), Some(y), Some(width), Some(height), Some(count)) if count > 0 => {
-                        Some(HudRequest::ComboRect(Some((HudRect { x, y, width, height }, count))))
-                    }
-                    _ => Some(HudRequest::ComboRect(None)),
-                }
+                // `tiles=x,y,w,h;x,y,w,h` — one rectangle per spell tile.
+                let tiles = param(query, "tiles")
+                    .unwrap_or_default()
+                    .split(';')
+                    .filter_map(|tile| {
+                        let v: Vec<f64> = tile.split(',').filter_map(|n| n.parse().ok()).collect();
+                        (v.len() == 4 && v[2] > 0.0 && v[3] > 0.0)
+                            .then(|| HudRect { x: v[0], y: v[1], width: v[2], height: v[3] })
+                    })
+                    .take(32)
+                    .collect();
+                Some(HudRequest::ComboRect(tiles))
             }
             "/hud/controls-rect" => {
                 let x = param(query, "x").and_then(|v| v.parse::<f64>().ok());

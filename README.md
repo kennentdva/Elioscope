@@ -20,6 +20,10 @@ Abre Elioscope y Wakfu en cualquier orden, desde Steam o desde Ankama Launcher. 
 
 Si juegas en un solo monitor, pulsa **Combate → HUD compacto · 1 pantalla**. Para recuperar el panel principal, abre Elioscope desde la bandeja de Windows.
 
+### Tamaño del HUD
+
+Para cambiar el tamaño del HUD, arrastra su esquina inferior derecha. Al ensancharlo caben más hechizos, en dos filas, y hasta 12 luchadores. Con doble clic en esa esquina, o con **Combate → HUD / OBS / Iconos → Tamaño automático**, vuelve a ajustarse a su contenido. En ese mismo panel puedes cambiar por separado el **Tamaño de letra** (80–180 %) y el **Tamaño de iconos** (80–200 %). El HUD siempre se mantiene dentro de la pantalla. Cuando su contenido crece, se amplía hacia la izquierda. La tira de hechizos se vacía al empezar otro combate.
+
 ### Qué indica el estado de lectura
 
 El indicador de **Combate** y una nota en el HUD muestran el estado de la lectura:

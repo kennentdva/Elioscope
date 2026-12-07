@@ -232,6 +232,16 @@ export function CombatAnalyzer({
     }
   }
 
+  async function resetHudSize() {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    try {
+      onNativeStateChange(await bridge.core.invoke<NativeCombatState>('combat_reset_hud_size'));
+    } catch (err) {
+      onStatus(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function saveLogLocation(location: string | null) {
     const bridge = getTauriBridge();
     if (!bridge) return;
@@ -829,7 +839,39 @@ export function CombatAnalyzer({
                     onChange={e => updateSettings({ hudScale: Number(e.target.value) })}
                   />
                 </label>
+                <label>
+                  <span>Tamaño de letra ({Math.round((settings.hudFontScale ?? 1) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0.8"
+                    max="1.8"
+                    step="0.05"
+                    value={settings.hudFontScale ?? 1}
+                    onChange={e => updateSettings({ hudFontScale: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  <span>Tamaño de iconos ({Math.round((settings.hudIconScale ?? 1) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min="0.8"
+                    max="2"
+                    step="0.05"
+                    value={settings.hudIconScale ?? 1}
+                    onChange={e => updateSettings({ hudIconScale: Number(e.target.value) })}
+                  />
+                </label>
               </div>
+              <p className="rc-subtitle">
+                {settings.hudWidth && settings.hudHeight
+                  ? `Tamaño del HUD: ${settings.hudWidth} × ${settings.hudHeight} px. Al ensancharlo caben más hechizos y luchadores.`
+                  : 'Para cambiar el tamaño del HUD, arrastra su esquina inferior derecha. Con doble clic en esa esquina vuelve al tamaño automático.'}
+              </p>
+              {settings.hudWidth && settings.hudHeight && (
+                <button className="rc-btn" type="button" onClick={() => void resetHudSize()}>
+                  Tamaño automático
+                </button>
+              )}
             </div>
 
             <div className="rc-drawer-col">
