@@ -36,15 +36,29 @@ export type Movement =
   | { kind: 'reconcile_sale'; id: string; sale_id: string; notice_id: string };
 export type Trade = Extract<Movement, { kind: 'purchase' | 'sale' }>;
 export type TradeCorrection = Pick<Trade, 'kamas' | 'quantity'>;
+/** Wakfu characteristics of a piece, keyed as in scripts/prepare-solver-catalog.ts. Zero values are omitted. */
+export type Characteristics = Partial<Record<
+  | 'hp' | 'ap' | 'mp' | 'wp' | 'range' | 'critical' | 'block' | 'dodge' | 'tackle' | 'initiative' | 'willpower'
+  | 'mastery_elemental' | 'mastery_fire' | 'mastery_water' | 'mastery_earth' | 'mastery_air'
+  | 'mastery_melee' | 'mastery_distance' | 'mastery_critical' | 'mastery_rear' | 'mastery_berserk' | 'mastery_heal'
+  | 'res_elemental' | 'res_fire' | 'res_water' | 'res_earth' | 'res_air' | 'res_critical' | 'res_rear'
+  | 'armor_given' | 'armor_received' | 'wisdom' | 'prospecting', number>> & {
+  /** Mastery spread over N elements the player picks. */
+  random_masteries?: { value: number; elements: number }[];
+  random_resistances?: { value: number; elements: number }[];
+};
 export type IndexItem = {
   item_id: number;
   gfx_id?: number;
   name: string;
   level: number;
   rarity: 'ordinary' | 'relic' | 'epic';
+  /** Wakfu rarity 0–7: común, inusual, raro, mítico, legendario, reliquia, recuerdo, épico. */
+  quality?: number;
   slot_ids: number[];
   blocked_slots: number[];
   stats: Stats;
+  characteristics?: Characteristics;
 };
 export type CatalogIndex = {
   version: string;

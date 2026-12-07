@@ -33,9 +33,56 @@ test('decodes signed stats and slot blockers, requiring explicit condition revie
 
 test('keeps unpriced items unknown and withholds effects whose stats are unresolved', () => {
   assert.equal(prepareSolverCatalog('1.94.3.65', [item], types, actions, [review]).candidates[0].option.kamas, null);
-  const unresolved = { ...item, equipEffects: [...item.equipEffects, effect(1069, 18, 0, 2, 0)] };
+  // A per-level growth (pets, mounts) can't be read without the piece's level: withheld.
+  const unresolved = { ...item, equipEffects: [...item.equipEffects, effect(1069, 18, 0.5, 2, 0)] };
   const catalog = prepareSolverCatalog('1.94.3.65', [unresolved], types, actions, [review]);
   assert.deepEqual(catalog.equipment[0].unresolved_action_ids, [1069]);
   assert.deepEqual(catalog.candidates, []);
   assert.throws(() => prepareSolverCatalog('1.94.3.65', [item], types, actions, [review, review]), /duplicada/);
+});
+
+test('random-element resistances are read for the player to place, leaving the guaranteed stats untouched', () => {
+  const spread = { ...item, equipEffects: [...item.equipEffects, effect(1069, 18, 0, 2, 0)] };
+  const catalog = prepareSolverCatalog('1.94.3.65', [spread], types, actions, [review]);
+  assert.deepEqual(catalog.equipment[0].unresolved_action_ids, []);
+  assert.deepEqual(catalog.equipment[0].characteristics, {
+    ap: 1, critical: -9, res_elemental: 20, random_resistances: [{ value: 18, elements: 2 }],
+  });
+  assert.deepEqual(catalog.equipment[0].stats.resistance, [20, 20, 20, 20]);
+  assert.equal(catalog.candidates.length, 1);
+});
+
+test('real 1.94.3.65 gear exposes masteries, HP and random elements, and joins the catalog', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const dir = new URL('../apps/web/public/gamedata/1.94.3.65/', import.meta.url);
+  const read = async (name: string) => JSON.parse(await readFile(new URL(`${name}.json`, dir), 'utf8'));
+  const [items, types, realActions] = await Promise.all([read('items'), read('equipmentItemTypes'), read('actions')]);
+  const { equipment } = prepareSolverCatalog('1.94.3.65', items, types, realActions);
+  const withRandom = equipment.filter(piece => piece.characteristics.random_masteries?.length);
+  assert.ok(withRandom.length > 2000, 'about 2.900 pieces spread a mastery over chosen elements');
+  assert.ok(withRandom.every(piece => !piece.unresolved_action_ids.includes(1068)));
+  const staff = equipment.find(piece => piece.item_id === 21206);
+  assert.ok(staff);
+  assert.equal(staff.characteristics.ap, 2);
+  assert.equal(staff.characteristics.critical, 7);
+  assert.ok((staff.characteristics.hp ?? 0) > 0);
+  const reviewable = equipment.filter(piece => piece.reasons.length === 1 && piece.reasons[0] === 'conditions_unverified');
+  assert.ok(reviewable.length > 7000, `the Constructor index grows from 6.708 pieces (now ${reviewable.length})`);
+});
+
+test('pets and mounts are read at their maximum level 50 and join the catalog', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const dir = new URL('../apps/web/public/gamedata/1.94.3.65/', import.meta.url);
+  const read = async (name: string) => JSON.parse(await readFile(new URL(`${name}.json`, dir), 'utf8'));
+  const [items, types, realActions] = await Promise.all([read('items'), read('equipmentItemTypes'), read('actions')]);
+  const { equipment, slots } = prepareSolverCatalog('1.94.3.65', items, types, realActions);
+  // Miaumiau angora: 15 + 1.5 × level HP and 10 + 1 × level initiative.
+  const pet = equipment.find(piece => piece.item_id === 12127);
+  assert.ok(pet);
+  assert.equal(pet.characteristics.hp, 90);
+  assert.equal(pet.characteristics.initiative, 60);
+  assert.deepEqual(pet.reasons, ['conditions_unverified']);
+  const companions = equipment.filter(piece => piece.slot_ids.some(slot => slot === slots.PET || slot === slots.MOUNT)
+    && piece.reasons.length === 1);
+  assert.ok(companions.length >= 140, `pets and mounts reach the Constructor (${companions.length})`);
 });

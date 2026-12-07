@@ -4,7 +4,6 @@ import {
   Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
-  ArrowUpRight,
   Ban,
   BookOpen,
   CircleDot,
@@ -15,12 +14,11 @@ import {
   Flame,
   Footprints,
   Hammer,
-  Layers3,
   Minimize2,
   Palette as PaletteIcon,
   Pin,
+  Plus,
   Receipt,
-  Search,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -33,7 +31,7 @@ import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida,
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Armory, EquipmentIcon, RunningJalato, palettes, type Palette } from './armory';
+import { RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
 import {
   exampleCatalog,
@@ -46,6 +44,7 @@ import {
   changeWorkspace,
   slotNames,
   type BuildResult,
+  type Catalog,
   type CatalogIndex,
   type DungeonEntry,
   type IndexItem,
@@ -53,6 +52,7 @@ import {
   type Movement,
   type Trade,
   type TradeCorrection,
+  type Stats,
   type Workspace,
 } from './builder-data';
 import {
@@ -83,6 +83,8 @@ import {
   removeCatalogItem,
   saveSetProposal,
   summarizeEquippedSet,
+  previewEquip,
+  currentSetStats as totalsOf,
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
@@ -91,6 +93,7 @@ import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
+import { EquipmentForge } from './equipment-forge';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -151,7 +154,7 @@ export default function Builder() {
   const [purchaseSlot, setPurchaseSlot] = useState(0);
   const [price, setPrice] = useState('');
   const [recording, setRecording] = useState(false);
-  const [palette, setPalette] = useState<Palette>('wakfu');
+  const [palette, setPalette] = useState<Palette>('panel');
   const [desktop, setDesktop] = useState(false);
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [nativeCombat, setNativeCombat] = useState<NativeCombatState | null>(null);
@@ -173,7 +176,6 @@ export default function Builder() {
     offset: string;
   } | null>(null);
   const [marketItems, setMarketItems] = useState<MarketItem[]>([]);
-  const catalogPanel = useRef<HTMLElement>(null);
   const revision = useRef(0);
   const solvedInput = useRef<string | null>(null);
   const [savingProposal, setSavingProposal] = useState(false);
@@ -211,7 +213,7 @@ export default function Builder() {
       document.documentElement.classList.add('desktop-shell');
     }
     try {
-      const stored = localStorage.getItem('elioscope-theme');
+      const stored = localStorage.getItem('elioscope-palette');
       if (stored && Object.hasOwn(palettes, stored)) setPalette(stored as Palette);
     } catch { /* The default palette is available without local storage. */ }
   }, []);
@@ -407,14 +409,12 @@ export default function Builder() {
 
   function changePalette(palette: Palette) {
     setPalette(palette);
-    try { localStorage.setItem('elioscope-theme', palette); } catch { /* Keep the preference for this session. */ }
+    try { localStorage.setItem('elioscope-palette', palette); } catch { /* Keep the preference for this session. */ }
   }
 
   function filterSlot(id: number) {
     setSlot(slot === id ? 0 : id);
     setSearch('');
-    catalogPanel.current?.scrollIntoView({ block: 'nearest' });
-    catalogPanel.current?.focus({ preventScroll: true });
   }
 
   const catalog = workspace.catalog ?? exampleCatalog;
@@ -445,6 +445,17 @@ export default function Builder() {
   const selected = result?.build;
   const equipped = workspace.equipped ?? {};
   const savedProposal = workspace.savedProposal;
+  const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
+  const setTotals = tab === 'builder' ? totalsOf(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex) : null;
+  const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
+  const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
+  const indexStats = useMemo(() => {
+    const stats = new Map<string, Stats>();
+    for (const item of equipmentIndex?.items ?? []) for (const position of item.slot_ids) stats.set(`${item.item_id}:${position}`, item.stats);
+    return stats;
+  }, [equipmentIndex]);
+  const pieceStats = (id: number, position: number) => workspace.catalog?.candidates
+    .find(c => c.item_id === id && c.option.slot === position && !c.option.rune_level)?.option.stats ?? indexStats.get(`${id}:${position}`);
   const currentSetStats = tab === 'builder'
     ? summarizeEquippedSet(workspace, workspace.catalog ?? { version: '', candidates: [], equipment: [] }, equipmentIndex) : null;
   const canCompareProposal = Boolean(selected || (savedProposal
@@ -1089,7 +1100,7 @@ export default function Builder() {
               )}
             </div>
           )}
-        {(tab === 'builder' || tab === 'market') && (
+        {tab === 'market' && (
           <form className="ledger-actions" onSubmit={event => {
             event.preventDefault();
             const title = newBuild.trim();
@@ -1109,41 +1120,50 @@ export default function Builder() {
           </form>
         )}
         {tab === 'builder' && (
-          <>
-            <div className="intro">
-              <div>
-                <div className="version">WAKFU <span /> {workspace.catalog?.version ?? equipmentIndex?.version ?? 'Catálogo local'}</div>
-                <h1>Constructor táctico</h1>
-                <div className="set-heading-fields">
-                <label className="set-name">
-                  <span>Nombre del conjunto</span>
-                  <input
-                    maxLength={60}
-                    value={titleDraft}
-                    onFocus={() => setTitleFocused(true)}
-                    onChange={event => {
-                      const title = event.target.value;
-                      setTitleDraft(title);
-                      update(value => ({ ...value, title }));
-                    }}
-                    onBlur={() => setTitleFocused(false)}
-                  />
-                </label>
-                <NumberField label="Nivel del conjunto" value={workspace.level} min={1} max={999} change={level => update(value => ({ ...value, level: level ?? 1 }))} />
-                </div>
-              </div>
-              <div className="heading-actions">
-                <button className="button secondary" type="button" onClick={() => filterSlot(0)}>
-                  <Search size={16} /> Elegir equipo
-                </button>
-                <button className="button primary" type="button" onClick={optimize} disabled={!ready || busy || recording}>
-                  {busy ? <RunningJalato /> : <Sparkles size={17} />} {busy ? 'Calculando…' : 'Optimizar conjunto'} <ArrowUpRight size={16} />
-                </button>
-              </div>
+          <div className="forge-bar">
+            <div className="forge-title">
+              <span className="version" title="Versión del catálogo de Wakfu">WAKFU <span /> {workspace.catalog?.version ?? equipmentIndex?.version ?? 'Catálogo local'}</span>
+              <h1>Constructor</h1>
             </div>
-
-
-          </>
+            <label className="field compact-field">
+              <span>Conjunto</span>
+              <select value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
+                {builds.map(build => <option key={build.id} value={build.id}>{build.title}</option>)}
+              </select>
+            </label>
+            <label className="field compact-field set-title">
+              <span>Nombre</span>
+              <input maxLength={60} value={titleDraft} onFocus={() => setTitleFocused(true)}
+                onChange={event => {
+                  const title = event.target.value;
+                  setTitleDraft(title);
+                  update(value => ({ ...value, title }));
+                }}
+                onBlur={() => setTitleFocused(false)} />
+            </label>
+            <div className="compact-field level-field">
+              <NumberField label="Nivel" value={workspace.level} min={1} max={999} change={level => update(value => ({ ...value, level: level ?? 1 }))} />
+            </div>
+            <form className="new-set" onSubmit={event => {
+              event.preventDefault();
+              const title = newBuild.trim();
+              if (title) void selectBuild(crypto.randomUUID(), title);
+            }}>
+              <input maxLength={60} required aria-label="Nombre del nuevo conjunto" placeholder="Nuevo conjunto"
+                value={newBuild} onChange={event => setNewBuild(event.target.value)} />
+              <button type="submit" className="icon-button" title="Crear conjunto" aria-label="Crear conjunto"
+                disabled={!ready || recording || switchingBuild || !newBuild.trim()}><Plus size={16} /></button>
+            </form>
+            <div className="forge-bar-actions">
+              <label className="icon-button import" title="Importar catálogo revisado">
+                <ArrowDownToLine size={16} />
+                <input type="file" accept=".json,application/json" onChange={importCatalog} aria-label="Importar catálogo revisado" />
+              </label>
+              <button className="button primary" type="button" onClick={optimize} disabled={!ready || busy || recording}>
+                {busy ? <RunningJalato /> : <Sparkles size={17} />} {busy ? 'Calculando…' : 'Optimizar'}
+              </button>
+            </div>
+          </div>
         )}
 
         <p className="notice" role="status">
@@ -1151,122 +1171,53 @@ export default function Builder() {
         </p>
 
         {tab === 'builder' && (
-          <div className="columns builder-columns">
-            <Armory title={workspace.title} level={workspace.level} pins={workspace.pins} equipped={equipped} items={selected?.items}
-              activeSlot={slot} busy={busy} name={name} graphics={graphics} onSlot={filterSlot} />
-            <section className="panel catalog" ref={catalogPanel} tabIndex={-1} aria-label="Equipo para el conjunto">
-              <div className="section-heading">
-                <div>
-                  <h2><Layers3 size={19} /> Catálogo</h2>
-                  <p>{equipmentIndex ? `${fmt(equipmentIndex.items.length)} piezas del catálogo · hasta nivel ${equipmentMaxLevel}` : 'Equipo del catálogo local'}</p>
-                </div>
-                <div className="heading-actions">
-                  <label className="button secondary import">
-                    <ArrowDownToLine size={16} /> <span>Importar catálogo</span>
-                    <input type="file" accept=".json,application/json" onChange={importCatalog} aria-label="Importar catálogo revisado" />
-                  </label>
-                </div>
-              </div>
-              {equipmentIndex && reviewedCount === 0 && (
-                <p className="callout"><strong>Equipar</strong> registra la pieza en tu set. <strong>Verificar</strong> la habilita para optimizar cuando hayas comprobado sus condiciones en Wakfu.</p>
-              )}
-              <div className="catalog-filter">
-                <label className="search">
-                  <Search size={17} />
-                  <input type="search" aria-label="Buscar equipo" placeholder="Buscar equipo" value={search} onChange={event => setSearch(event.target.value)} />
-                </label>
-                <select aria-label="Filtrar por ranura" value={slot} onChange={event => setSlot(Number(event.target.value))}>
-                  <option value={0}>Todas las ranuras</option>
-                  {Object.entries(slotNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                </select>
-              </div>
-              {equipmentIndexError && (
-                <p className="callout">{equipmentIndexError} <button type="button" className="button secondary compact" onClick={() => {
-                  setEquipmentIndexError('');
-                  setEquipmentIndexAttempt(attempt => attempt + 1);
-                }}>Reintentar</button></p>
-              )}
-              {!equipmentIndex && !equipmentIndexError && <p className="notice">Cargando catálogo de Wakfu…</p>}
-              <div className="item-list">
-                {visible.slice(0, 100).map((item, index) => {
-                  const id = item.id;
-                  const position = item.slot;
-                  const owned = workspace.inventory[id] ?? 0;
-                  const pinned = workspace.pins[position] === id;
-                  const excluded = workspace.excluded.includes(id);
-                  const minimum = Math.min(...item.stats.resistance);
-                  const publicItem = item.publicItem;
-                  return (
-                    <div className="item" key={`${id}-${position}-${index}`}>
-                      <div className="item-icon"><EquipmentIcon itemId={id} slot={position} graphic={graphics.get(id)} /></div>
-                      <div className="item-info">
-                        <strong>{item.name}</strong>
-                        <small>{slotNames[position]} · Nv. {item.level}{item.level > workspace.level ? ' · Supera el nivel del set' : ''}</small>
-                        <div className="item-stats">
-                          {item.stats.ap !== 0 && <span>{item.stats.ap > 0 ? '+' : ''}{item.stats.ap} PA</span>}
-                          {item.stats.mp !== 0 && <span>{item.stats.mp > 0 ? '+' : ''}{item.stats.mp} PM</span>}
-                          {minimum !== 0 && <span>{minimum > 0 ? '+' : ''}{minimum} res.</span>}
-                          {item.stats.critical !== 0 && <span>{item.stats.critical > 0 ? '+' : ''}{item.stats.critical}% crítico</span>}
-                        </div>
-                      </div>
-                      <div className="item-actions">
-                        <button type="button" className="button secondary compact" aria-pressed={equipped[position] === id}
-                          disabled={!ready || busy} title="Registrar en tu equipo actual"
-                          aria-label={`Equipar ${name(id)} en ${slotNames[position]}`}
-                          onClick={() => setEquipped(position, id)}>
-                          {equipped[position] === id ? 'Equipado' : 'Equipar'}
-                        </button>
-                        <OwnedInput
-                          label={`Copias de ${name(id)}`}
-                          value={owned}
-                          change={count => update(value => ({ ...value, inventory: { ...value.inventory, [id]: count } }))}
-                        />
-                        {item.reviewed ? <>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-pressed={pinned}
-                          title={pinned ? 'Desfijar' : 'Fijar ranura'}
-                          aria-label={`${pinned ? 'Desfijar' : 'Fijar'} ${name(id)}`}
-                          onClick={() => update(value => {
-                            const pins = { ...value.pins };
-                            if (pinned) delete pins[position];
-                            else pins[position] = id;
-                            return { ...value, pins, excluded: value.excluded.filter(entry => entry !== id) };
-                          })}
-                        >
-                          <Pin size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-pressed={excluded}
-                          title={excluded ? 'Volver a incluir' : 'Excluir'}
-                          aria-label={`${excluded ? 'Incluir' : 'Excluir'} ${name(id)}`}
-                          onClick={() => update(value => ({
-                            ...value,
-                            excluded: excluded ? value.excluded.filter(entry => entry !== id) : [...value.excluded, id],
-                            pins: Object.fromEntries(Object.entries(value.pins).filter(([, entry]) => entry !== id)),
-                          }))}
-                        >
-                          <Ban size={16} />
-                        </button>
-                        </> : publicItem && equipmentIndex && (
-                          <button type="button" className="button ghost compact" disabled={!ready || busy}
-                            title="Confirma que verificaste la pieza en Wakfu y que se puede usar sin condiciones adicionales."
-                            aria-label={`Verificar ${item.name} para el optimizador`}
-                            onClick={() => void reviewIndexedEquipment(equipmentIndex.version, publicItem)}>
-                            Verificar
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-                {!visible.length && (equipmentIndex || equipmentIndexError) && <p className="empty">No hay piezas que coincidan con los filtros.</p>}
-                {visible.length > 100 && <p className="empty">Se muestran 100 variantes. Usa los filtros para acotar la lista.</p>}
-              </div>
-            </section>
+          <>
+            {equipmentIndexError && (
+              <p className="callout">{equipmentIndexError} <button type="button" className="button secondary compact" onClick={() => {
+                setEquipmentIndexError('');
+                setEquipmentIndexAttempt(attempt => attempt + 1);
+              }}>Reintentar</button></p>
+            )}
+            {!equipmentIndex && !equipmentIndexError && <p className="notice">Cargando catálogo de Wakfu…</p>}
+            <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
+              equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
+              name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
+              current={setTotals} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              onEquip={setEquipped} onUnequip={position => setEquipped(position)} itemTools={item => {
+                const id = item.id;
+                const position = item.slot;
+                const pinned = workspace.pins[position] === id;
+                const excluded = workspace.excluded.includes(id);
+                return <>
+                  <OwnedInput label={`Copias de ${name(id)}`} value={workspace.inventory[id] ?? 0}
+                    change={count => update(value => ({ ...value, inventory: { ...value.inventory, [id]: count } }))} />
+                  {item.reviewed ? <>
+                    <button type="button" className="icon-button" aria-pressed={pinned} title={pinned ? 'Desfijar' : 'Fijar ranura para el optimizador'}
+                      aria-label={`${pinned ? 'Desfijar' : 'Fijar'} ${name(id)}`}
+                      onClick={() => update(value => {
+                        const pins = { ...value.pins };
+                        if (pinned) delete pins[position];
+                        else pins[position] = id;
+                        return { ...value, pins, excluded: value.excluded.filter(entry => entry !== id) };
+                      })}><Pin size={16} /></button>
+                    <button type="button" className="icon-button" aria-pressed={excluded} title={excluded ? 'Volver a incluir' : 'Excluir del optimizador'}
+                      aria-label={`${excluded ? 'Incluir' : 'Excluir'} ${name(id)}`}
+                      onClick={() => update(value => ({
+                        ...value,
+                        excluded: excluded ? value.excluded.filter(entry => entry !== id) : [...value.excluded, id],
+                        pins: Object.fromEntries(Object.entries(value.pins).filter(([, entry]) => entry !== id)),
+                      }))}><Ban size={16} /></button>
+                  </> : item.publicItem && equipmentIndex && (
+                    <button type="button" className="button ghost compact" disabled={!ready || busy}
+                      title="Confirma que verificaste la pieza en Wakfu y que se puede usar sin condiciones adicionales."
+                      aria-label={`Verificar ${item.name} para el optimizador`}
+                      onClick={() => void reviewIndexedEquipment(equipmentIndex.version, item.publicItem!)}>
+                      Verificar
+                    </button>
+                  )}
+                </>;
+              }} />
+          <div className="columns builder-columns builder-lower">
 
             <div className="right-column">
             <div className="stats-grid">
@@ -1436,6 +1387,7 @@ export default function Builder() {
               </section>
             </div>
           </div>
+          </>
         )}
 
         {tab === 'catalog' && (

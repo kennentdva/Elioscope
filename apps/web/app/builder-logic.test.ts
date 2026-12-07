@@ -28,6 +28,9 @@ import {
   saveSetProposal,
   summarizeEquippedSet,
   listSetEquipment,
+  filterSetEquipment,
+  noEquipmentFilters,
+  previewEquip,
 } from './builder-logic.ts';
 import { exampleCatalog, initialWorkspace } from './builder-data.ts';
 
@@ -449,4 +452,35 @@ test('deleteMarketRecord removes trades cleanly, reverts tracked stock, cleans a
     () => deleteMarketRecord(afterNoticeDelete, { ...purchase, kamas: 9999 }),
     /otra pestaña/i,
   );
+});
+
+test('equipping a piece previews the totals before and after without touching the set', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));
+  const empty = { version: index.version, candidates: [], equipment: [] };
+  const staff = index.items.find((item: { item_id: number }) => item.item_id === 21206);
+  const dagger = index.items.find((item: { item_id: number }) => item.item_id === 25969);
+  assert.ok(staff && dagger, 'the 1.94.3.65 index keeps Bastón Torrón and Daga de karne');
+  const workspace = normalizeWorkspace({ ...initialWorkspace, level: 170, equipped: { 2: dagger.item_id } });
+
+  const preview = previewEquip(workspace, empty, index, 1, staff.item_id);
+  assert.deepEqual(preview.before, { ap: 6, mp: 3, critical: 0, resistance: [0, 0, 0, 0] });
+  assert.equal(preview.after, null, 'a two-handed staff cannot share the set with a second hand');
+  assert.deepEqual(preview.conflicts, [{ slot: 2, item_id: dagger.item_id }]);
+  assert.equal(preview.reason, 'conflict');
+  assert.deepEqual(workspace.equipped, { 2: dagger.item_id });
+
+  const alone = previewEquip({ ...workspace, equipped: {} }, empty, index, 1, staff.item_id);
+  assert.deepEqual(alone.after, { ap: 8, mp: 3, critical: 7, resistance: [0, 44, 44, 44] });
+  assert.equal(previewEquip({ ...workspace, level: 20, equipped: {} }, empty, index, 1, staff.item_id).reason, 'level');
+});
+
+test('equipment filters keep level range, Wakfu rarity and the statistic asked for', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));
+  const rows = listSetEquipment(null, index, 170, 1, '');
+  assert.ok(rows.every(row => row.quality !== undefined));
+  const kept = filterSetEquipment(rows, { minLevel: 160, maxLevel: 170, qualities: [7], stat: 'ap' });
+  assert.ok(kept.length > 0);
+  assert.ok(kept.every(row => row.level >= 160 && row.level <= 170 && row.quality === 7 && row.stats.ap > 0));
+  assert.ok(kept.some(row => row.id === 21206));
+  assert.equal(filterSetEquipment(rows, noEquipmentFilters).length, rows.length);
 });

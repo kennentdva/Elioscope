@@ -1,7 +1,7 @@
-import { Axe, Circle, Footprints, Gem, Heart, Layers3, Link2, Mountain, PawPrint, Shield, Shirt, Sparkles, Swords, Watch, Wind } from 'lucide-react';
-import { slotNames, type BuildResult } from './builder-data';
+import { Axe, Circle, Footprints, Gem, Layers3, Link2, Mountain, PawPrint, Shield, Shirt, Sparkles, Watch, Wind } from 'lucide-react';
 
 export const palettes = {
+  panel: 'Panel Wakfu',
   wakfu: 'Pergamino Krosmoz',
   energia: 'Energía Wakfu',
   moon: 'Isla de Moon',
@@ -32,37 +32,4 @@ export function RunningJalato() {
   return <span className="jalato" aria-hidden="true"><span className="jalato-sheep">
     <span className="jalato-feet" /><span className="jalato-wool" /><span className="jalato-face" />
   </span></span>;
-}
-
-export function Armory({ title, level, pins, equipped, items, activeSlot, busy, name, graphics, onSlot }: {
-  title: string; level: number; pins: Record<number, number>;
-  equipped?: Record<number, number>; items?: NonNullable<BuildResult['build']>['items'];
-  activeSlot: number; busy: boolean; name: (id: number) => string; graphics: Map<number, number | undefined>; onSlot: (id: number) => void;
-}) {
-  const chosen = new Map(items?.map(item => [item.slot, item.item_id]) ?? Object.entries(equipped ?? {}).map(([slot, id]) => [Number(slot), id] as const));
-  const filled = chosen.size;
-  const row = (id: number) => {
-    const itemId = chosen.get(id);
-    const pinned = !items && !itemId ? pins[id] : undefined;
-    return <button type="button" key={id} className="armory-slot" data-filled={Boolean(itemId)}
-      aria-pressed={activeSlot === id} onClick={() => onSlot(id)}>
-      <EquipmentIcon itemId={itemId ?? pinned} slot={id} graphic={graphics.get(itemId ?? pinned ?? 0)} />
-      <span><b>{slotNames[id]}</b><small>{itemId ? name(itemId) : pinned ? `Fijada · ${name(pinned)}` : 'Vacío'}</small></span>
-    </button>;
-  };
-  return <section className="panel armory" aria-label="Armería del conjunto" aria-busy={busy}>
-    <div className="armory-heading"><div><p>{items ? 'Vista de la propuesta' : 'Equipo actual'} · Nv. {level}</p><h2>{title.trim() || 'Conjunto sin nombre'}</h2></div>
-      <span className="armory-count"><Swords size={15} /> {filled} / 15</span></div>
-    <div className="armory-board">
-      <div className="armory-wing">{[9, 6, 11, 10, 8, 5].map(row)}</div>
-      <div className="armory-figure" aria-hidden="true">
-        <div className="sigil"><span /><span /><span /><span /></div>
-        <div className="armor"><i className="armor-cape" /><i className="armor-legs" /><i className="armor-body" />
-          <i className="armor-helm" /><Heart className="armor-heart" size={17} /></div>
-      </div>
-      <div className="armory-wing">{[7, 1, 2, 3, 4, 12].map(row)}</div>
-      <div className="armory-extra">{[13, 14, 15].map(row)}</div>
-      {busy && <div className="armory-loading" role="status"><RunningJalato /><span>Calculando el conjunto…</span></div>}
-    </div>
-  </section>;
 }

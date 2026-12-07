@@ -34,6 +34,8 @@ if (latest) {
   const version = activeVersion(manifest);
   const preview = prepareSolverCatalog(version, items, types, actions);
   const graphics = new Map(items.map(item => [item.id, item.gfxId]));
+  // Wakfu rarity 0–7 (común … épico), used to colour item frames like the game does.
+  const qualities = new Map(items.map(item => [item.id, item.rarity ?? item.baseParameters?.rarity]));
   const reviewable = preview.equipment
     .filter(item => item.reasons.length === 1 && item.reasons[0] === 'conditions_unverified')
     .map(item => ({
@@ -42,9 +44,12 @@ if (latest) {
       name: item.name.es ?? item.name.en ?? item.name.fr ?? `Objeto ${item.item_id}`,
       level: item.level,
       rarity: item.rarity,
+      quality: qualities.get(item.item_id),
       slot_ids: item.slot_ids,
       blocked_slots: item.blocked_slots,
       stats: item.stats,
+      characteristics: item.characteristics,
+      ...(item.nation ? { nation: true } : {}),
     }))
     .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name, 'es'));
   await writeFile(

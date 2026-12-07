@@ -27,6 +27,40 @@ type Review = { item_id: number; criteria: Rule | null; unique_group: number | n
 type Price = { item_id: number; median_price_7d: number };
 type Market = { server: string; prices: Price[] };
 
+/** Every characteristic an equipment piece can give, as named in Elioscope. */
+export const characteristicKeys = [
+  'hp', 'ap', 'mp', 'wp', 'range', 'critical', 'block', 'dodge', 'tackle', 'initiative', 'willpower',
+  'mastery_elemental', 'mastery_fire', 'mastery_water', 'mastery_earth', 'mastery_air',
+  'mastery_melee', 'mastery_distance', 'mastery_critical', 'mastery_rear', 'mastery_berserk', 'mastery_heal',
+  'res_elemental', 'res_fire', 'res_water', 'res_earth', 'res_air', 'res_critical', 'res_rear',
+  'armor_given', 'armor_received', 'wisdom', 'prospecting',
+] as const;
+export type Characteristic = typeof characteristicKeys[number];
+/** Gains spread over elements the player picks in Wakfu ("Dominio en 2 elementos"). */
+export type RandomElements = { value: number; elements: number };
+export type Characteristics = Partial<Record<Characteristic, number>> & {
+  random_masteries?: RandomElements[];
+  random_resistances?: RandomElements[];
+};
+
+const characteristicTokens = new Map<string, Characteristic>([
+  ['HP', 'hp'], ['AP', 'ap'], ['MP', 'mp'], ['WP', 'wp'], ['RANGE', 'range'], ['FEROCITY', 'critical'],
+  ['BLOCK', 'block'], ['DODGE', 'dodge'], ['TACKLE', 'tackle'], ['INIT', 'initiative'], ['WILLPOWER', 'willpower'],
+  ['DMG_IN_PERCENT', 'mastery_elemental'], ['DMG_FIRE_PERCENT', 'mastery_fire'], ['DMG_WATER_PERCENT', 'mastery_water'],
+  ['DMG_EARTH_PERCENT', 'mastery_earth'], ['DMG_AIR_PERCENT', 'mastery_air'],
+  ['MELEE_DMG', 'mastery_melee'], ['RANGED_DMG', 'mastery_distance'], ['CRITICAL_BONUS', 'mastery_critical'],
+  ['BACKSTAB_BONUS', 'mastery_rear'], ['BERSERK_DMG', 'mastery_berserk'], ['HEAL_IN_PERCENT', 'mastery_heal'],
+  ['RES_IN_PERCENT', 'res_elemental'], ['RES_FIRE_PERCENT', 'res_fire'], ['RES_WATER_PERCENT', 'res_water'],
+  ['RES_EARTH_PERCENT', 'res_earth'], ['RES_AIR_PERCENT', 'res_air'], ['CRITICAL_RES', 'res_critical'],
+  ['RES_BACKSTAB', 'res_rear'], ['ARMOR_GIVEN', 'armor_given'], ['ARMOR_RECEIVED', 'armor_received'],
+  ['WISDOM', 'wisdom'], ['PROSPECTION', 'prospecting'],
+]);
+/** Wakfu actions that spread a mastery or resistance over N elements chosen by the player. */
+/** Pets and mounts grow with their own level; Elioscope always reads them at the maximum. */
+export const companionMaxLevel = 50;
+const randomMastery = 1068;
+const randomResistance = 1069;
+
 const metrics = new Set(['ap', 'mp', 'critical', 'fire_resistance', 'water_resistance', 'earth_resistance', 'air_resistance', 'all_resistances']);
 const comparisons = new Set(['less', 'less_or_equal', 'equal', 'greater_or_equal', 'greater']);
 const statTokens = new Map<string, keyof Omit<Stats, 'resistance'> | number>([
@@ -47,25 +81,49 @@ function validRule(rule: unknown, depth = 0): rule is Rule {
     && value.rules.every(child => validRule(child, depth + 1));
 }
 
-function decodeStats(item: Item, actions: Map<number, Action>) {
+function decodeStats(item: Item, actions: Map<number, Action>, growthLevel?: number) {
+  // `stats` stays what the current solver guarantees: random-element gains are left out
+  // because they depend on the elements the player picks, so it is a lower bound.
   const stats: Stats = { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] };
+  const characteristics: Characteristics = {};
   const unresolved = new Set<number>();
+  const add = (key: Characteristic, delta: number) => {
+    const next = (characteristics[key] ?? 0) + delta;
+    if (next) characteristics[key] = next;
+    else delete characteristics[key];
+  };
   for (const { effect: { definition: { actionId, params } } } of item.equipEffects) {
     const action = actions.get(actionId);
-    if (!action || [304, 999, 1020, 1069].includes(actionId)) {
+    if (!action || [304, 999, 1020].includes(actionId)) {
       unresolved.add(actionId);
       continue;
     }
     const description = action.description?.en ?? '';
+    if (actionId === randomMastery || actionId === randomResistance) {
+      // params: [value, per-level growth, number of elements, …]
+      const [base, growth, elements] = params;
+      const value = grown(base, growth, growthLevel);
+      if (value === undefined || !Number.isInteger(elements) || elements < 1 || elements > 4) {
+        unresolved.add(actionId);
+        continue;
+      }
+      const list = actionId === randomMastery ? 'random_masteries' : 'random_resistances';
+      (characteristics[list] ??= []).push({ value, elements });
+      continue;
+    }
     const token = description.match(/\[#charac (\w+)\]/)?.[1];
+    const key = token === undefined ? undefined : characteristicTokens.get(token);
     const stat = token === undefined ? undefined : statTokens.get(token);
-    if (stat === undefined) continue;
+    if (key === undefined && stat === undefined) continue;
     const notation = description.match(/\]\s*(-?)\[#1\]/);
-    if (!notation || !Number.isSafeInteger(params[0]) || params[1] !== 0) {
+    const amount = grown(params[0], params[1] ?? 0, growthLevel);
+    if (!notation || amount === undefined) {
       unresolved.add(actionId);
       continue;
     }
-    const delta = notation[1] ? -params[0] : params[0];
+    const delta = notation[1] ? -amount : amount;
+    if (key !== undefined) add(key, delta);
+    if (stat === undefined) continue;
     if (stat === -1) {
       stats.resistance = stats.resistance.map(value => value + delta) as Stats['resistance'];
     } else if (typeof stat === 'number') {
@@ -74,7 +132,15 @@ function decodeStats(item: Item, actions: Map<number, Action>) {
       stats[stat] += delta;
     }
   }
-  return { stats, unresolved: [...unresolved] };
+  return { stats, characteristics, unresolved: [...unresolved] };
+}
+
+/** Effect value `base + growth × level`. Growth is only read where the level is known (pets, mounts). */
+function grown(base: number, growth: number, level?: number): number | undefined {
+  if (!Number.isFinite(base) || !Number.isFinite(growth)) return undefined;
+  if (growth === 0) return Number.isSafeInteger(base) ? base : undefined;
+  if (level === undefined) return undefined;
+  return Math.floor(base + growth * level);
 }
 
 export function prepareSolverCatalog(
@@ -105,7 +171,8 @@ export function prepareSolverCatalog(
   const equipment = items.flatMap(item => {
     const type = typesById.get(item.baseParameters.itemTypeId);
     if (!type?.equipmentPositions.length) return [];
-    const { stats, unresolved } = decodeStats(item, actionsById);
+    const companion = type.equipmentPositions.some(position => position === 'PET' || position === 'MOUNT');
+    const { stats, characteristics, unresolved } = decodeStats(item, actionsById, companion ? companionMaxLevel : undefined);
     const eligible = type.equipmentPositions.map(position => slots.get(position));
     const blocked = type.equipmentDisabledPositions.map(position => slots.get(position));
     const relic = item.properties.includes(8) || item.baseParameters.rarity === 5;
@@ -116,8 +183,10 @@ export function prepareSolverCatalog(
       ...(unresolved.length ? ['unsupported_effects'] : []),
       ...(eligible.includes(undefined) || blocked.includes(undefined) ? ['unknown_slot'] : []),
       ...(relic && epic ? ['conflicting_rarity'] : []),
-      ...(item.properties.some(property => property === 23 || property === 24) ? ['hidden_equipment'] : []),
-      ...(type.equipmentPositions.some(position => ['PET', 'MOUNT', 'COSTUME'].includes(position)) ? ['unsupported_equipment_type'] : []),
+      // 23 marks the aptitude pseudo-items. 24 is not "hidden": the official
+      // encyclopedia lists those pieces and players wear them (Milubo, Horno…).
+      ...(item.properties.includes(23) ? ['hidden_equipment'] : []),
+      ...(type.equipmentPositions.includes('COSTUME') ? ['unsupported_equipment_type'] : []),
     ];
     const rarity = relic ? 'relic' : epic ? 'epic' : 'ordinary';
     const candidates = reasons.length || !review ? [] : eligible.map(slot => ({
@@ -128,7 +197,9 @@ export function prepareSolverCatalog(
       blocked_slots: blocked,
       criteria: review.criteria,
     }));
-    return [{ item_id: item.id, name: item.name, level: item.level, rarity, stats, slot_ids: eligible, blocked_slots: blocked, unresolved_action_ids: unresolved, reasons, candidates }];
+    // Nation weapons (20) and rings (19) need a nation and a PvP rank.
+    const nation = item.properties.some(property => property === 19 || property === 20);
+    return [{ item_id: item.id, name: item.name, level: item.level, rarity, nation, stats, characteristics, slot_ids: eligible, blocked_slots: blocked, unresolved_action_ids: unresolved, reasons, candidates }];
   });
   if ([...approved.keys()].some(id => !equipment.some(item => item.item_id === id))) {
     throw new Error('La revisión incluye un ítem ajeno al catálogo de equipo');

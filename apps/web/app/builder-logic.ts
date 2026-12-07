@@ -320,8 +320,10 @@ export function saveSetProposal(workspace: Workspace, catalog: Catalog, build: N
   return { ...workspace, savedProposal };
 }
 
-type SetEquipmentRow = {
+export type SetEquipmentRow = {
   id: number; slot: number; name: string; level: number; stats: Stats; reviewed: boolean; publicItem?: IndexItem;
+  /** Wakfu rarity 0–7 when the index knows it. */
+  quality?: number;
 };
 
 export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | null, level: number, slot: number, query: string): SetEquipmentRow[] {
@@ -329,6 +331,7 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
   const needle = key(query.trim());
   const rows: SetEquipmentRow[] = [];
   const names = new Map(catalog?.equipment.map(item => [item.item_id, item.name.es]));
+  const qualities = new Map(index?.items.map(item => [item.item_id, item.quality]));
   const reviewed = new Set<string>();
   const matches = (id: number, position: number, name: string) =>
     (!slot || slot === position) && (!needle || key(name).includes(needle) || String(id) === needle);
@@ -338,19 +341,75 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
     const name = names.get(id) ?? `Objeto ${id}`;
     reviewed.add(`${id}:${option.slot}`);
     if (matches(id, option.slot, name)) {
-      rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true });
+      rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true, quality: qualities.get(id) });
     }
   }
   for (const item of index?.items ?? []) {
     for (const position of item.slot_ids) {
       if (!reviewed.has(`${item.item_id}:${position}`) && matches(item.item_id, position, item.name)) {
-        rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false, publicItem: item });
+        rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false, publicItem: item, quality: item.quality });
       }
     }
   }
   return rows.sort((left, right) => Number(left.level > level) - Number(right.level > level)
     || Math.abs(level - left.level) - Math.abs(level - right.level)
     || left.name.localeCompare(right.name, 'es') || left.id - right.id || left.slot - right.slot);
+}
+
+export type EquipmentFilters = {
+  minLevel: number | null;
+  maxLevel: number | null;
+  /** Wakfu rarities 0–7 to keep; empty keeps all. */
+  qualities: number[];
+  /** Keep only pieces that add this statistic. */
+  stat: 'any' | 'ap' | 'mp' | 'critical' | 'resistance';
+};
+
+export const noEquipmentFilters: EquipmentFilters = { minLevel: null, maxLevel: null, qualities: [], stat: 'any' };
+
+export function filterSetEquipment(rows: SetEquipmentRow[], filters: EquipmentFilters): SetEquipmentRow[] {
+  return rows.filter(row => (filters.minLevel === null || row.level >= filters.minLevel)
+    && (filters.maxLevel === null || row.level <= filters.maxLevel)
+    && (!filters.qualities.length || (row.quality !== undefined && filters.qualities.includes(row.quality)))
+    && (filters.stat === 'any'
+      || (filters.stat === 'resistance' ? Math.min(...row.stats.resistance) > 0 : row.stats[filters.stat] > 0)));
+}
+
+export type EquipPreview = {
+  /** Totals of the set as it is now: base and aptitudes when nothing is equipped. */
+  before: Stats | null;
+  /** Totals after equipping, or null when they cannot be computed. */
+  after: Stats | null;
+  /** Item that leaves the slot. */
+  replaced?: number;
+  /** Equipped pieces that cannot stay with the new one (a two-handed weapon and the second hand). */
+  conflicts: { slot: number; item_id: number }[];
+  reason?: 'level' | 'conflict' | 'unverified';
+};
+
+/** Totals of the equipped set; base and aptitudes when nothing is equipped yet. */
+export function currentSetStats(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {
+  if (Object.keys(workspace.equipped ?? {}).length) return summarizeEquippedSet(workspace, catalog, index);
+  const { ap, mp, critical, resistance } = workspace.aptitudes;
+  return { ap: baseBuildStats.ap + ap, mp: baseBuildStats.mp + mp, critical, resistance: Array<number>(4).fill(resistance) };
+}
+
+/** Compares the equipped set with the same set after placing `itemId` in `slot`. Changes nothing. */
+export function previewEquip(workspace: Workspace, catalog: Catalog, index: CatalogIndex | null | undefined, slot: number, itemId: number): EquipPreview {
+  const equipped = workspace.equipped ?? {};
+  const before = currentSetStats(workspace, catalog, index);
+  const replaced = equipped[slot] !== undefined && equipped[slot] !== itemId ? equipped[slot] : undefined;
+  const blockedBy = (id: number, position: number) => catalog.candidates.find(c => c.item_id === id && c.option.slot === position)?.blocked_slots
+    ?? index?.items.find(item => item.item_id === id && item.slot_ids.includes(position))?.blocked_slots ?? [];
+  const blocks = blockedBy(itemId, slot);
+  const conflicts = Object.entries(equipped)
+    .map(([position, id]) => ({ slot: Number(position), item_id: id }))
+    .filter(other => other.slot !== slot && (blocks.includes(other.slot) || blockedBy(other.item_id, other.slot).includes(slot)));
+  const after = summarizeEquippedSet({ ...workspace, equipped: { ...equipped, [slot]: itemId } }, catalog, index);
+  const level = catalog.candidates.find(c => c.item_id === itemId && c.option.slot === slot)?.option.required_level
+    ?? index?.items.find(item => item.item_id === itemId)?.level ?? 0;
+  const reason = after ? undefined : level > workspace.level ? 'level' : conflicts.length ? 'conflict' : 'unverified';
+  return { before, after, replaced, conflicts, ...(reason ? { reason } : {}) };
 }
 
 export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {
