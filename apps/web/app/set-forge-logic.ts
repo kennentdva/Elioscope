@@ -1,5 +1,6 @@
 // Turns the "build me a set" form into a SetForge request, and its answer into an in-game sheet.
-import type { Aptitudes, Catalog, CatalogIndex, Characteristics, IndexItem, Movement } from './builder-data';
+import type { Aptitudes, Catalog, CatalogIndex, Characteristics, IndexItem, Movement } from './builder-data.ts';
+import { characteristicBonus, clampPoints, samePoints, typicalPoints, type Points } from './characteristics-logic.ts';
 
 export const elementNames = ['Fuego', 'Agua', 'Tierra', 'Aire'] as const;
 export type DamageExtra = 'mastery_rear' | 'mastery_critical' | 'mastery_berserk' | 'mastery_heal';
@@ -64,18 +65,47 @@ export type ClassTemplates = {
   typical: Typical[];
 };
 
+const forgeBaseKeys = new Set([
+  'hp', 'ap', 'mp', 'wp', 'range', 'critical', 'block', 'dodge', 'tackle', 'initiative', 'willpower',
+  'mastery_elemental', 'mastery_fire', 'mastery_water', 'mastery_earth', 'mastery_air',
+  'mastery_melee', 'mastery_distance', 'mastery_critical', 'mastery_rear', 'mastery_berserk', 'mastery_heal',
+  'res_elemental', 'res_fire', 'res_water', 'res_earth', 'res_air', 'res_critical', 'res_rear',
+  'armor_given', 'armor_received', 'wisdom', 'prospecting',
+]);
+
 /** Character without equipment, as in the game: 50 + 10 HP per level, 6 AP, 3 MP, 6 WP, 3 % critical. */
-export function baseCharacter(level: number, aptitudes: Aptitudes, bonus?: Partial<Bonus>) {
-  const resistance = aptitudes.resistance + (bonus?.resistance ?? 0);
-  return {
+export function baseCharacter(level: number, aptitudes: Aptitudes, bonus?: Partial<Bonus>, points?: Points) {
+  const base: Record<string, number> = {
     hp: 50 + 10 * level + (bonus?.hp ?? 0),
-    ap: 6 + aptitudes.ap,
-    mp: 3 + aptitudes.mp,
+    ap: 6,
+    mp: 3,
     wp: 6,
-    critical: 3 + aptitudes.critical + (bonus?.critical ?? 0),
-    ...(resistance ? { res_elemental: resistance } : {}),
-    ...(bonus?.mastery ? { mastery_elemental: bonus.mastery } : {}),
+    critical: 3 + (bonus?.critical ?? 0),
   };
+  if (bonus?.resistance) base.res_elemental = bonus.resistance;
+  if (bonus?.mastery) base.mastery_elemental = bonus.mastery;
+  if (points !== undefined) {
+    for (const [key, value] of Object.entries(characteristicBonus(clampPoints(points, level)))) {
+      if (forgeBaseKeys.has(key) && value) base[key] = (base[key] ?? 0) + value;
+    }
+  } else {
+    base.ap += aptitudes.ap;
+    base.mp += aptitudes.mp;
+    base.critical += aptitudes.critical;
+    if (aptitudes.resistance) base.res_elemental = (base.res_elemental ?? 0) + aptitudes.resistance;
+  }
+  return base;
+}
+
+/** True when `points` is empty or still matches one of the untouched role presets at `level`. */
+export function isPresetPoints(points: Points | undefined, level: number): boolean {
+  const clamped = clampPoints(points ?? {}, level);
+  if (Object.keys(clamped).length === 0) return true;
+  const roles: Role[] = ['damage', 'healing', 'defensive', 'support'];
+  const reaches: ('melee' | 'distance')[] = ['melee', 'distance'];
+  const extraSets: DamageExtra[][] = [[], ['mastery_berserk'], ['mastery_rear'], ['mastery_critical']];
+  return roles.some(role => reaches.some(reach => extraSets.some(extras =>
+    samePoints(clamped, typicalPoints(level, { role, reach, extras })))));
 }
 
 /** Flat resistance that reaches `percent` (Wakfu: each 100 points take 20 % of what is left). */
@@ -111,7 +141,7 @@ export function damageMasteries(form: Pick<ForgeForm, 'reach' | 'extras'>) {
 }
 
 export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options: {
-  level: number; aptitudes: Aptitudes; pinned?: Record<number, number>; banned?: number[]; verified?: Set<number>;
+  level: number; aptitudes: Aptitudes; points?: Points; pinned?: Record<number, number>; banned?: number[]; verified?: Set<number>;
   inventory?: Record<number, number>; prices?: Map<number, number>;
 }) {
   const owned = (id: number) => (options.inventory?.[id] ?? 0) > 0;
@@ -138,7 +168,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
     min_level: Math.max(0, options.level - form.floor),
     elements: [...form.elements].sort(),
     damage_masteries: damageMasteries(form),
-    base: baseCharacter(options.level, options.aptitudes, form.bonus),
+    base: baseCharacter(options.level, options.aptitudes, form.bonus, options.points),
     minimums,
     priorities: form.priorities.map(priorityTarget),
     pieces: index.items.filter(item => item.characteristics && (!form.onlyOwned || owned(item.item_id) || pinnedIds.has(item.item_id))).map(item => ({
@@ -214,7 +244,12 @@ export function costLine(proposal: Pick<ForgeProposal, 'items' | 'owned_pieces' 
 }
 
 /** In-game style sheet of any set (the equipped one included), the same way SetForge counts it. */
-export function setSheet(items: (IndexItem | undefined)[], form: Pick<ForgeForm, 'elements' | 'reach' | 'extras'>, base: Record<string, number>) {
+export function setSheet(
+  items: (IndexItem | { characteristics?: Characteristics } | undefined)[],
+  form: Pick<ForgeForm, 'elements' | 'reach' | 'extras'>,
+  base: Record<string, number>,
+  hpPercent = 0,
+) {
   const total: Record<string, number> = { ...base };
   const randomMastery = [0, 0, 0, 0, 0];
   const randomResistance = [0, 0, 0, 0, 0];
@@ -226,6 +261,7 @@ export function setSheet(items: (IndexItem | undefined)[], form: Pick<ForgeForm,
       else total[key] = (total[key] ?? 0) + (value as number);
     }
   }
+  if (hpPercent) total.hp = Math.floor((total.hp ?? 0) * (1 + hpPercent / 100));
   const k = form.elements.length || 1;
   const keys = ['fire', 'water', 'earth', 'air'];
   const spread = [1, 2, 3, 4].reduce((sum, n) => sum + Math.trunc(randomMastery[n] * Math.min(n, k) / k), 0);

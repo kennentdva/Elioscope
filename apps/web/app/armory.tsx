@@ -18,12 +18,24 @@ const previewIcons: Record<number, number> = {
   9257: 1207022, 9392: 1389392, 9483: 1349483, 9489: 1199489, 9495: 1329495, 9507: 1369507,
 };
 
+/** Official Wakfu equipment-type icons (`wakassets/itemTypes/<id>.png`) for each empty slot. */
+export const slotItemTypes: Record<number, number> = {
+  1: 518, 2: 520, 3: 103, 4: 103, 5: 119, 6: 120, 7: 132, 8: 133,
+  9: 134, 10: 136, 11: 138, 12: 646, 13: 582, 14: 611, 15: 647,
+};
+
 export function EquipmentIcon({ itemId, slot, graphic }: { itemId?: number; slot: number; graphic?: number }) {
   const Icon = equipmentIcons[slot] ?? Gem;
   const gfxId = typeof graphic === 'number' && Number.isSafeInteger(graphic) && graphic > 0 ? graphic : itemId ? previewIcons[itemId] : undefined;
-  return <span className="gear-glyph" aria-hidden="true">
+  const slotType = !gfxId && !itemId ? slotItemTypes[slot] : undefined;
+  const src = gfxId
+    ? `https://vertylo.github.io/wakassets/items/${gfxId}.png`
+    : slotType
+      ? `https://vertylo.github.io/wakassets/itemTypes/${slotType}.png`
+      : undefined;
+  return <span className="gear-glyph" data-empty={Boolean(slotType)} aria-hidden="true">
     <Icon size={20} strokeWidth={1.45} />
-    {gfxId && <img src={`https://vertylo.github.io/wakassets/items/${gfxId}.png`} alt="" width={38} height={38}
+    {src && <img src={src} alt="" width={slotType ? 26 : 38} height={slotType ? 26 : 38}
       loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />}
   </span>;
 }

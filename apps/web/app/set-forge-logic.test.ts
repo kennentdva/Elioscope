@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, defaultForm, describeShortfall, flatForPercent, knownPrices, percentForFlat, setSheet,
-  type ClassRole, type ForgeResult,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
+  type ClassRole, type ForgeForm, type ForgeResult,
 } from './set-forge-logic.ts';
+import { typicalPoints } from './characteristics-logic.ts';
+import { characterSheet } from './character-sheet-logic.ts';
+import { enchantmentWarnings, setEnchantmentCharacteristics } from './enchantments-logic.ts';
 
 const loadIndex = async () => JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));
 
@@ -110,4 +113,90 @@ test('the cost line says what is owned, what to buy and what has no price', () =
   assert.equal(costLine({ items: [item, item], owned_pieces: 2, kamas: 0, unpriced_pieces: 0 }), 'Ya tienes todas las piezas.');
   assert.match(costLine({ items: [item, item, item], owned_pieces: 1, kamas: 1250000, unpriced_pieces: 1 }),
     /^Tienes 1 · Comprar 2: 1.250.000 K \+ 1 sin precio conocido$/);
+});
+
+test('characteristic points feed SetForge base stats without unknown WASM keys and reach 13 AP on a lv 170 Sacrier tank', async () => {
+  const index = await loadIndex();
+  const mod = await import('../../../packages/core/pkg/elioscope_core.js');
+  await mod.default({ module_or_path: await readFile(new URL('../../../packages/core/pkg/elioscope_core_bg.wasm', import.meta.url)) });
+  const tankPoints = typicalPoints(170, { role: 'defensive', reach: 'melee' });
+  assert.equal(isPresetPoints({}, 170), true);
+  assert.equal(isPresetPoints(tankPoints, 170), true);
+  assert.equal(isPresetPoints({ major_ap: 1, int_res: 3 }, 170), false);
+
+  const form = {
+    ...defaultForm,
+    elements: [0, 2],
+    reach: 'melee' as const,
+    extras: [],
+    priorities: ['resistance', 'hp', 'mastery'] as ForgeForm['priorities'],
+    targets: { ap: 13, mp: 5, range: 0, wp: 6, critical: 0, resistance: 0 },
+  };
+  const request = buildForgeRequest(form, index, {
+    level: 170,
+    aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 },
+    points: tankPoints,
+  });
+  assert.equal(request.base.ap, 7, 'Major AP raises base AP from 6 to 7');
+  assert.equal(request.base.mp, 4, 'Major MP raises base MP from 3 to 4');
+  assert.equal(request.base.res_elemental, 150, '10 Int res + Major res = +150 elemental res');
+  assert.equal(request.base.block, 20, '20 points in % de anticipación');
+  const result: ForgeResult = JSON.parse(mod.forgeSet(JSON.stringify(request)));
+  assert.ok(result.proposals.length > 0);
+  assert.equal(result.proposals[0].shortfalls.length, 0);
+  assert.ok(result.proposals[0].totals.ap >= 13);
+  const byId = new Map(index.items.map((item: { item_id: number }) => [item.item_id, item]));
+  const sheet = setSheet(result.proposals[0].items.map(i => byId.get(i.item_id) as never), form, request.base, 28 * 4);
+  assert.equal(sheet.totals.hp, Math.floor(result.proposals[0].totals.hp * (1 + 28 * 4 / 100)));
+
+  // End-to-end Sacrier tank lv 170: template + forged pieces + shards + sublimations -> CharacterSheet
+  const templates = JSON.parse(await readFile(new URL('./class-templates.json', import.meta.url), 'utf8'));
+  const sacrierTank: ClassRole = templates.classes.find((c: { id: number }) => c.id === 11).roles.find((r: ClassRole) => r.role === 'defensive');
+  const tankForm = applyTemplate(defaultForm, sacrierTank, 170);
+  const tankReq = buildForgeRequest(tankForm, index, {
+    level: 170,
+    aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 },
+    points: tankPoints,
+  });
+  const tankRes: ForgeResult = JSON.parse(mod.forgeSet(JSON.stringify(tankReq)));
+  const top = tankRes.proposals[0];
+  assert.ok(top);
+  assert.equal(top.shortfalls.length, 0);
+  assert.ok(top.totals.ap >= 12 && top.totals.mp >= 6);
+
+  const equipped = Object.fromEntries(top.items.map(i => [i.slot, i.item_id]));
+  const itemMap = new Map<number, { level: number; rarity: 'ordinary' | 'relic' | 'epic'; characteristics?: Record<string, unknown> }>(
+    index.items.map((item: { item_id: number; level: number; rarity: 'ordinary' | 'relic' | 'epic'; characteristics?: Record<string, unknown> }) => [item.item_id, item]),
+  );
+  // Add level-8 shards (doubled HP on Helmet 9, doubled Fire Res on Breastplate 10) + Solidez II [1, 2, 1]
+  const enchantments = {
+    9: {
+      sockets: [
+        { color: 1 as const, shard: 27097, level: 8 },
+        { color: 2 as const, shard: 27105, level: 8 },
+        { color: 1 as const, shard: 27107, level: 8 },
+        { color: 3 as const, shard: 27109, level: 8 },
+      ],
+      sublimation: 27120, // Solidez II [1, 2, 1]
+    },
+    10: {
+      sockets: [
+        { color: 2 as const, shard: 27105, level: 8 },
+        { color: 3 as const, shard: 27106, level: 8 },
+      ],
+    },
+  };
+  assert.deepEqual(enchantmentWarnings(equipped, enchantments, index.sublimations ?? [], id => itemMap.get(id)), []);
+  const shardChars = setEnchantmentCharacteristics(equipped, enchantments, id => itemMap.get(id));
+  const fullSheet = characterSheet(
+    [...Object.values(equipped).map(id => itemMap.get(id)?.characteristics as never), ...shardChars],
+    170,
+    tankPoints,
+  );
+  assert.equal(fullSheet.values.ap, top.totals.ap);
+  assert.equal(fullSheet.values.mp, top.totals.mp);
+  assert.equal(fullSheet.values.barrier, 4);
+  assert.ok(fullSheet.values.block >= 20);
+  assert.ok(fullSheet.values.hp > 10000, 'Sacrier tank lv 170 exceeds 10,000 HP with % PdV and shards');
+  assert.ok(Math.min(...fullSheet.resistancePercent) >= 72, 'Sacrier tank lv 170 reaches >=72 % in all 4 elements');
 });

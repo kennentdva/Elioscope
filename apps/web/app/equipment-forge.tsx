@@ -10,7 +10,7 @@ import {
   equipWith, filterSetEquipment, fmt, noEquipmentFilters,
   type EquipPreview, type EquipmentFilters, type SetEquipmentRow,
 } from './builder-logic';
-import type { WakfuStatIconKey } from './wakfu-icons';
+import { WakfuCharacteristicIcon, type WakfuStatIconKey } from './wakfu-icons';
 
 /** Wakfu rarities 0–7 with the colour family the game uses for each frame. */
 export const qualities = [
@@ -37,31 +37,40 @@ const gems: { key: StatKey; short: string; label: string; icon: WakfuStatIconKey
   { key: 'critical', short: 'Crít.', label: 'Golpe crítico', icon: 'crit', unit: '%' },
   { key: 'resistance', short: 'Res.', label: 'Resistencia mínima (puntos planos del elemento más débil)', icon: 'res' },
 ];
-const characteristicLabels: [keyof Omit<Characteristics, 'random_masteries' | 'random_resistances'>, string, string?][] = [
-  ['hp', 'PdV'], ['ap', 'PA'], ['mp', 'PM'], ['wp', 'PW'], ['range', 'Alcance'], ['critical', 'Golpe crítico', '%'],
-  ['block', 'Anticipación', '%'], ['dodge', 'Esquiva'], ['tackle', 'Placaje'], ['initiative', 'Iniciativa'], ['willpower', 'Voluntad'],
-  ['mastery_elemental', 'Dominio elemental'], ['mastery_fire', 'Dominio de fuego'], ['mastery_water', 'Dominio de agua'],
-  ['mastery_earth', 'Dominio de tierra'], ['mastery_air', 'Dominio de aire'], ['mastery_melee', 'Dominio de melé'],
-  ['mastery_distance', 'Dominio distancia'], ['mastery_critical', 'Dominio crítico'], ['mastery_rear', 'Dominio espalda'],
-  ['mastery_berserk', 'Dominio berserker'], ['mastery_heal', 'Dominio cura'],
-  ['res_elemental', 'Resistencia elemental'], ['res_fire', 'Resistencia al fuego'], ['res_water', 'Resistencia al agua'],
-  ['res_earth', 'Resistencia a la tierra'], ['res_air', 'Resistencia al aire'], ['res_critical', 'Resistencia crítica'],
-  ['res_rear', 'Resistencia por la espalda'], ['armor_given', 'Armadura dada', '%'], ['armor_received', 'Armadura recibida', '%'],
-  ['wisdom', 'Sabiduría'], ['prospecting', 'Prospección'],
+const characteristicLabels: [keyof Omit<Characteristics, 'random_masteries' | 'random_resistances'>, string, string, string?][] = [
+  ['hp', 'PdV', 'HP'], ['ap', 'PA', 'AP'], ['mp', 'PM', 'MP'], ['wp', 'PW', 'WP'], ['range', 'Alcance', 'RANGE'], ['critical', 'Golpe crítico', 'FEROCITY', '%'],
+  ['block', 'Anticipación', 'BLOCK', '%'], ['dodge', 'Esquiva', 'DODGE'], ['tackle', 'Placaje', 'TACKLE'], ['initiative', 'Iniciativa', 'INIT'], ['willpower', 'Voluntad', 'WILLPOWER'],
+  ['mastery_elemental', 'Dominio elemental', 'DMG_IN_PERCENT'], ['mastery_fire', 'Dominio de fuego', 'DMG_FIRE_PERCENT'], ['mastery_water', 'Dominio de agua', 'DMG_WATER_PERCENT'],
+  ['mastery_earth', 'Dominio de tierra', 'DMG_EARTH_PERCENT'], ['mastery_air', 'Dominio de aire', 'DMG_AIR_PERCENT'], ['mastery_melee', 'Dominio de melé', 'MELEE_DMG'],
+  ['mastery_distance', 'Dominio distancia', 'RANGED_DMG'], ['mastery_critical', 'Dominio crítico', 'CRITICAL_BONUS'], ['mastery_rear', 'Dominio espalda', 'BACKSTAB_BONUS'],
+  ['mastery_berserk', 'Dominio berserker', 'BERSERK_DMG'], ['mastery_heal', 'Dominio cura', 'HEAL_IN_PERCENT'],
+  ['res_elemental', 'Resistencia elemental', 'RES_IN_PERCENT'], ['res_fire', 'Resistencia al fuego', 'RES_FIRE_PERCENT'], ['res_water', 'Resistencia al agua', 'RES_WATER_PERCENT'],
+  ['res_earth', 'Resistencia a la tierra', 'RES_EARTH_PERCENT'], ['res_air', 'Resistencia al aire', 'RES_AIR_PERCENT'], ['res_critical', 'Resistencia crítica', 'CRITICAL_RES'],
+  ['res_rear', 'Resistencia por la espalda', 'RES_BACKSTAB'], ['armor_given', 'Armadura dada', 'ARMOR_GIVEN', '%'], ['armor_received', 'Armadura recibida', 'ARMOR_RECEIVED', '%'],
+  ['wisdom', 'Sabiduría', 'WISDOM'], ['prospecting', 'Prospección', 'PROSPECTION'],
 ];
 
 function CharacteristicList({ value }: { value?: Characteristics }) {
   if (!value) return null;
-  const rows: { key: string; label: string; amount: string }[] = characteristicLabels
-    .flatMap(([key, label, unit]) => value[key] ? [{ key, label, amount: `${signed(value[key] ?? 0)}${unit ?? ''}` }] : []);
+  const rows: { key: string; label: string; icon: string; amount: string }[] = characteristicLabels
+    .flatMap(([key, label, icon, unit]) => value[key] ? [{ key, label, icon, amount: `${signed(value[key] ?? 0)}${unit ?? ''}` }] : []);
   for (const [index, spread] of (value.random_masteries ?? []).entries()) {
-    rows.push({ key: `rm${index}`, label: `Dominio en ${spread.elements} ${spread.elements === 1 ? 'elemento' : 'elementos'}`, amount: signed(spread.value) });
+    rows.push({ key: `rm${index}`, label: `Dominio en ${spread.elements} ${spread.elements === 1 ? 'elemento' : 'elementos'}`, icon: 'DMG_IN_PERCENT', amount: signed(spread.value) });
   }
   for (const [index, spread] of (value.random_resistances ?? []).entries()) {
-    rows.push({ key: `rr${index}`, label: `Resistencia en ${spread.elements} ${spread.elements === 1 ? 'elemento' : 'elementos'}`, amount: signed(spread.value) });
+    rows.push({ key: `rr${index}`, label: `Resistencia en ${spread.elements} ${spread.elements === 1 ? 'elemento' : 'elementos'}`, icon: 'RES_IN_PERCENT', amount: signed(spread.value) });
   }
   if (!rows.length) return null;
-  return <dl className="sheet-characteristics">{rows.map(row => <div key={row.key}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}</dl>;
+  return (
+    <dl className="sheet-characteristics">
+      {rows.map(row => (
+        <div key={row.key}>
+          <dt><WakfuCharacteristicIcon code={row.icon} size={14} /><span>{row.label}</span></dt>
+          <dd>{row.amount}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 // Flat resistance of the weakest element misleads next to the sheet's per-element view.
@@ -69,9 +78,12 @@ const listGems = gems.filter(gem => gem.key !== 'resistance');
 const statValue = (stats: Stats, key: StatKey) => key === 'resistance' ? Math.min(...stats.resistance) : stats[key];
 const signed = (value: number, unit = '') => `${value > 0 ? '+' : ''}${fmt(value)}${unit}`;
 
+export type ForgeView = 'gear' | 'characteristics' | 'enchantments';
+
 export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
+  view = 'gear', onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
 }: {
   /** Rows already narrowed by slot and search. */
   rows: SetEquipmentRow[];
@@ -95,6 +107,13 @@ export function EquipmentForge({
   onEquip: (slot: number, id: number) => void;
   onUnequip: (slot: number) => void;
   itemTools: (row: SetEquipmentRow) => ReactNode;
+  view?: ForgeView;
+  onView?: (next: ForgeView) => void;
+  characteristicsView?: ReactNode;
+  characteristicsBadge?: string;
+  enchantmentsView?: ReactNode;
+  enchantmentsBadge?: string;
+  onOpenEnchantments?: (slot: number) => void;
 }) {
   const [filters, setFilters] = useState<EquipmentFilters>(noEquipmentFilters);
   const [showFilters, setShowFilters] = useState(false);
@@ -106,7 +125,7 @@ export function EquipmentForge({
   const find = (target: { id: number; slot: number } | null) => target
     ? rows.find(row => row.id === target.id && row.slot === target.slot) : undefined;
   // The piece under the pointer wins; when the list changed under it, the clicked one stays.
-  const focusRow = find(hovered) ?? find(inspected);
+  const focusRow = view === 'gear' ? (find(hovered) ?? find(inspected)) : undefined;
   const focusPreview = focusRow ? preview(focusRow.slot, focusRow.id) : null;
   const filled = Object.keys(equipped).length;
   const sheet = sheetFor(equipped);
@@ -146,11 +165,32 @@ export function EquipmentForge({
         {busy && <div className="forge-loading" role="status"><RunningJalato /><span>Calculando…</span></div>}
       </section>
 
-      <section className="forge-panel forge-list" aria-label="Piezas para la ranura">
+      <section className="forge-panel forge-list" aria-label={view === 'characteristics' ? 'Características del personaje' : view === 'enchantments' ? 'Engarces y sublimaciones' : 'Piezas para la ranura'}>
         <header className="forge-head">
-          <h2>{slot ? slotNames[slot] : 'Todas las ranuras'}</h2>
-          <span className="forge-count">{fmt(filtered.length)}</span>
+          {onView ? (
+            <div className="forge-tabs" role="tablist" aria-label="Vistas del constructor">
+              <button type="button" role="tab" aria-selected={view === 'gear'} className="forge-tab" onClick={() => onView('gear')}>
+                {slot && view === 'gear' ? slotNames[slot] : 'Equipo'}
+              </button>
+              {characteristicsView && (
+                <button type="button" role="tab" aria-selected={view === 'characteristics'} className="forge-tab" onClick={() => onView('characteristics')}>
+                  Características{characteristicsBadge ? <small>{characteristicsBadge}</small> : null}
+                </button>
+              )}
+              {enchantmentsView && (
+                <button type="button" role="tab" aria-selected={view === 'enchantments'} className="forge-tab" onClick={() => onView('enchantments')}>
+                  Engarces{enchantmentsBadge ? <small>{enchantmentsBadge}</small> : null}
+                </button>
+              )}
+            </div>
+          ) : (
+            <h2>{slot ? slotNames[slot] : 'Todas las ranuras'}</h2>
+          )}
+          {view === 'gear' && <span className="forge-count">{fmt(filtered.length)}</span>}
         </header>
+        {view === 'characteristics' && characteristicsView ? characteristicsView
+          : view === 'enchantments' && enchantmentsView ? enchantmentsView
+          : <>
         <div className="forge-search">
           <label className="search">
             <Search size={15} />
@@ -237,6 +277,7 @@ export function EquipmentForge({
           {!filtered.length && <li className="forge-empty">No hay piezas con estos filtros.</li>}
           {filtered.length > 80 && <li className="forge-empty">Se muestran 80 de {fmt(filtered.length)}. Afina con los filtros.</li>}
         </ul>
+        </>}
       </section>
 
       <section className="forge-panel forge-sheet" aria-label="Estadísticas del conjunto" aria-live="polite">
@@ -262,7 +303,10 @@ export function EquipmentForge({
             {inspected && inspected.id === focusRow.id && inspected.slot === focusRow.slot && (
               <div className="sheet-actions">
                 {equipped[focusRow.slot] === focusRow.id
-                  ? <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Desequipar</button>
+                  ? <>
+                    <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Desequipar</button>
+                    {onOpenEnchantments && <button type="button" className="button ghost compact" onClick={() => onOpenEnchantments(focusRow.slot)}>Engarces</button>}
+                  </>
                   : <button type="button" className="button primary compact" disabled={!ready || busy}
                     onClick={() => onEquip(focusRow.slot, focusRow.id)}>{focusPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
                 {itemTools(focusRow)}

@@ -2,19 +2,40 @@
 
 import type { CharacterSheet } from './character-sheet-logic';
 import { fmt } from './builder-logic';
-import { WakfuElementIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
+import { WakfuCharacteristicIcon, WakfuElementIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
+
+type StatRow = [key: string, label: string, icon: string, unit?: string];
 
 const main: [string, string, WakfuStatIconKey][] = [['hp', 'PdV', 'hp'], ['ap', 'PA', 'ap'], ['mp', 'PM', 'mp'], ['wp', 'PW', 'wp']];
 const elementRows = [['fire', 'Fuego'], ['water', 'Agua'], ['earth', 'Tierra'], ['air', 'Aire']] as const;
-const fight: [string, string, string?][] = [
-  ['critical', 'Golpe crítico', '%'], ['block', 'Anticipación', '%'], ['range', 'Alcance'], ['initiative', 'Iniciativa'],
-  ['dodge', 'Esquiva'], ['tackle', 'Placaje'], ['willpower', 'Voluntad'],
+const fight: StatRow[] = [
+  ['critical', 'Golpe crítico', 'FEROCITY', '%'],
+  ['block', 'Anticipación', 'BLOCK', '%'],
+  ['range', 'Alcance', 'RANGE'],
+  ['initiative', 'Iniciativa', 'INIT'],
+  ['dodge', 'Esquiva', 'DODGE'],
+  ['tackle', 'Placaje', 'TACKLE'],
+  ['willpower', 'Voluntad', 'WILLPOWER'],
 ];
-const secondary: [string, string, string?][] = [
-  ['mastery_critical', 'Dominio crítico'], ['mastery_rear', 'Dominio espalda'], ['mastery_melee', 'Dominio melé'],
-  ['mastery_distance', 'Dominio distancia'], ['mastery_heal', 'Dominio cura'], ['mastery_berserk', 'Dominio berserker'],
-  ['res_critical', 'Resistencia crítica'], ['res_rear', 'Resistencia espalda'],
-  ['armor_given', 'Armadura dada', '%'], ['armor_received', 'Armadura recibida', '%'], ['wisdom', 'Sabiduría'], ['prospecting', 'Prospección'],
+const secondary: StatRow[] = [
+  ['damage_final', 'Daños infligidos', 'FINAL_DMG_IN_PERCENT', '%'],
+  ['heals_final', 'Curas realizadas', 'FINAL_HEAL_IN_PERCENT', '%'],
+  ['damage_indirect', 'Daño indirecto', 'INDIRECT_DMG', '%'],
+  ['mastery_critical', 'Dominio crítico', 'CRITICAL_BONUS'],
+  ['mastery_rear', 'Dominio espalda', 'BACKSTAB_BONUS'],
+  ['mastery_melee', 'Dominio melé', 'MELEE_DMG'],
+  ['mastery_distance', 'Dominio distancia', 'RANGED_DMG'],
+  ['mastery_heal', 'Dominio cura', 'HEAL_IN_PERCENT'],
+  ['mastery_berserk', 'Dominio berserker', 'BERSERK_DMG'],
+  ['res_critical', 'Resistencia crítica', 'CRITICAL_RES'],
+  ['res_rear', 'Resistencia espalda', 'RES_BACKSTAB'],
+  ['barrier', 'Barrera', 'BARRIER'],
+  ['heals_received', 'Curas recibidas', 'HEAL_IN_PERCENT', '%'],
+  ['armor_hp_percent', 'PdV en armadura', 'ARMOR_PERCENT', '%'],
+  ['armor_given', 'Armadura dada', 'ARMOR_GIVEN', '%'],
+  ['armor_received', 'Armadura recibida', 'ARMOR_RECEIVED', '%'],
+  ['wisdom', 'Sabiduría', 'WISDOM'],
+  ['prospecting', 'Prospección', 'PROSPECTION'],
 ];
 
 function Delta({ now, then, unit = '' }: { now: number; then?: number; unit?: string }) {
@@ -26,10 +47,13 @@ function Delta({ now, then, unit = '' }: { now: number; then?: number; unit?: st
 /** Wakfu's character sheet: what the set gives, and what the hovered piece would change. */
 export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; after?: CharacterSheet | null }) {
   const value = (s: CharacterSheet | null | undefined, key: string) => s ? s.values[key] ?? 0 : undefined;
-  const rows = (list: [string, string, string?][], showZero: boolean) => list
+  const rows = (list: StatRow[], showZero: boolean) => list
     .filter(([key]) => showZero || value(sheet, key) || value(after, key))
-    .map(([key, label, unit]) => (
-      <div key={key}><dt>{label}</dt><dd>{fmt(value(sheet, key) ?? 0)}{unit}<Delta now={value(sheet, key) ?? 0} then={value(after, key)} unit={unit} /></dd></div>
+    .map(([key, label, icon, unit]) => (
+      <div key={key}>
+        <dt><WakfuCharacteristicIcon code={icon} size={15} /><span>{label}</span></dt>
+        <dd>{fmt(value(sheet, key) ?? 0)}{unit}<Delta now={value(sheet, key) ?? 0} then={value(after, key)} unit={unit} /></dd>
+      </div>
     ));
   const extra = rows(secondary, false);
   return (

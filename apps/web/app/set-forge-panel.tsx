@@ -1,16 +1,18 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, Undo2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
-import { slotNames, type Aptitudes, type CatalogIndex, type DungeonEntry, type IndexItem, type PlayRole } from './builder-data';
+import { slotNames, type CatalogIndex, type Characteristics, type DungeonEntry, type IndexItem, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
+import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSummary, typicalPoints, type Points } from './characteristics-logic';
+import { enchantmentSummaryBonus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
 import { CommunityBox } from './community-box';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
   priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
@@ -68,11 +70,14 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal }: {
+export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal }: {
   index: CatalogIndex | null;
   level: number;
-  aptitudes: Aptitudes;
-  onAptitudes: (next: Aptitudes) => void;
+  points: Points;
+  onPoints: (next: Points) => void;
+  onOpenCharacteristics?: () => void;
+  /** Extra characteristics on the equipped set (per-piece shards). */
+  extraCharacteristics?: Characteristics[];
   pins: Record<number, number>;
   excluded: number[];
   verified: Set<number>;
@@ -123,7 +128,14 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
   const roleTemplate = jobTemplates?.roles.find(entry => entry.role === role);
   const typical = templates.typical.length ? typicalAt(templates, level) : null;
   const shown = result?.form ?? form;
-  const base = baseCharacter(level, aptitudes, shown.bonus);
+  const clampedPoints = useMemo(() => clampPoints(points, level), [points, level]);
+  const charBonus = useMemo(() => characteristicBonus(clampedPoints), [clampedPoints]);
+  const aptitudes = useMemo(() => aptitudesFromPoints(clampedPoints), [clampedPoints]);
+  const pointsSummary = useMemo(() => totalPointsSummary(clampedPoints, level), [clampedPoints, level]);
+  const equippedShardBonus = useMemo(() => enchantmentSummaryBonus(extraCharacteristics), [extraCharacteristics]);
+  const hasEquippedShards = equippedShardBonus.mastery > 0 || equippedShardBonus.resistance > 0 || equippedShardBonus.hp > 0;
+  const hpPercent = charBonus.hp_percent ?? 0;
+  const base = baseCharacter(level, aptitudes, shown.bonus, clampedPoints);
   const allPrices = useMemo(() => new Map([...prices, ...Object.entries(typedPrices).map(([id, kamas]) => [Number(id), kamas] as const)]), [prices, typedPrices]);
   function typePrice(id: number, kamas: number | null) {
     setTypedPrices(before => {
@@ -133,7 +145,12 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
       return next;
     });
   }
-  const current = Object.keys(equipped).length ? setSheet(Object.values(equipped).map(id => byId.get(id)), shown, base) : null;
+  const current = Object.keys(equipped).length
+    ? setSheet([
+      ...Object.values(equipped).map(id => byId.get(id)),
+      ...extraCharacteristics.map(characteristics => ({ characteristics })),
+    ], shown, baseCharacter(level, aptitudes, undefined, clampedPoints), hpPercent)
+    : null;
 
   const patch = (next: Partial<ForgeForm>) => setForm(value => ({ ...value, ...next }));
   const target = (key: keyof ForgeForm['targets'], value: number | null) => patch({ targets: { ...form.targets, [key]: value ?? 0 } });
@@ -144,9 +161,18 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     if (!template) return;
     if (template.role !== nextRole) setRole(template.role);
     setForm(value => applyTemplate(value, template, level));
-    // Characteristics: only fill them in when the player hasn't set any yet.
-    if (typical && !aptitudes.ap && !aptitudes.mp && !aptitudes.critical) {
-      onAptitudes({ ...aptitudes, ap: Math.round(typical.aptitudes.ap), mp: Math.round(typical.aptitudes.mp), critical: Math.round(typical.aptitudes.critical) });
+    // Fill typical characteristics when none are set or they are still an untouched role preset.
+    if (isPresetPoints(points, level)) {
+      onPoints(typicalPoints(level, { role: template.role, reach: template.reach, extras: template.extras }));
+    }
+    if (nextJob) {
+      const mappedRole: PlayRole = template.role === 'defensive' ? 'tank'
+        : template.role === 'healing' ? 'heal'
+        : template.role === 'support' ? 'support'
+        : template.reach === 'distance' ? 'dmg_distance' : 'dmg_melee';
+      if (!identity.job || identity.job === nextJob) {
+        onIdentity(nextJob, identity.roles?.length ? identity.roles : [mappedRole]);
+      }
     }
   }
 
@@ -155,7 +181,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
     setRunning(true);
     setError('');
     try {
-      const request = buildForgeRequest(form, index, { level, aptitudes, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
+      const request = buildForgeRequest(form, index, { level, aptitudes, points: clampedPoints, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
       const started = performance.now();
       const answer = await forgeInWorker(request);
       setResult({ proposals: answer.proposals, ms: performance.now() - started, form });
@@ -212,7 +238,23 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
           {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
         </button>
       </div>
-      {roleTemplate && <small className="hint">Plantilla: media de {fmt(roleTemplate.builds)} builds de {jobTemplates?.name} ({roleNames[role].toLowerCase()}).</small>}
+      {roleTemplate && (
+        <small className="hint">
+          Plantilla: media de {fmt(roleTemplate.builds)} builds de {jobTemplates?.name} ({roleNames[role].toLowerCase()}).
+          {!isPresetPoints(points, level) && (
+            <> · <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate.role, reach: roleTemplate.reach, extras: roleTemplate.extras }))}>Aplicar reparto típico de {roleNames[role].toLowerCase()}</button></>
+          )}
+        </small>
+      )}
+      {pointsSummary.spent < pointsSummary.total && (
+        <small className="hint">
+          Tienes {fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir.{' '}
+          <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: roleTemplate?.reach ?? form.reach, extras: roleTemplate?.extras ?? form.extras }))}>
+            Rellenar reparto típico
+          </button>
+          {onOpenCharacteristics && <> · <button type="button" className="dj-link" onClick={onOpenCharacteristics}>Editar características</button></>}
+        </small>
+      )}
 
       <details className="forge-advanced">
         <summary>Ajustes avanzados</summary>
@@ -244,14 +286,25 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
             <NumberField label="Crít. %" value={form.targets.critical} max={100} change={v => target('critical', v)} />
             <NumberField label="Res. %" value={form.targets.resistance} max={90} change={v => target('resistance', v)} />
           </div>
-          <small className="hint">0 = sin mínimo. Características:</small>
-          <div className="mini-grid">
-            <NumberField label="+PA" value={aptitudes.ap} max={10} change={v => onAptitudes({ ...aptitudes, ap: v ?? 0 })} />
-            <NumberField label="+PM" value={aptitudes.mp} max={10} change={v => onAptitudes({ ...aptitudes, mp: v ?? 0 })} />
-            <NumberField label="+Crít. %" value={aptitudes.critical} max={100} change={v => onAptitudes({ ...aptitudes, critical: v ?? 0 })} />
-            <NumberField label="+Res." value={aptitudes.resistance} max={500} change={v => onAptitudes({ ...aptitudes, resistance: v ?? 0 })} />
-          </div>
-          <small className="hint">Engarces y sublimaciones:</small>
+          <small className="hint">
+            0 = sin mínimo. Características ({fmt(pointsSummary.spent)}/{fmt(pointsSummary.total)} pts):
+            {charBonus.ap ? ` +${charBonus.ap} PA` : ''}
+            {charBonus.mp ? ` · +${charBonus.mp} PM` : ''}
+            {charBonus.range ? ` · +${charBonus.range} Alc.` : ''}
+            {charBonus.res_elemental ? ` · +${charBonus.res_elemental} res.` : ''}
+            {charBonus.hp_percent ? ` · +${charBonus.hp_percent} % PdV` : ''}
+          </small>
+          {onOpenCharacteristics && (
+            <button type="button" className="button ghost compact" onClick={onOpenCharacteristics}>
+              <SlidersHorizontal size={14} /> Editar características
+            </button>
+          )}
+          <small className="hint">
+            Engarces y sublimaciones (estimados para las propuestas):
+            {hasEquippedShards && (
+              <> · <button type="button" className="dj-link" onClick={() => patch({ bonus: { ...form.bonus, ...equippedShardBonus } })}>Usar suma de mis engarces actuales</button></>
+            )}
+          </small>
           <div className="mini-grid">
             <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
             <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
@@ -294,7 +347,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
       </details>
 
       <div className="set-forge-run">
-        {typical && <small className="hint">Media de {typical.builds} builds de daño, nv. {typical.level}: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
+        {typical && role === 'damage' && <small className="hint">Media de {typical.builds} builds de daño, nv. {typical.level}: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
         {Object.keys(pins).length > 0 && <small className="hint">Respeta las {Object.keys(pins).length} piezas fijadas.</small>}
       </div>
       {error && <p className="callout" role="alert">{error}</p>}
@@ -306,7 +359,7 @@ export function SetForgePanel({ index, level, aptitudes, onAptitudes, pins, excl
         <div className="forge-proposals">
           {result.proposals.length === 0 && <p className="notice">No hay piezas de tu nivel para estas condiciones.</p>}
           {result.proposals.map((proposal, position) => {
-            const sheet = setSheet(proposal.items.map(item => byId.get(item.item_id)), result.form, base);
+            const sheet = setSheet(proposal.items.map(item => byId.get(item.item_id)), result.form, base, hpPercent);
             return (
               <article key={position} className={`forge-proposal style-${proposal.style}`}>
                 <header>

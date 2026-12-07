@@ -1,4 +1,5 @@
-import type { Aptitudes, Characteristics } from './builder-data.ts';
+import type { Characteristics } from './builder-data.ts';
+import { characteristicBonus, clampPoints, type Points } from './characteristics-logic.ts';
 import { baseCharacter, percentForFlat } from './set-forge-logic.ts';
 
 export const elements = ['fire', 'water', 'earth', 'air'] as const;
@@ -18,8 +19,9 @@ export type CharacterSheet = {
  * already have the most (what a player usually picks); random resistances to the
  * weakest ones.
  */
-export function characterSheet(pieces: (Characteristics | undefined)[], level: number, aptitudes: Aptitudes): CharacterSheet {
-  const values: Record<string, number> = { ...baseCharacter(level, aptitudes) };
+export function characterSheet(pieces: (Characteristics | undefined)[], level: number, points: Points = {}): CharacterSheet {
+  const values: Record<string, number> = { ...baseCharacter(level, { ap: 0, mp: 0, critical: 0, resistance: 0 }) };
+  for (const [key, value] of Object.entries(characteristicBonus(clampPoints(points, level)))) values[key] = (values[key] ?? 0) + value;
   const randomMastery: { value: number; elements: number }[] = [];
   const randomResistance: { value: number; elements: number }[] = [];
   for (const piece of pieces) {
@@ -29,6 +31,8 @@ export function characterSheet(pieces: (Characteristics | undefined)[], level: n
       else values[key] = (values[key] ?? 0) + (value as number);
     }
   }
+  // % de PdV (Inteligencia) multiplies every flat HP: base, Fuerza and pieces.
+  if (values.hp_percent) values.hp = Math.floor(values.hp * (1 + values.hp_percent / 100));
   const mastery = elements.map(e => (values.mastery_elemental ?? 0) + (values[`mastery_${e}`] ?? 0));
   for (const { value, elements: n } of randomMastery) {
     [0, 1, 2, 3].sort((a, b) => mastery[b] - mastery[a] || a - b).slice(0, n).forEach(e => { mastery[e] += value; });

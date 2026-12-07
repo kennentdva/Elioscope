@@ -94,7 +94,11 @@ import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
 import { characterSheet } from './character-sheet-logic';
-import { EquipmentForge } from './equipment-forge';
+import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } from './characteristics-logic';
+import { CharacteristicsPanel } from './characteristics-panel';
+import { countEnchantedSlots, setEnchantmentCharacteristics } from './enchantments-logic';
+import { EnchantmentsPanel } from './enchantments-panel';
+import { EquipmentForge, type ForgeView } from './equipment-forge';
 import { SetForgePanel } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 
@@ -150,6 +154,7 @@ export default function Builder() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
+  const [forgeView, setForgeView] = useState<ForgeView>('gear');
   const [equipmentIndex, setEquipmentIndex] = useState<CatalogIndex | null>(null);
   const [equipmentIndexError, setEquipmentIndexError] = useState('');
   const [equipmentIndexAttempt, setEquipmentIndexAttempt] = useState(0);
@@ -416,8 +421,21 @@ export default function Builder() {
   }
 
   function filterSlot(id: number) {
+    if (forgeView === 'enchantments') {
+      if (id) setSlot(id);
+      return;
+    }
+    if (forgeView === 'characteristics') setForgeView('gear');
     setSlot(slot === id ? 0 : id);
     setSearch('');
+  }
+
+  function setPoints(next: Points) {
+    update(value => ({
+      ...value,
+      points: next,
+      aptitudes: aptitudesFromPoints(clampPoints(next, value.level)),
+    }));
   }
 
   const catalog = workspace.catalog ?? exampleCatalog;
@@ -453,6 +471,15 @@ export default function Builder() {
   const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
   const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
+  const itemsMetaById = useMemo(() => new Map<number, Pick<IndexItem, 'level' | 'rarity' | 'no_shards'>>([
+    ...catalog.candidates.map(c => [c.item_id, { level: c.option.required_level, rarity: c.rarity ?? 'ordinary' }] as const),
+    ...(equipmentIndex?.items ?? []).map(item => [item.item_id, { level: item.level, rarity: item.rarity, no_shards: item.no_shards }] as const),
+  ]), [catalog.candidates, equipmentIndex]);
+  const equippedEnchantmentChars = useMemo(
+    () => setEnchantmentCharacteristics(equipped, workspace.enchantments, id => itemsMetaById.get(id)),
+    [equipped, workspace.enchantments, itemsMetaById],
+  );
+  const enchantedSlotsCount = useMemo(() => countEnchantedSlots(equipped, workspace.enchantments), [equipped, workspace.enchantments]);
   const indexStats = useMemo(() => {
     const stats = new Map<string, Stats>();
     for (const item of equipmentIndex?.items ?? []) for (const position of item.slot_ids) stats.set(`${item.item_id}:${position}`, item.stats);
@@ -470,13 +497,7 @@ export default function Builder() {
   const recentPurchases = workspace.records.filter(record => record.kind === 'purchase').slice(-3).reverse();
   const reviewedCount = workspace.catalog ? new Set(workspace.catalog.candidates.map(c => c.item_id)).size : 0;
 
-  const activeAptitudes = [
-    workspace.aptitudes.ap > 0 ? `+${workspace.aptitudes.ap} PA` : null,
-    workspace.aptitudes.mp > 0 ? `+${workspace.aptitudes.mp} PM` : null,
-    workspace.aptitudes.critical > 0 ? `+${workspace.aptitudes.critical}% crít.` : null,
-    workspace.aptitudes.resistance > 0 ? `+${workspace.aptitudes.resistance} res.` : null,
-  ].filter(Boolean);
-  const aptitudeWarnings = aptitudeLimitWarnings(workspace.level, workspace.aptitudes);
+  const pointsSummary = totalPointsSummary(workspace.points ?? {}, workspace.level);
 
   useEffect(() => {
     let subscribed = true;
@@ -1109,7 +1130,16 @@ export default function Builder() {
                 onBlur={() => setTitleFocused(false)} />
             </label>
             <div className="compact-field level-field">
-              <NumberField label="Nivel" value={workspace.level} min={1} max={999} change={level => update(value => ({ ...value, level: level ?? 1 }))} />
+              <NumberField label="Nivel" value={workspace.level} min={1} max={999} change={nextLevel => update(value => {
+                const lv = nextLevel ?? 1;
+                return {
+                  ...value,
+                  level: lv,
+                  ...(value.points && Object.keys(value.points).length
+                    ? { aptitudes: aptitudesFromPoints(clampPoints(value.points, lv)) }
+                    : {}),
+                };
+              })} />
             </div>
             <form className="new-set" onSubmit={event => {
               event.preventDefault();
@@ -1146,7 +1176,35 @@ export default function Builder() {
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
-              sheetFor={pieces => characterSheet(Object.values(pieces).map(id => characteristicsById.get(id)), workspace.level, workspace.aptitudes)} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              view={forgeView} onView={setForgeView}
+              characteristicsBadge={`${pointsSummary.spent}/${pointsSummary.total}`}
+              characteristicsView={<CharacteristicsPanel level={workspace.level} points={workspace.points ?? {}} ready={ready} busy={busy} onChange={setPoints} />}
+              enchantmentsBadge={enchantedSlotsCount ? String(enchantedSlotsCount) : undefined}
+              onOpenEnchantments={targetSlot => { setSlot(targetSlot); setForgeView('enchantments'); }}
+              enchantmentsView={
+                <EnchantmentsPanel
+                  slot={slot}
+                  onSlot={setSlot}
+                  equipped={equipped}
+                  enchantments={workspace.enchantments ?? {}}
+                  sublimations={equipmentIndex?.sublimations ?? []}
+                  ready={ready}
+                  busy={busy}
+                  name={name}
+                  graphics={graphics}
+                  itemOf={id => itemsMetaById.get(id)}
+                  onChangeSlot={(targetSlot, nextEnc) => update(value => {
+                    const enchantments = { ...value.enchantments };
+                    if (!nextEnc) delete enchantments[targetSlot];
+                    else enchantments[targetSlot] = nextEnc;
+                    return { ...value, enchantments };
+                  })}
+                />
+              }
+              sheetFor={pieces => characterSheet([
+                ...Object.values(pieces).map(id => characteristicsById.get(id)),
+                ...setEnchantmentCharacteristics(pieces, workspace.enchantments, id => itemsMetaById.get(id)),
+              ], workspace.level, workspace.points ?? {})} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
@@ -1181,8 +1239,10 @@ export default function Builder() {
                   )}
                 </>;
               }} />
-          <SetForgePanel index={equipmentIndex} level={workspace.level} aptitudes={workspace.aptitudes}
-            onAptitudes={next => update(value => ({ ...value, aptitudes: next }))}
+          <SetForgePanel index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
+            onPoints={setPoints}
+            onOpenCharacteristics={() => setForgeView('characteristics')}
+            extraCharacteristics={equippedEnchantmentChars}
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
             name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))}
             inventory={workspace.inventory} prices={forgePrices}
@@ -1199,7 +1259,7 @@ export default function Builder() {
             onSaveAsSet={(pieces, title) => void (async () => {
               setSwitchingBuild(true);
               try {
-                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, level: current.level, job: current.job, roles: current.roles }));
+                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, points: current.points, level: current.level, job: current.job, roles: current.roles }));
                 setMessage(`Conjunto «${title}» creado con la propuesta.`);
               } catch (error) {
                 setMessage(errorText(error));

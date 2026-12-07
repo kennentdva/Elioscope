@@ -61,10 +61,35 @@ export type IndexItem = {
   characteristics?: Characteristics;
   /** Nation weapon or ring: needs a nation and a PvP rank. */
   nation?: boolean;
+  /** True on special pieces in main slots that cannot hold shard sockets. */
+  no_shards?: boolean;
+};
+export type SocketColor = 1 | 2 | 3 | 4;
+export type SublimationItem = {
+  id: number;
+  name: string;
+  gfx_id?: number;
+  pattern: (1 | 2 | 3)[];
+  epic?: boolean;
+  relic?: boolean;
+  level: number;
+  state_id?: number;
+  max_stack?: number;
+};
+export type ShardSocket = {
+  color: SocketColor;
+  shard?: number;
+  level?: number;
+};
+export type PieceEnchantment = {
+  sockets: ShardSocket[];
+  sublimation?: number;
+  specialSublimation?: number;
 };
 export type CatalogIndex = {
   version: string;
   items: IndexItem[];
+  sublimations?: SublimationItem[];
 };
 export type ConsumedItem = { name: string; quantity: number; uses: number; icon?: string | null };
 export type TurnPace = { seconds: number; turns: number };
@@ -193,6 +218,10 @@ export type Workspace = {
   /** Class (Wakfu breed id) and detailed roles the set is meant for. */
   job?: number;
   roles?: PlayRole[];
+  /** Characteristic points per line id (see characteristics-logic.ts). */
+  points?: Record<string, number>;
+  /** Shards and sublimations per equipment slot (1–15). */
+  enchantments?: Record<number, PieceEnchantment>;
   records: Movement[];
   journal: DungeonEntry[];
   journalLearning?: JournalLearning;
@@ -201,7 +230,7 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'points' | 'enchantments'>;
 
 /** What a set does in a group. */
 export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;

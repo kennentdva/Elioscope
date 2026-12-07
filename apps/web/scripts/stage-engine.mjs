@@ -36,6 +36,8 @@ if (latest) {
   const graphics = new Map(items.map(item => [item.id, item.gfxId]));
   // Wakfu rarity 0–7 (común … épico), used to colour item frames like the game does.
   const qualities = new Map(items.map(item => [item.id, item.rarity ?? item.baseParameters?.rarity]));
+  const maxShards = new Map(items.map(item => [item.id, item.baseParameters?.maximumShardSlotNumber ?? 0]));
+  const socketableSlots = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   const reviewable = preview.equipment
     .filter(item => item.reasons.length === 1 && item.reasons[0] === 'conditions_unverified')
     .map(item => ({
@@ -50,11 +52,32 @@ if (latest) {
       stats: item.stats,
       characteristics: item.characteristics,
       ...(item.nation ? { nation: true } : {}),
+      ...(item.slot_ids.some(s => socketableSlots.has(s)) && maxShards.get(item.item_id) === 0 ? { no_shards: true } : {}),
     }))
     .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name, 'es'));
+  const sublimations = items
+    .filter(item => item.sublimationParameters)
+    .map(item => {
+      const sub = item.sublimationParameters;
+      const params = item.equipEffects?.[0]?.effect?.definition?.params ?? [];
+      const desc = item.description?.es ?? item.description?.en ?? item.description?.fr ?? '';
+      const stackMatch = /(?:nivel de|Acumulaci[oó]n m[aá]x\.?:|level|Max Stacking:)\s*(\d+)/i.exec(desc);
+      return {
+        id: item.id,
+        name: item.name?.es ?? item.name?.en ?? item.name?.fr ?? `Sublimación ${item.id}`,
+        ...(item.gfxId ? { gfx_id: item.gfxId } : {}),
+        pattern: Array.isArray(sub.slotColorPattern) ? sub.slotColorPattern.filter(c => c === 1 || c === 2 || c === 3) : [],
+        ...(sub.isEpic ? { epic: true } : {}),
+        ...(sub.isRelic ? { relic: true } : {}),
+        level: Number.isInteger(params[2]) && params[2] > 0 ? params[2] : 1,
+        ...(Number.isInteger(params[0]) && params[0] > 0 ? { state_id: params[0] } : {}),
+        ...(stackMatch ? { max_stack: Number(stackMatch[1]) } : {}),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
   await writeFile(
     new URL('catalog-index.json', to),
-    JSON.stringify({ version, items: reviewable }),
+    JSON.stringify({ version, items: reviewable, sublimations }),
     'utf8',
   );
 

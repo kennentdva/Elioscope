@@ -1,0 +1,296 @@
+import {
+  slotNames,
+  type Characteristics,
+  type PieceEnchantment,
+  type ShardSocket,
+  type SocketColor,
+  type SublimationItem,
+} from './builder-data.ts';
+
+export const socketColorNames: Record<SocketColor, string> = {
+  1: 'Rojo',
+  2: 'Verde',
+  3: 'Azul',
+  4: 'Blanco',
+};
+
+/** The 10 Wakfu equipment slots that can carry up to 4 shard sockets. */
+export const socketableSlots = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1] as const;
+const socketableSet = new Set<number>(socketableSlots);
+
+export function isSocketableSlot(slot: number, noShards?: boolean): boolean {
+  return socketableSet.has(slot) && !noShards;
+}
+
+/** Minimum piece level required for shard levels 1..11 (`shardsParameters.shardLevelRequirement`). */
+export const shardLevelRequirements = [0, 36, 51, 66, 81, 96, 126, 141, 171, 186, 216] as const;
+
+/** Shards spent per upgrade step 1..11 (`shardsParameters.shardLevelingCurve`). */
+export const shardLevelingCurve = [1, 2, 4, 8, 16, 32, 64, 192, 576, 2304, 9216] as const;
+
+export type StatKey = keyof Omit<Characteristics, 'random_masteries' | 'random_resistances'>;
+
+export type ShardDefinition = {
+  id: number;
+  key: StatKey;
+  label: string;
+  color: 1 | 2 | 3;
+  /** `wakassets/characteristics/<icon>.png` */
+  icon: string;
+  /** Elioscope slot IDs where Wakfu doubles this shard's bonus (`doubleBonusPosition`). */
+  doubleSlots: number[];
+  /** Official 1.94.3.65 scaling factor (`'res'` for 2.5×L, or base k for [k×L, k×(-11+3L), k×2L]). */
+  curve: 'res' | 1 | 1.5 | 2 | 3 | 4;
+};
+
+export const shardDefinitions: ShardDefinition[] = [
+  // Rojo (1)
+  { id: 27097, key: 'mastery_melee', label: 'Dominio de melé', color: 1, icon: 'MELEE_DMG', doubleSlots: [9, 7], curve: 1.5 },
+  { id: 27098, key: 'mastery_distance', label: 'Dominio distancia', color: 1, icon: 'RANGED_DMG', doubleSlots: [8, 1], curve: 1.5 },
+  { id: 27099, key: 'mastery_berserk', label: 'Dominio berserker', color: 1, icon: 'BERSERK_DMG', doubleSlots: [6, 7], curve: 1.5 },
+  { id: 27107, key: 'res_earth', label: 'Resistencia a la tierra', color: 1, icon: 'RES_EARTH_PERCENT', doubleSlots: [10, 5], curve: 'res' },
+  // Verde (2)
+  { id: 27100, key: 'mastery_critical', label: 'Dominio crítico', color: 2, icon: 'CRITICAL_BONUS', doubleSlots: [11, 1], curve: 1.5 },
+  { id: 27101, key: 'mastery_rear', label: 'Dominio espalda', color: 2, icon: 'BACKSTAB_BONUS', doubleSlots: [8, 5], curve: 1.5 },
+  { id: 27103, key: 'dodge', label: 'Esquiva', color: 2, icon: 'DODGE', doubleSlots: [3, 4], curve: 3 },
+  { id: 27104, key: 'initiative', label: 'Iniciativa', color: 2, icon: 'INIT', doubleSlots: [6, 7], curve: 2 },
+  { id: 27105, key: 'res_fire', label: 'Resistencia al fuego', color: 2, icon: 'RES_FIRE_PERCENT', doubleSlots: [10, 8], curve: 'res' },
+  // Azul (3)
+  { id: 27094, key: 'mastery_elemental', label: 'Dominio elemental', color: 3, icon: 'DMG_IN_PERCENT', doubleSlots: [10, 7], curve: 1 },
+  { id: 27110, key: 'mastery_heal', label: 'Dominio cura', color: 3, icon: 'HEAL_IN_PERCENT', doubleSlots: [11, 6], curve: 1.5 },
+  { id: 27102, key: 'tackle', label: 'Placaje', color: 3, icon: 'TACKLE', doubleSlots: [3, 4], curve: 3 },
+  { id: 27109, key: 'hp', label: 'Vida', color: 3, icon: 'HP', doubleSlots: [1, 9], curve: 4 },
+  { id: 27106, key: 'res_water', label: 'Resistencia al agua', color: 3, icon: 'RES_WATER_PERCENT', doubleSlots: [11, 10], curve: 'res' },
+  { id: 27108, key: 'res_air', label: 'Resistencia al aire', color: 3, icon: 'RES_AIR_PERCENT', doubleSlots: [10, 7], curve: 'res' },
+];
+
+const shardById = new Map(shardDefinitions.map(shard => [shard.id, shard]));
+
+export function getShard(shardId: number | undefined): ShardDefinition | undefined {
+  return shardId === undefined ? undefined : shardById.get(shardId);
+}
+
+/** Maximum shard level (1..11) allowed on an equipment piece of `pieceLevel`. */
+export function maxShardLevel(pieceLevel: number): number {
+  if (!Number.isFinite(pieceLevel) || pieceLevel <= 0) return 0;
+  return shardLevelRequirements.filter(req => pieceLevel >= req).length;
+}
+
+/** Cumulative magic shards (esquirlas) needed from level 0 to `level`. */
+export function shardCumulativeCost(level: number): number {
+  const lv = Math.max(0, Math.min(shardLevelingCurve.length, Math.trunc(level)));
+  let sum = 0;
+  for (let i = 0; i < lv; i++) sum += shardLevelingCurve[i];
+  return sum;
+}
+
+export function shardFitsSocket(shardId: number, socketColor: SocketColor): boolean {
+  const shard = shardById.get(shardId);
+  return Boolean(shard && (socketColor === 4 || shard.color === socketColor));
+}
+
+export function isDoubleShardSlot(shardId: number, slot: number): boolean {
+  return Boolean(shardById.get(shardId)?.doubleSlots.includes(slot));
+}
+
+/** Stat gain of one socket at `level` in `slot`, optionally clamped to `pieceLevel`. */
+export function shardValue(shardId: number, level: number, slot: number, pieceLevel?: number): number {
+  const shard = shardById.get(shardId);
+  if (!shard || !Number.isFinite(level)) return 0;
+  const cap = pieceLevel !== undefined ? maxShardLevel(pieceLevel) : 11;
+  const lv = Math.max(0, Math.min(11, cap, Math.trunc(level)));
+  if (lv <= 0) return 0;
+  const base = shard.curve === 'res'
+    ? Math.floor(2.5 * lv)
+    : lv <= 5
+      ? Math.floor(shard.curve * lv)
+      : lv <= 9
+        ? Math.floor(shard.curve * (-11 + 3 * lv))
+        : Math.floor(shard.curve * (2 * lv));
+  return shard.doubleSlots.includes(slot) ? base * 2 : base;
+}
+
+export function matchesSocketPattern(sockets: ShardSocket[], pattern: (1 | 2 | 3)[]): boolean {
+  if (pattern.length !== 3 || sockets.length < 3) return false;
+  for (let offset = 0; offset <= sockets.length - 3; offset++) {
+    if (pattern.every((color, i) => sockets[offset + i].color === color || sockets[offset + i].color === 4)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function compatibleSublimations(sockets: ShardSocket[], sublimations: SublimationItem[]): SublimationItem[] {
+  if (sockets.length < 3) return [];
+  return sublimations.filter(sub => !sub.epic && !sub.relic && matchesSocketPattern(sockets, sub.pattern));
+}
+
+export function compatibleSpecialSublimations(
+  rarity: 'ordinary' | 'relic' | 'epic' | undefined,
+  sublimations: SublimationItem[],
+): SublimationItem[] {
+  if (rarity === 'epic') return sublimations.filter(sub => sub.epic);
+  if (rarity === 'relic') return sublimations.filter(sub => sub.relic);
+  return [];
+}
+
+/** Characteristics contributed by the sockets of one equipped piece. */
+export function enchantmentCharacteristics(
+  slot: number,
+  piece: { level: number; no_shards?: boolean } | undefined,
+  enchantment: PieceEnchantment | undefined,
+): Characteristics {
+  if (!piece || !enchantment?.sockets?.length || !isSocketableSlot(slot, piece.no_shards)) return {};
+  const out: Characteristics = {};
+  for (const socket of enchantment.sockets.slice(0, 4)) {
+    if (!socket.shard || !shardFitsSocket(socket.shard, socket.color)) continue;
+    const shard = shardById.get(socket.shard)!;
+    const amount = shardValue(shard.id, socket.level ?? maxShardLevel(piece.level), slot, piece.level);
+    if (amount > 0) out[shard.key] = (out[shard.key] ?? 0) + amount;
+  }
+  return out;
+}
+
+export function setEnchantmentCharacteristics(
+  equipped: Record<number, number>,
+  enchantments: Record<number, PieceEnchantment> | undefined,
+  itemOf: (id: number) => { level: number; no_shards?: boolean } | undefined,
+): Characteristics[] {
+  if (!enchantments) return [];
+  const out: Characteristics[] = [];
+  for (const [slotText, itemId] of Object.entries(equipped)) {
+    const slot = Number(slotText);
+    const chars = enchantmentCharacteristics(slot, itemOf(itemId), enchantments[slot]);
+    if (Object.keys(chars).length > 0) out.push(chars);
+  }
+  return out;
+}
+
+/** Summarizes equipped shard stats into SetForge's 4 bonus numbers (mastery, average elemental res, HP, crit). */
+export function enchantmentSummaryBonus(chars: Characteristics[]): { mastery: number; resistance: number; hp: number; critical: number } {
+  let mastery = 0;
+  let resFlat = 0;
+  let hp = 0;
+  let critical = 0;
+  for (const entry of chars) {
+    hp += entry.hp ?? 0;
+    critical += entry.critical ?? 0;
+    mastery += (entry.mastery_elemental ?? 0) + (entry.mastery_melee ?? 0) + (entry.mastery_distance ?? 0)
+      + (entry.mastery_critical ?? 0) + (entry.mastery_rear ?? 0) + (entry.mastery_berserk ?? 0) + (entry.mastery_heal ?? 0);
+    resFlat += (entry.res_elemental ?? 0) * 4 + (entry.res_fire ?? 0) + (entry.res_water ?? 0) + (entry.res_earth ?? 0) + (entry.res_air ?? 0);
+  }
+  return { mastery, resistance: Math.floor(resFlat / 4), hp, critical };
+}
+
+export function normalizeEnchantments(raw: unknown): Record<number, PieceEnchantment> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<number, PieceEnchantment> = {};
+  for (const [slotKey, value] of Object.entries(raw as Record<string, unknown>)) {
+    const slot = Number(slotKey);
+    if (String(slot) !== slotKey || !Object.hasOwn(slotNames, slot) || !value || typeof value !== 'object') continue;
+    const entry = value as Record<string, unknown>;
+    const sockets: ShardSocket[] = Array.isArray(entry.sockets)
+      ? entry.sockets.slice(0, 4).flatMap(rawSocket => {
+        if (!rawSocket || typeof rawSocket !== 'object') return [];
+        const s = rawSocket as Record<string, unknown>;
+        const color = s.color;
+        if (color !== 1 && color !== 2 && color !== 3 && color !== 4) return [];
+        const shard = typeof s.shard === 'number' && Number.isInteger(s.shard) && shardFitsSocket(s.shard, color) ? s.shard : undefined;
+        const level = typeof s.level === 'number' && Number.isInteger(s.level) ? Math.max(1, Math.min(11, s.level)) : undefined;
+        return [{ color, ...(shard ? { shard, ...(level ? { level } : {}) } : {}) }];
+      })
+      : [];
+    const sublimation = typeof entry.sublimation === 'number' && Number.isSafeInteger(entry.sublimation) && entry.sublimation > 0
+      ? entry.sublimation
+      : undefined;
+    const specialSublimation = typeof entry.specialSublimation === 'number' && Number.isSafeInteger(entry.specialSublimation) && entry.specialSublimation > 0
+      ? entry.specialSublimation
+      : undefined;
+    if (sockets.length || sublimation || specialSublimation) {
+      out[slot] = {
+        sockets,
+        ...(sublimation ? { sublimation } : {}),
+        ...(specialSublimation ? { specialSublimation } : {}),
+      };
+    }
+  }
+  return out;
+}
+
+/** Validates active sublimations across the equipped set (pattern order, rarity, 2-scroll limit and stack cap). */
+export function enchantmentWarnings(
+  equipped: Record<number, number>,
+  enchantments: Record<number, PieceEnchantment> | undefined,
+  sublimations: SublimationItem[],
+  itemOf: (id: number) => { level: number; name?: string; rarity?: 'ordinary' | 'relic' | 'epic'; no_shards?: boolean } | undefined,
+): string[] {
+  if (!enchantments) return [];
+  const subById = new Map(sublimations.map(sub => [sub.id, sub]));
+  const warnings: string[] = [];
+  const stateTotals = new Map<number, { name: string; total: number; max: number; copies: Map<number, { name: string; count: number }> }>();
+  let epicCount = 0;
+  let relicCount = 0;
+
+  for (const [slotText, itemId] of Object.entries(equipped)) {
+    const slot = Number(slotText);
+    const enc = enchantments[slot];
+    if (!enc) continue;
+    const item = itemOf(itemId);
+    const slotLabel = slotNames[slot] ?? `Ranura ${slot}`;
+
+    if (enc.sublimation) {
+      const sub = subById.get(enc.sublimation);
+      if (sub) {
+        if (!isSocketableSlot(slot, item?.no_shards) || !matchesSocketPattern(enc.sockets, sub.pattern)) {
+          const needed = sub.pattern.map(c => socketColorNames[c]).join(' · ');
+          warnings.push(`${slotLabel}: «${sub.name}» pide el patrón de colores ${needed}.`);
+        }
+        const key = sub.state_id ?? sub.id;
+        const baseName = sub.name.replace(/\s+(?:I|II|III)$/, '');
+        const acc = stateTotals.get(key) ?? { name: baseName, total: 0, max: sub.max_stack ?? 6, copies: new Map() };
+        acc.total += sub.level;
+        if (sub.max_stack !== undefined) acc.max = Math.min(acc.max, sub.max_stack);
+        const copy = acc.copies.get(sub.id) ?? { name: sub.name, count: 0 };
+        copy.count += 1;
+        acc.copies.set(sub.id, copy);
+        stateTotals.set(key, acc);
+      }
+    }
+
+    if (enc.specialSublimation) {
+      const sub = subById.get(enc.specialSublimation);
+      if (sub?.epic) {
+        epicCount += 1;
+        if (item?.rarity !== 'epic') warnings.push(`${slotLabel}: «${sub.name}» solo se puede engarzar en una pieza épica.`);
+      } else if (sub?.relic) {
+        relicCount += 1;
+        if (item?.rarity !== 'relic') warnings.push(`${slotLabel}: «${sub.name}» solo se puede engarzar en una reliquia.`);
+      }
+    }
+  }
+
+  for (const acc of stateTotals.values()) {
+    if (acc.total > acc.max) {
+      warnings.push(`Sublimación «${acc.name}»: acumula nivel ${acc.total} y su máximo en Wakfu es ${acc.max}.`);
+    }
+    for (const copy of acc.copies.values()) {
+      if (copy.count > 2) {
+        warnings.push(`Sublimación «${copy.name}»: equipada en ${copy.count} piezas (máximo 2 pergaminos iguales).`);
+      }
+    }
+  }
+  if (epicCount > 1) warnings.push(`Llevas ${epicCount} sublimaciones épicas (máximo 1 por conjunto).`);
+  if (relicCount > 1) warnings.push(`Llevas ${relicCount} sublimaciones reliquia (máximo 1 por conjunto).`);
+  return warnings;
+}
+
+export function countEnchantedSlots(
+  equipped: Record<number, number>,
+  enchantments: Record<number, PieceEnchantment> | undefined,
+): number {
+  if (!enchantments) return 0;
+  return Object.keys(equipped).filter(slot => {
+    const enc = enchantments[Number(slot)];
+    return Boolean(enc && (enc.sockets.some(s => s.shard) || enc.sublimation || enc.specialSublimation));
+  }).length;
+}

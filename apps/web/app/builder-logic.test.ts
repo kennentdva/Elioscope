@@ -56,8 +56,12 @@ test('equipped gear, fixations and an accepted proposal survive reopening each s
     inventory: { 9257: 1 },
     equipped: { 6: 9257, 7: 9495, 99: 42, 5: -1 },
     pins: { 6: 9257, 7: 9495 },
+    points: { major_ap: 1, int_res: 10 },
+    enchantments: { 7: { sockets: [{ color: 3, shard: 27094, level: 8 }], sublimation: 27112 } },
   });
   assert.deepEqual(start.equipped, { 6: 9257, 7: 9495 });
+  assert.deepEqual(start.points, { major_ap: 1, int_res: 10 });
+  assert.deepEqual(start.enchantments, { 7: { sockets: [{ color: 3, shard: 27094, level: 8 }], sublimation: 27112 } });
   const input = buildSolvePayload(start, exampleCatalog);
   assert.deepEqual(input.inventory, [{ item_id: 9257, quantity: 1 }, { item_id: 9495, quantity: 1 }]);
   assert.deepEqual(start.inventory, { 9257: 1 });
@@ -65,10 +69,13 @@ test('equipped gear, fixations and an accepted proposal survive reopening each s
   const saved = saveSetProposal(start, exampleCatalog, result.build);
   const second = openBuild(saved, 'second', 'Segundo');
   assert.deepEqual(second.equipped, {});
+  assert.deepEqual(second.enchantments, {});
   assert.equal(second.savedProposal, undefined);
   const reopened = openBuild(normalizeWorkspace(structuredClone(second)), 'current-build');
   assert.deepEqual(reopened.equipped, start.equipped);
   assert.deepEqual(reopened.pins, start.pins);
+  assert.deepEqual(reopened.points, start.points);
+  assert.deepEqual(reopened.enchantments, start.enchantments);
   assert.deepEqual(reopened.savedProposal?.items, result.build.items.map(({ item_id, slot }: { item_id: number; slot: number }) => ({ item_id, slot })));
 });
 

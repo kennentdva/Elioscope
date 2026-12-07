@@ -1,3 +1,5 @@
+import { aptitudesFromPoints, characteristicLines, clampPoints } from './characteristics-logic.ts';
+import { normalizeEnchantments } from './enchantments-logic.ts';
 import {
   initialAptitudes,
   initialWorkspace,
@@ -167,15 +169,21 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
   const excluded = Array.isArray(data.excluded)
     ? data.excluded.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
     : [];
+  const level = clampInt(data.level, initialWorkspace.level, 1, 999);
+  const rawAptitudes = normalizeAptitudes(data.aptitudes);
+  const points = normalizePoints(data.points, rawAptitudes);
+  const aptitudes = data.points && typeof data.points === 'object'
+    ? aptitudesFromPoints(clampPoints(points, level))
+    : rawAptitudes;
   return {
     title: typeof data.title === 'string' ? data.title.slice(0, 60) : initialWorkspace.title,
-    level: clampInt(data.level, initialWorkspace.level, 1, 999),
+    level,
     ap: clampInt(data.ap, initialWorkspace.ap, 0, 99),
     mp: clampInt(data.mp, initialWorkspace.mp, 0, 99),
     critical: clampInt(data.critical, initialWorkspace.critical, 0, 100),
     resistance: clampInt(data.resistance, initialWorkspace.resistance, 0, 90),
     budget,
-    aptitudes: normalizeAptitudes(data.aptitudes),
+    aptitudes,
     pins,
     excluded,
     equipped: data.equipped && typeof data.equipped === 'object'
@@ -184,7 +192,23 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     savedProposal: normalizeSetProposal(data.savedProposal),
     ...(Number.isInteger(data.job) && (data.job as number) > 0 && (data.job as number) < 100 ? { job: data.job as number } : {}),
     ...(Array.isArray(data.roles) ? { roles: playRoles.filter(role => (data.roles as unknown[]).includes(role)) } : {}),
+    points,
+    enchantments: normalizeEnchantments(data.enchantments),
   };
+}
+
+/** Known lines with whole positive points; older sets only had the four aptitudes, turned into points here. */
+function normalizePoints(raw: unknown, aptitudes: Aptitudes): Record<string, number> {
+  if (raw && typeof raw === 'object') {
+    const known = new Set(characteristicLines.map(line => line.id));
+    return Object.fromEntries(Object.entries(raw).filter(([id, n]) => known.has(id) && Number.isInteger(n) && (n as number) > 0 && (n as number) <= 250)) as Record<string, number>;
+  }
+  const points: Record<string, number> = {};
+  if (aptitudes.ap > 0) points.major_ap = 1;
+  if (aptitudes.mp > 0) points.major_mp = 1;
+  if (aptitudes.critical > 0) points.luck_crit = Math.min(20, aptitudes.critical);
+  if (aptitudes.resistance > 0) points.int_res = Math.min(10, Math.round(aptitudes.resistance / 10));
+  return points;
 }
 
 export function normalizeWorkspace(raw: unknown): Workspace {
@@ -281,6 +305,8 @@ export function openBuild(workspace: Workspace, id: string, newTitle?: string): 
     // Fields a set may not have: take the set's own value, not the previous set's.
     job: plan.job,
     roles: plan.roles,
+    points: plan.points,
+    enchantments: plan.enchantments,
     pins,
     activeBuildId: id,
     savedBuilds,

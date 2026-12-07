@@ -1,0 +1,557 @@
+'use client';
+
+import { AlertTriangle, ArrowDown, ArrowUp, Minus, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { EquipmentIcon } from './armory';
+import {
+  slotNames,
+  type IndexItem,
+  type PieceEnchantment,
+  type ShardSocket,
+  type SocketColor,
+  type SublimationItem,
+} from './builder-data';
+import { fmt } from './builder-logic';
+import {
+  compatibleSpecialSublimations,
+  compatibleSublimations,
+  enchantmentWarnings,
+  getShard,
+  isDoubleShardSlot,
+  isSocketableSlot,
+  matchesSocketPattern,
+  maxShardLevel,
+  shardCumulativeCost,
+  shardDefinitions,
+  shardFitsSocket,
+  shardValue,
+  socketColorNames,
+} from './enchantments-logic';
+import { WakfuCharacteristicIcon } from './wakfu-icons';
+
+const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
+const colorShort: Record<SocketColor, string> = { 1: 'R', 2: 'V', 3: 'A', 4: 'B' };
+
+function ColorPip({ color }: { color: SocketColor }) {
+  return (
+    <span className="socket-pip" data-color={color} title={socketColorNames[color]}>
+      {colorShort[color]}
+    </span>
+  );
+}
+
+export function EnchantmentsPanel({
+  slot,
+  onSlot,
+  equipped,
+  enchantments,
+  sublimations,
+  ready = true,
+  busy = false,
+  name,
+  graphics,
+  itemOf,
+  onChangeSlot,
+}: {
+  slot: number;
+  onSlot: (slot: number) => void;
+  equipped: Record<number, number>;
+  enchantments: Record<number, PieceEnchantment>;
+  sublimations: SublimationItem[];
+  ready?: boolean;
+  busy?: boolean;
+  name: (id: number) => string;
+  graphics: Map<number, number | undefined>;
+  itemOf: (id: number) => Pick<IndexItem, 'level' | 'rarity' | 'no_shards'> | undefined;
+  onChangeSlot: (slot: number, next: PieceEnchantment | undefined) => void;
+}) {
+  const [subSearch, setSubSearch] = useState('');
+  const [showAllSubs, setShowAllSubs] = useState(false);
+
+  const equippedSlots = useMemo(() => slotOrder.filter(id => equipped[id] !== undefined), [equipped]);
+  const activeSlot = slot && equipped[slot] !== undefined ? slot : (equippedSlots[0] ?? 0);
+  const itemId = activeSlot ? equipped[activeSlot] : undefined;
+  const piece = itemId !== undefined ? itemOf(itemId) : undefined;
+  const current: PieceEnchantment = (activeSlot ? enchantments[activeSlot] : undefined) ?? { sockets: [] };
+  const canSocket = Boolean(activeSlot && piece && isSocketableSlot(activeSlot, piece.no_shards));
+  const maxLv = piece ? maxShardLevel(piece.level) : 0;
+
+  const subById = useMemo(() => new Map(sublimations.map(sub => [sub.id, sub])), [sublimations]);
+  const warnings = useMemo(
+    () => enchantmentWarnings(equipped, enchantments, sublimations, id => {
+      const meta = itemOf(id);
+      return meta ? { ...meta, name: name(id) } : undefined;
+    }),
+    [equipped, enchantments, sublimations, itemOf, name],
+  );
+
+  const setShardCost = useMemo(() => {
+    let total = 0;
+    for (const [sText, id] of Object.entries(equipped)) {
+      const s = Number(sText);
+      const p = itemOf(id);
+      const enc = enchantments[s];
+      if (!p || !enc || !isSocketableSlot(s, p.no_shards)) continue;
+      const cap = maxShardLevel(p.level);
+      for (const sock of enc.sockets) {
+        if (sock.shard && shardFitsSocket(sock.shard, sock.color)) {
+          total += shardCumulativeCost(Math.min(cap, sock.level ?? cap));
+        }
+      }
+    }
+    return total;
+  }, [equipped, enchantments, itemOf]);
+
+  const pieceShardCost = useMemo(() => {
+    if (!canSocket) return 0;
+    return current.sockets.reduce((sum, sock) => (
+      sock.shard && shardFitsSocket(sock.shard, sock.color)
+        ? sum + shardCumulativeCost(Math.min(maxLv, sock.level ?? maxLv))
+        : sum
+    ), 0);
+  }, [canSocket, current.sockets, maxLv]);
+
+  const standardSubs = useMemo(() => {
+    const pool = showAllSubs
+      ? sublimations.filter(sub => !sub.epic && !sub.relic && sub.pattern.length === 3)
+      : compatibleSublimations(current.sockets, sublimations);
+    const needle = subSearch.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+    if (!needle) return pool;
+    return pool.filter(sub => sub.name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es').includes(needle));
+  }, [sublimations, showAllSubs, current.sockets, subSearch]);
+
+  const specialSubs = useMemo(
+    () => compatibleSpecialSublimations(piece?.rarity, sublimations),
+    [piece?.rarity, sublimations],
+  );
+
+  function save(next: PieceEnchantment) {
+    if (!activeSlot) return;
+    if (!next.sockets.length && !next.sublimation && !next.specialSublimation) {
+      onChangeSlot(activeSlot, undefined);
+    } else {
+      onChangeSlot(activeSlot, next);
+    }
+  }
+
+  function updateSocket(index: number, patch: Partial<ShardSocket>) {
+    const sockets = current.sockets.map((sock, i) => {
+      if (i !== index) return sock;
+      const updated = { ...sock, ...patch };
+      if (updated.shard && !shardFitsSocket(updated.shard, updated.color)) {
+        delete updated.shard;
+        delete updated.level;
+      }
+      if (updated.shard && !updated.level) updated.level = Math.max(1, maxLv);
+      return updated;
+    });
+    save({ ...current, sockets });
+  }
+
+  function addSocket(color: SocketColor = 4) {
+    if (current.sockets.length >= 4) return;
+    save({ ...current, sockets: [...current.sockets, { color }] });
+  }
+
+  function removeSocket(index: number) {
+    save({ ...current, sockets: current.sockets.filter((_, i) => i !== index) });
+  }
+
+  function moveSocket(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= current.sockets.length) return;
+    const sockets = [...current.sockets];
+    [sockets[index], sockets[target]] = [sockets[target], sockets[index]];
+    save({ ...current, sockets });
+  }
+
+  function fillFourWhite() {
+    const sockets: ShardSocket[] = Array.from({ length: 4 }, (_, i) => {
+      const existing = current.sockets[i];
+      return existing ? { ...existing, color: 4, ...(existing.shard ? { level: maxLv } : {}) } : { color: 4 };
+    });
+    save({ ...current, sockets });
+  }
+
+  function maxAllSockets() {
+    save({
+      ...current,
+      sockets: current.sockets.map(sock => (sock.shard ? { ...sock, level: maxLv } : sock)),
+    });
+  }
+
+  function applySublimationAndColors(sub: SublimationItem) {
+    const base = [...current.sockets];
+    while (base.length < 3) base.push({ color: 4 });
+    if (!matchesSocketPattern(base, sub.pattern)) {
+      for (let i = 0; i < 3; i++) {
+        const color = sub.pattern[i];
+        const prev = base[i];
+        const keepShard = prev.shard && shardFitsSocket(prev.shard, color);
+        base[i] = keepShard ? { ...prev, color } : { color };
+      }
+    }
+    save({ ...current, sockets: base, sublimation: sub.id });
+  }
+
+  if (equippedSlots.length === 0) {
+    return (
+      <div className="enchant-empty" role="status">
+        <Sparkles size={22} />
+        <strong>Ninguna pieza equipada</strong>
+        <p>Equipa primero una o más piezas en la pestaña Equipo para configurar sus engarces y sublimaciones.</p>
+      </div>
+    );
+  }
+
+  const activeSub = current.sublimation ? subById.get(current.sublimation) : undefined;
+  const activeSpecial = current.specialSublimation ? subById.get(current.specialSublimation) : undefined;
+
+  return (
+    <div className="enchant-panel">
+      <div className="enchant-strip" role="tablist" aria-label="Piezas equipadas">
+        {equippedSlots.map(id => {
+          const eqId = equipped[id];
+          const enc = enchantments[id];
+          const count = (enc?.sockets.filter(s => s.shard).length ?? 0) + Number(Boolean(enc?.sublimation)) + Number(Boolean(enc?.specialSublimation));
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeSlot === id}
+              className="enchant-slot-chip"
+              onClick={() => onSlot(id)}
+              title={`${slotNames[id]}: ${name(eqId)}`}
+            >
+              <span className="enchant-chip-icon">
+                <EquipmentIcon itemId={eqId} slot={id} graphic={graphics.get(eqId)} />
+              </span>
+              <span>{slotNames[id]}</span>
+              {count > 0 && <b>{count}</b>}
+            </button>
+          );
+        })}
+      </div>
+
+      {warnings.length > 0 && (
+        <div className="enchant-warnings" role="note">
+          {warnings.map((warning, i) => (
+            <p key={i} className="sheet-warning"><AlertTriangle size={13} /> {warning}</p>
+          ))}
+        </div>
+      )}
+
+      {activeSlot > 0 && itemId !== undefined && (
+        <div className="enchant-piece">
+          <header className="enchant-piece-head">
+            <span className="item-frame">
+              <EquipmentIcon itemId={itemId} slot={activeSlot} graphic={graphics.get(itemId)} />
+            </span>
+            <div className="enchant-piece-meta">
+              <strong>{name(itemId)}</strong>
+              <small>
+                {slotNames[activeSlot]} · Nv. {piece?.level ?? '?'}
+                {canSocket && ` · Tope engarce nv. ${maxLv}`}
+                {pieceShardCost > 0 && ` · ${fmt(pieceShardCost)} esquirlas`}
+                {setShardCost > 0 && setShardCost !== pieceShardCost && ` (${fmt(setShardCost)} total set)`}
+              </small>
+            </div>
+            <div className="enchant-piece-actions">
+              {canSocket && (
+                <button type="button" className="chip" disabled={!ready || busy} onClick={fillFourWhite} title="Abrir 4 engarces blancos">
+                  <Wand2 size={12} /> 4 blancas
+                </button>
+              )}
+              {canSocket && current.sockets.some(s => s.shard && (s.level ?? maxLv) < maxLv) && (
+                <button type="button" className="chip" disabled={!ready || busy} onClick={maxAllSockets}>
+                  Subir a nv. {maxLv}
+                </button>
+              )}
+              {(current.sockets.length > 0 || current.sublimation || current.specialSublimation) && (
+                <button
+                  type="button"
+                  className="chip clear"
+                  disabled={!ready || busy}
+                  onClick={() => onChangeSlot(activeSlot, undefined)}
+                >
+                  <Trash2 size={12} /> Limpiar
+                </button>
+              )}
+            </div>
+          </header>
+
+          {canSocket ? (
+            <section className="enchant-section" aria-label="Ranuras de engarce">
+              <div className="enchant-section-head">
+                <h3>Engarces ({current.sockets.length}/4)</h3>
+                {current.sockets.length < 4 && (
+                  <div className="chip-row">
+                    {([1, 2, 3, 4] as SocketColor[]).map(color => (
+                      <button
+                        key={color}
+                        type="button"
+                        className="chip socket-add"
+                        data-color={color}
+                        disabled={!ready || busy}
+                        onClick={() => addSocket(color)}
+                      >
+                        <Plus size={11} /> {socketColorNames[color]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {current.sockets.length === 0 ? (
+                <p className="enchant-hint">Añade de 1 a 4 ranuras (o pulsa «4 blancas») para engarzar esquirlas y pergaminos de sublimación.</p>
+              ) : (
+                <ul className="socket-list">
+                  {current.sockets.map((socket, index) => {
+                    const shard = getShard(socket.shard);
+                    const effLv = Math.min(maxLv, socket.level ?? maxLv);
+                    const bonus = shard ? shardValue(shard.id, effLv, activeSlot, piece?.level) : 0;
+                    const doubled = shard ? isDoubleShardSlot(shard.id, activeSlot) : false;
+                    const options = shardDefinitions.filter(def => shardFitsSocket(def.id, socket.color));
+                    return (
+                      <li key={index} className="socket-row">
+                        <div className="socket-colors" role="group" aria-label={`Color del engarce ${index + 1}`}>
+                          {([1, 2, 3, 4] as SocketColor[]).map(color => (
+                            <button
+                              key={color}
+                              type="button"
+                              className="socket-color-btn"
+                              data-color={color}
+                              aria-pressed={socket.color === color}
+                              disabled={!ready || busy}
+                              title={socketColorNames[color]}
+                              aria-label={`${socketColorNames[color]} (engarce ${index + 1})`}
+                              onClick={() => updateSocket(index, { color })}
+                            >
+                              {colorShort[color]}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="socket-shard">
+                          {shard && <WakfuCharacteristicIcon code={shard.icon} size={16} />}
+                          <select
+                            aria-label={`Efecto del engarce ${index + 1}`}
+                            disabled={!ready || busy}
+                            value={socket.shard ?? ''}
+                            onChange={event => updateSocket(index, {
+                              shard: event.target.value ? Number(event.target.value) : undefined,
+                              level: event.target.value ? (socket.level ?? maxLv) : undefined,
+                            })}
+                          >
+                            <option value="">— Sin efecto —</option>
+                            {options.map(def => {
+                              const val = shardValue(def.id, effLv || 1, activeSlot, piece?.level);
+                              const dbl = isDoubleShardSlot(def.id, activeSlot);
+                              return (
+                                <option key={def.id} value={def.id}>
+                                  {dbl ? '★ ' : ''}{def.label} (+{val}{dbl ? ' · ×2' : ''})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        {shard ? (
+                          <div className="socket-level">
+                            <span className="socket-bonus" data-double={doubled} title={doubled ? 'Bonificación doble en esta ranura' : undefined}>
+                              +{fmt(bonus)}{doubled ? ' ×2' : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              disabled={!ready || busy || effLv <= 1}
+                              aria-label={`Bajar nivel de ${shard.label}`}
+                              onClick={() => updateSocket(index, { level: Math.max(1, effLv - 1) })}
+                            >
+                              <Minus size={12} />
+                            </button>
+                            <span className="socket-lv-num" title={`${fmt(shardCumulativeCost(effLv))} esquirlas`}>
+                              Nv. {effLv}/{maxLv}
+                            </span>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              disabled={!ready || busy || effLv >= maxLv}
+                              aria-label={`Subir nivel de ${shard.label}`}
+                              onClick={() => updateSocket(index, { level: Math.min(maxLv, effLv + 1) })}
+                            >
+                              <Plus size={12} />
+                            </button>
+                          </div>
+                        ) : <span className="socket-level-empty" />}
+
+                        <div className="socket-order">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={!ready || busy || index === 0}
+                            aria-label={`Subir engarce ${index + 1}`}
+                            onClick={() => moveSocket(index, -1)}
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={!ready || busy || index === current.sockets.length - 1}
+                            aria-label={`Bajar engarce ${index + 1}`}
+                            onClick={() => moveSocket(index, 1)}
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={!ready || busy}
+                            aria-label={`Quitar engarce ${index + 1}`}
+                            onClick={() => removeSocket(index)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : (
+            <p className="enchant-hint">Esta ranura ({slotNames[activeSlot]}) no tiene engarces de esquirlas en Wakfu.</p>
+          )}
+
+          {canSocket && (
+            <section className="enchant-section" aria-label="Sublimación de pergamino">
+              <div className="enchant-section-head">
+                <h3>Sublimación</h3>
+                <label className="enchant-toggle">
+                  <input type="checkbox" checked={showAllSubs} onChange={event => setShowAllSubs(event.target.checked)} />
+                  Ver todas ({fmt(sublimations.filter(s => !s.epic && !s.relic).length)})
+                </label>
+              </div>
+
+              {activeSub && (
+                <div className="sub-active">
+                  {activeSub.gfx_id && (
+                    <img
+                      src={`https://vertylo.github.io/wakassets/items/${activeSub.gfx_id}.png`}
+                      alt=""
+                      width={26}
+                      height={26}
+                      loading="lazy"
+                      onError={e => { e.currentTarget.hidden = true; }}
+                    />
+                  )}
+                  <div className="sub-active-text">
+                    <strong>{activeSub.name}</strong>
+                    <small>
+                      +{activeSub.level} nv.{activeSub.max_stack ? ` · máx. ${activeSub.max_stack}` : ''}
+                    </small>
+                  </div>
+                  <div className="sub-pattern">
+                    {activeSub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    disabled={!ready || busy}
+                    aria-label={`Quitar ${activeSub.name}`}
+                    onClick={() => save({ ...current, sublimation: undefined })}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+
+              <div className="sub-picker">
+                <input
+                  type="search"
+                  placeholder={current.sockets.length < 3 && !showAllSubs ? 'Activa «Ver todas» o abre 3 ranuras…' : 'Filtrar pergamino (ej. Ruina, Devastación)…'}
+                  aria-label="Filtrar sublimaciones"
+                  value={subSearch}
+                  onChange={event => setSubSearch(event.target.value)}
+                />
+                {standardSubs.length > 0 ? (
+                  <ul className="sub-list">
+                    {standardSubs.slice(0, 40).map(sub => {
+                      const fitsNow = matchesSocketPattern(current.sockets, sub.pattern);
+                      const isChosen = current.sublimation === sub.id;
+                      return (
+                        <li key={sub.id} className="sub-row" data-selected={isChosen}>
+                          <div className="sub-pattern">
+                            {sub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
+                          </div>
+                          <span className="sub-name">
+                            <strong>{sub.name}</strong>
+                            <small>+{sub.level} nv.{sub.max_stack ? ` (máx. ${sub.max_stack})` : ''}</small>
+                          </span>
+                          <button
+                            type="button"
+                            className="chip"
+                            disabled={!ready || busy || isChosen}
+                            onClick={() => fitsNow ? save({ ...current, sublimation: sub.id }) : applySublimationAndColors(sub)}
+                          >
+                            {isChosen ? 'Activa' : fitsNow ? 'Aplicar' : 'Adaptar y aplicar'}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <small className="enchant-hint">
+                    {current.sockets.length < 3 && !showAllSubs
+                      ? 'Se necesitan al menos 3 engarces para ver las sublimaciones compatibles con sus colores (o marca «Ver todas»).'
+                      : 'Ninguna sublimación coincide con el filtro.'}
+                  </small>
+                )}
+              </div>
+            </section>
+          )}
+
+          {(piece?.rarity === 'epic' || piece?.rarity === 'relic') && (
+            <section className="enchant-section" aria-label="Runa épica o reliquia">
+              <div className="enchant-section-head">
+                <h3>Sublimación {piece.rarity === 'epic' ? 'épica' : 'reliquia'}</h3>
+              </div>
+              <div className="sub-special-row">
+                {activeSpecial?.gfx_id && (
+                  <img
+                    src={`https://vertylo.github.io/wakassets/items/${activeSpecial.gfx_id}.png`}
+                    alt=""
+                    width={26}
+                    height={26}
+                    loading="lazy"
+                    onError={e => { e.currentTarget.hidden = true; }}
+                  />
+                )}
+                <select
+                  aria-label={`Sublimación ${piece.rarity === 'epic' ? 'épica' : 'reliquia'}`}
+                  disabled={!ready || busy}
+                  value={current.specialSublimation ?? ''}
+                  onChange={event => save({
+                    ...current,
+                    specialSublimation: event.target.value ? Number(event.target.value) : undefined,
+                  })}
+                >
+                  <option value="">— Ninguna —</option>
+                  {specialSubs.map(sub => (
+                    <option key={sub.id} value={sub.id}>{sub.name}</option>
+                  ))}
+                </select>
+              </div>
+            </section>
+          )}
+
+          <small className="enchant-hint">
+            Las estadísticas de los engarces se suman en directo a la ficha. Las sublimaciones son efectos pasivos de combate y se comprueban en color, orden y límite de acumulación.
+          </small>
+        </div>
+      )}
+    </div>
+  );
+}

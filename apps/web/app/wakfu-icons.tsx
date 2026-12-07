@@ -100,6 +100,34 @@ const STAT_ICON_FILE: Record<WakfuStatIconKey, string> = {
   fighter: 'elements/fighter.png',
 };
 
+export function WakfuCharacteristicIcon({
+  code,
+  size = 16,
+  alt = '',
+  title,
+  className = '',
+}: {
+  code: string;
+  size?: number;
+  alt?: string;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <img
+      src={`${WAKASSETS}/characteristics/${code}.png`}
+      alt={alt}
+      title={title}
+      width={size}
+      height={size}
+      className={`wakfu-icon ${className}`.trim()}
+      loading="lazy"
+      decoding="async"
+      onError={event => { event.currentTarget.style.display = 'none'; }}
+    />
+  );
+}
+
 export function WakfuIcon({
   icon,
   size = 18,
