@@ -247,9 +247,12 @@ impl Judge {
                 continue;
             }
             while left > 0 {
-                let step = left.min(10);
                 let mut order = [0usize, 1, 2, 3];
                 order.sort_by_key(|&e| res[e]);
+                // The n weakest stay the weakest until they reach the next one:
+                // pour every 10 up to there at once (same result, far fewer rounds).
+                let gap = res[order[n]] - res[order[n - 1]];
+                let step = left.min((gap / 10 * 10).max(10));
                 for &e in order.iter().take(n) {
                     res[e] += step;
                 }
@@ -300,7 +303,11 @@ impl<'a> Forge<'a> {
 
     /// Higher is better. Missing minimums weigh far more than any priority.
     fn score(&self, set: &Set) -> f64 {
-        let total = self.total(set);
+        self.score_sum(&self.total(set))
+    }
+
+    fn score_sum(&self, total: &Sum) -> f64 {
+        let total = *total;
         let mut score = 0.0;
         for (target, wanted) in &self.judge.minimums {
             let reached = self.judge.value(target, &total);
@@ -362,12 +369,13 @@ impl<'a> Forge<'a> {
                 continue;
             }
             // A piece that changes nothing still beats an empty slot (ties keep the first).
-            let mut best = (self.score(&set) - 1e-9, None);
+            let total = self.total(&set);
+            let mut best = (self.score_sum(&total) - 1e-9, None);
             for &choice in &self.slots[position].1 {
                 if self.fits(&set, position, choice) {
-                    let mut trial = set.clone();
-                    trial[position] = Some(choice);
-                    let score = self.score(&trial);
+                    let mut trial = total;
+                    trial.add(&self.pieces[choice].1, 1);
+                    let score = self.score_sum(&trial);
                     if score > best.0 {
                         best = (score, Some(choice));
                     }
@@ -394,6 +402,23 @@ impl<'a> Forge<'a> {
                         continue;
                     }
                     let Some((placed, emptied)) = self.place(&set, position, choice) else { continue };
+                    if emptied.is_empty() {
+                        // Plain swap: judge it from the totals before building anything.
+                        let mut total = self.total(&set);
+                        if let Some(old) = set[position] {
+                            total.add(&self.pieces[old].1, -1);
+                        }
+                        if let Some(new) = choice {
+                            total.add(&self.pieces[new].1, 1);
+                        }
+                        let score = self.score_sum(&total);
+                        if score > current + 1e-9 {
+                            set = placed;
+                            current = score;
+                            improved = true;
+                        }
+                        continue;
+                    }
                     let trial = self.refill(placed, emptied);
                     let score = self.score(&trial);
                     if score > current + 1e-9 {
@@ -424,15 +449,32 @@ impl<'a> Forge<'a> {
                         continue;
                     }
                     let Some((first, emptied)) = self.place(set, a, Some(ca)) else { continue };
+                    let first_total = self.total(&first);
                     for &cb in &self.top[b] {
                         if Some(cb) == first[b] || !self.fits(&first, b, cb) {
+                            continue;
+                        }
+                        let bar = best.as_ref().map_or(*current + 1e-9, |(s, _)| *s);
+                        if emptied.is_empty() {
+                            // Nothing to refill: score the swap from the totals, build the set only if it wins.
+                            let mut total = first_total;
+                            if let Some(old) = first[b] {
+                                total.add(&self.pieces[old].1, -1);
+                            }
+                            total.add(&self.pieces[cb].1, 1);
+                            let score = self.score_sum(&total);
+                            if score > bar {
+                                let mut trial = first.clone();
+                                trial[b] = Some(cb);
+                                best = Some((score, trial));
+                            }
                             continue;
                         }
                         let mut trial = first.clone();
                         trial[b] = Some(cb);
                         let trial = self.refill(trial, emptied.iter().copied());
                         let score = self.score(&trial);
-                        if score > best.as_ref().map_or(*current + 1e-9, |(s, _)| *s) {
+                        if score > bar {
                             best = Some((score, trial));
                         }
                     }
@@ -648,7 +690,10 @@ pub fn forge(request: &ForgeRequest) -> Result<ForgeResult, String> {
             top_without[position].retain(|&c| c != choice);
             let saved = std::mem::replace(&mut forge.slots, without);
             let saved_top = std::mem::replace(&mut forge.top, top_without);
-            let alt = forge.improve(forge.refill(empty.clone(), all.clone()));
+            // Warm start: the best set without that piece, refilled and improved.
+            let mut start = first.clone();
+            start[position] = None;
+            let alt = forge.improve(forge.refill(start, [position]));
             forge.slots = saved;
             forge.top = saved_top;
             runs.push((forge.score(&alt), alt));
@@ -895,5 +940,20 @@ mod tests {
         req.priorities = vec![Target::ResistanceMin];
         let p = &forge(&req).unwrap().proposals[0];
         assert_eq!(p.resistance, [40, 30, 30, 30]);
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    /// `FORGE_REQUEST=path cargo test --release --lib timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn time_a_real_request() {
+        let path = std::env::var("FORGE_REQUEST").expect("FORGE_REQUEST");
+        let request: super::ForgeRequest = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let started = std::time::Instant::now();
+        let result = super::forge(&request).unwrap();
+        let masteries: Vec<i32> = result.proposals.iter().map(|p| p.mastery).collect();
+        println!("forge {:?} masteries {masteries:?}", started.elapsed());
     }
 }

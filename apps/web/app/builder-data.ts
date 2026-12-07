@@ -59,6 +59,8 @@ export type IndexItem = {
   blocked_slots: number[];
   stats: Stats;
   characteristics?: Characteristics;
+  /** Nation weapon or ring: needs a nation and a PvP rank. */
+  nation?: boolean;
 };
 export type CatalogIndex = {
   version: string;

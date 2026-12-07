@@ -268,8 +268,8 @@ export function EquipmentForge({
               {focusPreview.replaced ? <>Sustituye a <b>{name(focusPreview.replaced)}</b></> : equipped[focusRow.slot] === focusRow.id ? 'Equipada ahora' : 'Ranura vacía'}
             </p>
             {focusPreview.conflicts.length > 0 && (
-              <p className="sheet-warning" role="note"><AlertTriangle size={14} /> No cabe junto a {focusPreview.conflicts
-                .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: una de las dos ocupa ambas ranuras. Quita esa pieza antes de equipar.</p>
+              <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Al equiparla se quita {focusPreview.conflicts
+                .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: en Wakfu no pueden ir juntas.</p>
             )}
             {focusPreview.reason === 'level' && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Supera el nivel {level} del conjunto.</p>}
             {focusPreview.reason === 'unverified' && <p className="sheet-note">El total con esta pieza queda pendiente: revisa sus datos en el catálogo.</p>}
@@ -277,8 +277,8 @@ export function EquipmentForge({
               <div className="sheet-actions">
                 {equipped[focusRow.slot] === focusRow.id
                   ? <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Quitar</button>
-                  : <button type="button" className="button primary compact" disabled={!ready || busy || focusPreview.conflicts.length > 0}
-                    onClick={() => onEquip(focusRow.slot, focusRow.id)}>Equipar</button>}
+                  : <button type="button" className="button primary compact" disabled={!ready || busy}
+                    onClick={() => onEquip(focusRow.slot, focusRow.id)}>{focusPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
                 {itemTools(focusRow)}
               </div>
             )}

@@ -31,6 +31,7 @@ import {
   filterSetEquipment,
   noEquipmentFilters,
   previewEquip,
+  equipWith,
 } from './builder-logic.ts';
 import { exampleCatalog, initialWorkspace } from './builder-data.ts';
 
@@ -464,13 +465,21 @@ test('equipping a piece previews the totals before and after without touching th
 
   const preview = previewEquip(workspace, empty, index, 1, staff.item_id);
   assert.deepEqual(preview.before, { ap: 6, mp: 3, critical: 0, resistance: [0, 0, 0, 0] });
-  assert.equal(preview.after, null, 'a two-handed staff cannot share the set with a second hand');
-  assert.deepEqual(preview.conflicts, [{ slot: 2, item_id: dagger.item_id }]);
-  assert.equal(preview.reason, 'conflict');
-  assert.deepEqual(workspace.equipped, { 2: dagger.item_id });
+  assert.deepEqual(preview.conflicts, [{ slot: 2, item_id: dagger.item_id }], 'the second hand leaves with a two-handed staff');
+  assert.deepEqual(preview.after, { ap: 8, mp: 3, critical: 7, resistance: [0, 44, 44, 44] }, 'the preview already counts the dagger out');
+  assert.equal(preview.reason, undefined);
+  assert.deepEqual(workspace.equipped, { 2: dagger.item_id }, 'previewing changes nothing');
+  assert.deepEqual(equipWith(workspace.equipped ?? {}, 1, staff.item_id, preview.conflicts), { 1: staff.item_id });
 
   const alone = previewEquip({ ...workspace, equipped: {} }, empty, index, 1, staff.item_id);
   assert.deepEqual(alone.after, { ap: 8, mp: 3, critical: 7, resistance: [0, 44, 44, 44] });
+
+  // A second epic replaces the first one, wherever it sits.
+  const epics = index.items.filter((item: { rarity: string; slot_ids: number[]; level: number }) => item.rarity === 'epic' && item.level <= 170);
+  const [first, second] = [epics.find((e: { slot_ids: number[] }) => e.slot_ids.includes(9)), epics.find((e: { slot_ids: number[] }) => e.slot_ids.includes(10))];
+  assert.ok(first && second);
+  const twoEpics = previewEquip({ ...workspace, equipped: { 9: first.item_id } }, empty, index, 10, second.item_id);
+  assert.deepEqual(twoEpics.conflicts, [{ slot: 9, item_id: first.item_id }]);
   assert.equal(previewEquip({ ...workspace, level: 20, equipped: {} }, empty, index, 1, staff.item_id).reason, 'level');
 });
 

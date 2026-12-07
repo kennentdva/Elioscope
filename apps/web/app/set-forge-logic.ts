@@ -1,0 +1,203 @@
+// Turns the "build me a set" form into a SetForge request, and its answer into an in-game sheet.
+import type { Aptitudes, CatalogIndex, Characteristics, IndexItem } from './builder-data';
+
+export const elementNames = ['Fuego', 'Agua', 'Tierra', 'Aire'] as const;
+export type DamageExtra = 'mastery_rear' | 'mastery_critical' | 'mastery_berserk' | 'mastery_heal';
+export const damageExtraNames: Record<DamageExtra, string> = {
+  mastery_rear: 'Espalda', mastery_critical: 'Crítico', mastery_berserk: 'Berserker', mastery_heal: 'Cura',
+};
+export type Priority = 'mastery' | 'resistance' | 'hp' | 'critical' | 'range' | 'dodge' | 'tackle' | 'initiative' | 'wp';
+export const priorityNames: Record<Priority, string> = {
+  mastery: 'Dominio', resistance: 'Resistencia', hp: 'Vida', critical: 'Crítico', range: 'Alcance',
+  dodge: 'Esquiva', tackle: 'Placaje', initiative: 'Iniciativa', wp: 'PW',
+};
+export type Role = 'damage' | 'healing' | 'defensive' | 'support';
+export const roleNames: Record<Role, string> = { damage: 'Daño', healing: 'Cura', defensive: 'Tanque', support: 'Apoyo' };
+
+/** What the player asks for. Targets are the in-game sheet (base + characteristics + gear); 0 means no minimum. */
+export type ForgeForm = {
+  elements: number[];
+  reach: 'melee' | 'distance';
+  extras: DamageExtra[];
+  targets: { ap: number; mp: number; range: number; wp: number; critical: number; resistance: number };
+  priorities: Priority[];
+  allowNation: boolean;
+  /** Levels below the character level still considered. */
+  floor: number;
+};
+
+export const defaultForm: ForgeForm = {
+  elements: [0, 2],
+  reach: 'melee',
+  extras: [],
+  targets: { ap: 11, mp: 4, range: 0, wp: 0, critical: 0, resistance: 0 },
+  priorities: ['mastery', 'resistance', 'hp'],
+  allowNation: false,
+  floor: 30,
+};
+
+export type ClassRole = {
+  role: Role;
+  builds: number;
+  reach: 'melee' | 'distance';
+  extras: DamageExtra[];
+  elements: number;
+  targets: { level: number; ap: number; mp: number; range: number; wp: number; critical: number }[];
+};
+export type Typical = { level: number; builds: number; ap: number; mp: number; wp: number; range: number; critical: number;
+  hp: number; mastery: number; resistance: number; aptitudes: { ap: number; mp: number; critical: number } };
+export type ClassTemplates = {
+  source: string;
+  sampled: string;
+  classes: { id: number; name: string; roles: ClassRole[] }[];
+  typical: Typical[];
+};
+
+/** Character without equipment, as in the game: 50 + 10 HP per level, 6 AP, 3 MP, 6 WP, 3 % critical. */
+export function baseCharacter(level: number, aptitudes: Aptitudes) {
+  return {
+    hp: 50 + 10 * level,
+    ap: 6 + aptitudes.ap,
+    mp: 3 + aptitudes.mp,
+    wp: 6,
+    critical: 3 + aptitudes.critical,
+    ...(aptitudes.resistance ? { res_elemental: aptitudes.resistance } : {}),
+  };
+}
+
+/** Flat resistance that reaches `percent` (Wakfu: each 100 points take 20 % of what is left). */
+export function flatForPercent(percent: number) {
+  if (percent <= 0) return 0;
+  return Math.ceil(100 * Math.log(1 - Math.min(percent, 90) / 100) / Math.log(0.8) - 1e-9);
+}
+export const percentForFlat = (flat: number) => Math.min(90, Math.floor(100 * (1 - Math.pow(0.8, flat / 100)) + 1e-9));
+
+type Target = { kind: 'stat'; key: string } | { kind: 'mastery' } | { kind: 'resistance_min' };
+const priorityTarget = (priority: Priority): Target => priority === 'mastery' ? { kind: 'mastery' }
+  : priority === 'resistance' ? { kind: 'resistance_min' } : { kind: 'stat', key: priority };
+
+export function damageMasteries(form: Pick<ForgeForm, 'reach' | 'extras'>) {
+  return [form.reach === 'melee' ? 'mastery_melee' : 'mastery_distance', ...form.extras];
+}
+
+export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options: {
+  level: number; aptitudes: Aptitudes; pinned?: Record<number, number>; banned?: number[]; verified?: Set<number>;
+}) {
+  if (!form.elements.length) throw new Error('Elige al menos un elemento.');
+  if (!form.priorities.length) throw new Error('Elige al menos una prioridad.');
+  const { targets } = form;
+  const minimums = [
+    ...(['ap', 'mp', 'range', 'wp', 'critical'] as const)
+      // Range never goes below 0 unless asked: negative range shortens every spell.
+      .filter(key => targets[key] > 0 || key === 'range')
+      .map(key => ({ target: { kind: 'stat', key }, value: Math.max(0, targets[key]) })),
+    ...(targets.resistance > 0 ? [{ target: { kind: 'resistance_min' }, value: flatForPercent(targets.resistance) }] : []),
+  ];
+  return {
+    level: options.level,
+    min_level: Math.max(0, options.level - form.floor),
+    elements: [...form.elements].sort(),
+    damage_masteries: damageMasteries(form),
+    base: baseCharacter(options.level, options.aptitudes),
+    minimums,
+    priorities: form.priorities.map(priorityTarget),
+    pieces: index.items.filter(item => item.characteristics).map(item => ({
+      item_id: item.item_id,
+      level: item.level,
+      slot_ids: item.slot_ids,
+      blocked_slots: item.blocked_slots,
+      rarity: item.rarity === 'epic' || item.rarity === 'relic' ? item.rarity : 'ordinary',
+      characteristics: item.characteristics,
+      unverified: !options.verified?.has(item.item_id),
+      nation: Boolean(item.nation),
+    })),
+    pinned: options.pinned ?? {},
+    banned: options.banned ?? [],
+    proposals: 3,
+    allow_nation: form.allowNation,
+  };
+}
+
+export type ForgeShortfall = { target: Target; wanted: number; reached: number; impossible: boolean };
+export type ForgeProposal = {
+  style: 'priority' | 'balanced' | 'alternative';
+  items: { slot: number; item_id: number; unverified: boolean }[];
+  totals: Record<string, number>;
+  mastery: number;
+  resistance: number[];
+  resistance_percent: number[];
+  shortfalls: ForgeShortfall[];
+  unverified_pieces: number;
+};
+export type ForgeResult = { proposals: ForgeProposal[]; considered: number; method: string };
+
+export const styleNames: Record<ForgeProposal['style'], { title: string; hint: string }> = {
+  priority: { title: 'Prioridad', hint: 'Tu primer objetivo manda; lo demás desempata.' },
+  balanced: { title: 'Equilibrado', hint: 'Cede un poco del primer objetivo para ganar mucho en el siguiente.' },
+  alternative: { title: 'Alternativa', hint: 'Otro camino parecido con piezas distintas.' },
+};
+
+const targetName = (target: Target) => target.kind === 'mastery' ? 'dominio'
+  : target.kind === 'resistance_min' ? 'resistencia'
+  : ({ ap: 'PA', mp: 'PM', range: 'alcance', wp: 'PW', critical: '% de crítico' } as Record<string, string>)[target.key] ?? target.key;
+
+/** One line per minimum left unmet, telling apart "no set can" from "I did not find one". */
+export function describeShortfall(shortfall: ForgeShortfall) {
+  const resistance = shortfall.target.kind === 'resistance_min';
+  const show = (value: number) => resistance ? `${percentForFlat(value)} %` : String(value);
+  const what = targetName(shortfall.target);
+  return shortfall.impossible
+    ? `Imposible con el catálogo: ningún set llega a ${show(shortfall.wanted)} de ${what}. Este llega a ${show(shortfall.reached)}.`
+    : `No encontré un set con ${show(shortfall.wanted)} de ${what}; este llega a ${show(shortfall.reached)}. Puede que exista: prueba a fijar piezas.`;
+}
+
+/** In-game style sheet of any set (the equipped one included), the same way SetForge counts it. */
+export function setSheet(items: (IndexItem | undefined)[], form: Pick<ForgeForm, 'elements' | 'reach' | 'extras'>, base: Record<string, number>) {
+  const total: Record<string, number> = { ...base };
+  const randomMastery = [0, 0, 0, 0, 0];
+  const randomResistance = [0, 0, 0, 0, 0];
+  for (const item of items) {
+    const values: Characteristics = item?.characteristics ?? {};
+    for (const [key, value] of Object.entries(values)) {
+      if (key === 'random_masteries') for (const spread of value as { value: number; elements: number }[]) randomMastery[spread.elements] += spread.value;
+      else if (key === 'random_resistances') for (const spread of value as { value: number; elements: number }[]) randomResistance[spread.elements] += spread.value;
+      else total[key] = (total[key] ?? 0) + (value as number);
+    }
+  }
+  const k = form.elements.length || 1;
+  const keys = ['fire', 'water', 'earth', 'air'];
+  const spread = [1, 2, 3, 4].reduce((sum, n) => sum + Math.trunc(randomMastery[n] * Math.min(n, k) / k), 0);
+  const weakest = Math.min(...form.elements.map(e => total[`mastery_${keys[e]}`] ?? 0));
+  const mastery = (total.mastery_elemental ?? 0) + (form.elements.length ? weakest : 0) + spread
+    + damageMasteries(form).reduce((sum, key) => sum + (total[key] ?? 0), 0);
+  const resistance = keys.map(key => (total.res_elemental ?? 0) + (total[`res_${key}`] ?? 0));
+  for (let n = 4; n >= 1; n--) {
+    let left = randomResistance[n];
+    if (n === 4) { resistance.forEach((_, e) => { resistance[e] += left; }); continue; }
+    while (left > 0) {
+      const step = Math.min(left, 10);
+      [0, 1, 2, 3].sort((a, b) => resistance[a] - resistance[b]).slice(0, n).forEach(e => { resistance[e] += step; });
+      left -= step;
+    }
+  }
+  return { totals: total, mastery, resistance, resistancePercent: resistance.map(percentForFlat) };
+}
+
+/** Typical in-game sheet of real damage builds nearest to `level`. */
+export function typicalAt(templates: ClassTemplates, level: number) {
+  return templates.typical.reduce((best, row) => Math.abs(row.level - level) < Math.abs(best.level - level) ? row : best, templates.typical[0]);
+}
+
+/** Fills the form from what players of this class and role usually build at about this level. */
+export function applyTemplate(form: ForgeForm, role: ClassRole, level: number): ForgeForm {
+  const targets = role.targets.reduce((best, row) => Math.abs(row.level - level) < Math.abs(best.level - level) ? row : best, role.targets[0]);
+  return {
+    ...form,
+    reach: role.reach,
+    extras: role.extras,
+    elements: form.elements.length === role.elements ? form.elements : [0, 2, 1, 3].slice(0, role.elements).sort(),
+    targets: { ...form.targets, ap: targets.ap, mp: targets.mp, range: targets.range, wp: targets.wp, critical: targets.critical },
+    priorities: role.role === 'defensive' ? ['resistance', 'hp', 'mastery']
+      : role.role === 'healing' ? ['mastery', 'hp', 'resistance'] : form.priorities,
+  };
+}

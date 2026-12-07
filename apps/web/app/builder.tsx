@@ -84,6 +84,7 @@ import {
   saveSetProposal,
   summarizeEquippedSet,
   previewEquip,
+  equipWith,
   currentSetStats as totalsOf,
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
@@ -94,6 +95,7 @@ import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
 import { EquipmentForge } from './equipment-forge';
+import { SetForgePanel } from './set-forge-panel';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -446,6 +448,8 @@ export default function Builder() {
   const equipped = workspace.equipped ?? {};
   const savedProposal = workspace.savedProposal;
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
+  // Pieces whose equip conditions a person checked (the reviewed catalog).
+  const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
   const setTotals = tab === 'builder' ? totalsOf(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex) : null;
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
   const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
@@ -604,6 +608,13 @@ export default function Builder() {
       else next[position] = itemId;
       return { ...current, equipped: next };
     });
+  }
+
+  /** Equips like Wakfu does: whatever can't stay with the new piece comes off, and says so. */
+  function equipPiece(position: number, itemId: number) {
+    const { conflicts } = previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, itemId);
+    update(current => ({ ...current, equipped: equipWith(current.equipped ?? {}, position, itemId, conflicts) }));
+    if (conflicts.length) setMessage(`Se quitó ${conflicts.map(c => name(c.item_id)).join(' y ')} para equipar ${name(itemId)}.`);
   }
 
   async function importCatalog(event: ChangeEvent<HTMLInputElement>) {
@@ -1183,7 +1194,7 @@ export default function Builder() {
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
               current={setTotals} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
-              onEquip={setEquipped} onUnequip={position => setEquipped(position)} itemTools={item => {
+              onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
                 const pinned = workspace.pins[position] === id;
@@ -1217,6 +1228,10 @@ export default function Builder() {
                   )}
                 </>;
               }} />
+          <SetForgePanel index={equipmentIndex} level={workspace.level} aptitudes={workspace.aptitudes}
+            onAptitudes={next => update(value => ({ ...value, aptitudes: next }))}
+            pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
+            name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))} />
           <div className="columns builder-columns builder-lower">
 
             <div className="right-column">

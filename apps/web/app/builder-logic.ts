@@ -382,9 +382,12 @@ export type EquipPreview = {
   after: Stats | null;
   /** Item that leaves the slot. */
   replaced?: number;
-  /** Equipped pieces that cannot stay with the new one (a two-handed weapon and the second hand). */
+  /**
+   * Equipped pieces that leave with the new one, as in Wakfu: a two-handed weapon and the
+   * second hand, a second epic or relic, the same ring twice. `after` already counts them out.
+   */
   conflicts: { slot: number; item_id: number }[];
-  reason?: 'level' | 'conflict' | 'unverified';
+  reason?: 'level' | 'unverified';
 };
 
 /** Totals of the equipped set; base and aptitudes when nothing is equipped yet. */
@@ -401,15 +404,29 @@ export function previewEquip(workspace: Workspace, catalog: Catalog, index: Cata
   const replaced = equipped[slot] !== undefined && equipped[slot] !== itemId ? equipped[slot] : undefined;
   const blockedBy = (id: number, position: number) => catalog.candidates.find(c => c.item_id === id && c.option.slot === position)?.blocked_slots
     ?? index?.items.find(item => item.item_id === id && item.slot_ids.includes(position))?.blocked_slots ?? [];
+  const rarityOf = (id: number) => catalog.candidates.find(c => c.item_id === id)?.rarity
+    ?? index?.items.find(item => item.item_id === id)?.rarity ?? 'ordinary';
   const blocks = blockedBy(itemId, slot);
+  const rarity = rarityOf(itemId);
   const conflicts = Object.entries(equipped)
     .map(([position, id]) => ({ slot: Number(position), item_id: id }))
-    .filter(other => other.slot !== slot && (blocks.includes(other.slot) || blockedBy(other.item_id, other.slot).includes(slot)));
-  const after = summarizeEquippedSet({ ...workspace, equipped: { ...equipped, [slot]: itemId } }, catalog, index);
+    .filter(other => other.slot !== slot && (blocks.includes(other.slot)
+      || blockedBy(other.item_id, other.slot).includes(slot)
+      || other.item_id === itemId
+      || (rarity !== 'ordinary' && rarityOf(other.item_id) === rarity)));
+  const next = equipWith(equipped, slot, itemId, conflicts);
+  const after = summarizeEquippedSet({ ...workspace, equipped: next }, catalog, index);
   const level = catalog.candidates.find(c => c.item_id === itemId && c.option.slot === slot)?.option.required_level
     ?? index?.items.find(item => item.item_id === itemId)?.level ?? 0;
-  const reason = after ? undefined : level > workspace.level ? 'level' : conflicts.length ? 'conflict' : 'unverified';
+  const reason = after ? undefined : level > workspace.level ? 'level' : 'unverified';
   return { before, after, replaced, conflicts, ...(reason ? { reason } : {}) };
+}
+
+/** The equipped set after placing `itemId` in `slot` and taking out what can't stay with it. */
+export function equipWith(equipped: Record<number, number>, slot: number, itemId: number, conflicts: EquipPreview['conflicts']) {
+  const next = { ...equipped, [slot]: itemId };
+  for (const conflict of conflicts) delete next[conflict.slot];
+  return next;
 }
 
 export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {

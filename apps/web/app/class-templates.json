@@ -1,0 +1,2317 @@
+{
+ "source": "Medianas de builds públicos de zenithwakfu.com (solo agregados; stats recalculadas con datos de Ankama 1.94.3.65)",
+ "sampled": "2026-12-07",
+ "classes": [
+  {
+   "id": 7,
+   "name": "Aniripsa",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 35,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 26
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 6,
+       "critical": 40
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 4,
+       "wp": 6,
+       "critical": 19
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 33,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 6,
+       "critical": 36
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 6,
+       "critical": 26
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 4,
+       "wp": 6,
+       "critical": 19
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 12,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 1,
+       "wp": 6,
+       "critical": 33
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 24
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 33,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 6,
+       "critical": 32
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 6,
+       "critical": 40
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 4,
+       "wp": 6,
+       "critical": 28
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Anutrof",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 35,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 10,
+       "mp": 8,
+       "range": 0,
+       "wp": 6,
+       "critical": 40
+      },
+      {
+       "level": 200,
+       "ap": 10,
+       "mp": 8,
+       "range": 0,
+       "wp": 6,
+       "critical": 62
+      },
+      {
+       "level": 230,
+       "ap": 10,
+       "mp": 8,
+       "range": 0,
+       "wp": 6,
+       "critical": 64
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 15,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 3,
+       "wp": 6,
+       "critical": 34
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 54
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 21,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 7,
+       "range": 0,
+       "wp": 6,
+       "critical": 36
+      },
+      {
+       "level": 200,
+       "ap": 11,
+       "mp": 6,
+       "range": 2,
+       "wp": 6,
+       "critical": 29
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 29,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 4,
+       "wp": 7,
+       "critical": 41
+      },
+      {
+       "level": 200,
+       "ap": 11,
+       "mp": 7,
+       "range": 3,
+       "wp": 7,
+       "critical": 29
+      },
+      {
+       "level": 230,
+       "ap": 11,
+       "mp": 5,
+       "range": 5,
+       "wp": 7,
+       "critical": 14
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name": "Feca",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 24,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 31
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 7,
+       "critical": 41
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 22
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 25,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 6,
+       "critical": 36
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 31
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 8,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 22,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 7,
+       "critical": 24
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 3,
+       "wp": 7,
+       "critical": 23
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 3,
+       "wp": 9,
+       "critical": 19
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "name": "Hipermago",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 18,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 57
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 47
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 20,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 17
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 46
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 6,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 18,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 28
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 47
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 20,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 35
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 40
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Ocra",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 28,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 34
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 6,
+       "critical": 56
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 54
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 9,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 6,
+       "critical": 63
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 9,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 56
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Osamodas",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 30,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 8,
+       "critical": 38
+      },
+      {
+       "level": 200,
+       "ap": 11,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 54
+      },
+      {
+       "level": 230,
+       "ap": 10,
+       "mp": 7,
+       "range": 1,
+       "wp": 8,
+       "critical": 44
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 30,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 9,
+       "critical": 29
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 8,
+       "critical": 38
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 3,
+       "wp": 10,
+       "critical": 27
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 22,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 8,
+       "critical": 37
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 26
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 4,
+       "wp": 9,
+       "critical": 13
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 23,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 2,
+       "wp": 9,
+       "critical": 26
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 4,
+       "wp": 8,
+       "critical": 26
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 4,
+       "wp": 8,
+       "critical": 19
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "name": "Pandawa",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 24,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 39
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 58
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 35
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 26,
+     "reach": "melee",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 6,
+       "critical": 26
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 7,
+       "critical": 24
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 20
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 28,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 38
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 31
+      },
+      {
+       "level": 230,
+       "ap": 11,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 20,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 42
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 6,
+       "critical": 38
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "name": "Sacrógrito",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 26,
+     "reach": "melee",
+     "extras": [
+      "mastery_berserk"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 41
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 47
+      },
+      {
+       "level": 230,
+       "ap": 14,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 50
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 20,
+     "reach": "melee",
+     "extras": [
+      "mastery_berserk"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 37
+      },
+      {
+       "level": 200,
+       "ap": 11,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 32
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 35
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 20,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 7,
+       "critical": 38
+      },
+      {
+       "level": 200,
+       "ap": 11,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 33
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 19
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 12,
+     "reach": "melee",
+     "extras": [
+      "mastery_berserk"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 29
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "name": "Sadida",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 29,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 7,
+       "critical": 17
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 61
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 4,
+       "wp": 8,
+       "critical": 32
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 28,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 7,
+       "critical": 31
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 6,
+       "critical": 34
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 29
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 20,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 8,
+       "critical": 30
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 32
+      },
+      {
+       "level": 230,
+       "ap": 11,
+       "mp": 6,
+       "range": 2,
+       "wp": 8,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 28,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 8,
+       "critical": 36
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 42
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 10,
+       "critical": 26
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "name": "Selatrop",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 30,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 33
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 56
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 56
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 16,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 39
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 53
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 8,
+     "reach": "distance",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 37
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Sram",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 29,
+     "reach": "melee",
+     "extras": [
+      "mastery_rear",
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 48
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 66
+      },
+      {
+       "level": 230,
+       "ap": 14,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 63
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 9,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 34
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "name": "Steamer",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 26,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 33
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 6,
+       "critical": 47
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 37
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 19,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 30
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 30
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 8,
+       "critical": 18
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 23,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 7,
+       "critical": 28
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 29
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 4,
+       "range": 1,
+       "wp": 7,
+       "critical": 23
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "name": "Tymador",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 28,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 46
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 56
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 54
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 14,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 26
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 6,
+       "critical": 60
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "name": "Uginak",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 33,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 40
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 4,
+       "range": 0,
+       "wp": 7,
+       "critical": 41
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 60
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 9,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 8,
+       "critical": 33
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 27,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 27
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 8,
+       "critical": 29
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 19
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Xelor",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 26,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 8,
+       "critical": 36
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 4,
+       "range": 2,
+       "wp": 7,
+       "critical": 60
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 4,
+       "range": 1,
+       "wp": 7,
+       "critical": 63
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 15,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 4,
+       "range": 2,
+       "wp": 7,
+       "critical": 52
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 37
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 14,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 11,
+       "mp": 4,
+       "range": 2,
+       "wp": 7,
+       "critical": 25
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 4,
+       "range": 1,
+       "wp": 6,
+       "critical": 53
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 8,
+       "critical": 38
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 15,
+     "reach": "distance",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 7,
+       "critical": 49
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 10,
+       "critical": 23
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Yopuka",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 28,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 46
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 60
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 5,
+       "critical": 62
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 16,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 60
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 57
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 25,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 40
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 54
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 48
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 8,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 57
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "name": "Zobal",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 30,
+     "reach": "melee",
+     "extras": [
+      "mastery_rear",
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 7,
+       "critical": 45
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 56
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 7,
+       "critical": 60
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 25,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 41
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 51
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 2,
+       "wp": 6,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 23,
+     "reach": "melee",
+     "extras": [],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 3,
+       "wp": 8,
+       "critical": 34
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 25
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 8,
+       "critical": 23
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 27,
+     "reach": "distance",
+     "extras": [
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 1,
+       "wp": 7,
+       "critical": 34
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 7,
+       "critical": 46
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 2,
+       "wp": 8,
+       "critical": 23
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Zurcarák",
+   "roles": [
+    {
+     "role": "damage",
+     "builds": 21,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 44
+      },
+      {
+       "level": 200,
+       "ap": 12,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 61
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 4,
+       "range": 0,
+       "wp": 6,
+       "critical": 62
+      }
+     ]
+    },
+    {
+     "role": "healing",
+     "builds": 33,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical",
+      "mastery_heal"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 13,
+       "mp": 5,
+       "range": 2,
+       "wp": 6,
+       "critical": 42
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 44
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 3,
+       "wp": 6,
+       "critical": 50
+      }
+     ]
+    },
+    {
+     "role": "defensive",
+     "builds": 21,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 6,
+       "range": 0,
+       "wp": 6,
+       "critical": 34
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 56
+      },
+      {
+       "level": 230,
+       "ap": 13,
+       "mp": 5,
+       "range": 0,
+       "wp": 6,
+       "critical": 41
+      }
+     ]
+    },
+    {
+     "role": "support",
+     "builds": 28,
+     "reach": "melee",
+     "extras": [
+      "mastery_critical"
+     ],
+     "elements": 2,
+     "targets": [
+      {
+       "level": 140,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 42
+      },
+      {
+       "level": 200,
+       "ap": 13,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 48
+      },
+      {
+       "level": 230,
+       "ap": 12,
+       "mp": 5,
+       "range": 1,
+       "wp": 6,
+       "critical": 59
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "typical": [
+  {
+   "level": 35,
+   "builds": 6,
+   "ap": 9.5,
+   "mp": 3,
+   "wp": 6,
+   "range": 0,
+   "critical": 19,
+   "hp": 670,
+   "mastery": 291,
+   "resistance": 19,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 8
+   }
+  },
+  {
+   "level": 50,
+   "builds": 6,
+   "ap": 10.3,
+   "mp": 4.7,
+   "wp": 6.3,
+   "range": 0.3,
+   "critical": 19,
+   "hp": 1032,
+   "mastery": 382,
+   "resistance": 26,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 8
+   }
+  },
+  {
+   "level": 65,
+   "builds": 5,
+   "ap": 10.8,
+   "mp": 4.4,
+   "wp": 6.5,
+   "range": 0.6,
+   "critical": 24,
+   "hp": 1564,
+   "mastery": 553,
+   "resistance": 32,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 8
+   }
+  },
+  {
+   "level": 80,
+   "builds": 6,
+   "ap": 11.2,
+   "mp": 4.3,
+   "wp": 6,
+   "range": 0.2,
+   "critical": 26,
+   "hp": 1989,
+   "mastery": 409,
+   "resistance": 31,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 12
+   }
+  },
+  {
+   "level": 95,
+   "builds": 6,
+   "ap": 11.2,
+   "mp": 4.8,
+   "wp": 6,
+   "range": 0.3,
+   "critical": 31,
+   "hp": 3060,
+   "mastery": 830,
+   "resistance": 44,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 16
+   }
+  },
+  {
+   "level": 110,
+   "builds": 6,
+   "ap": 12,
+   "mp": 5,
+   "wp": 6.2,
+   "range": 0.8,
+   "critical": 32,
+   "hp": 3540,
+   "mastery": 880,
+   "resistance": 37,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 0,
+    "critical": 20
+   }
+  },
+  {
+   "level": 125,
+   "builds": 5,
+   "ap": 12,
+   "mp": 5.6,
+   "wp": 6.5,
+   "range": 0.8,
+   "critical": 41,
+   "hp": 4711,
+   "mastery": 1124,
+   "resistance": 37,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 140,
+   "builds": 6,
+   "ap": 12.8,
+   "mp": 4.8,
+   "wp": 6.8,
+   "range": 0.2,
+   "critical": 36,
+   "hp": 6073,
+   "mastery": 1560,
+   "resistance": 51,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 155,
+   "builds": 6,
+   "ap": 12.5,
+   "mp": 5,
+   "wp": 6.3,
+   "range": 0.5,
+   "critical": 57,
+   "hp": 7296,
+   "mastery": 2035,
+   "resistance": 59,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 170,
+   "builds": 6,
+   "ap": 12.3,
+   "mp": 4.2,
+   "wp": 7.4,
+   "range": 1.2,
+   "critical": 53,
+   "hp": 8348,
+   "mastery": 2062,
+   "resistance": 55,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 185,
+   "builds": 6,
+   "ap": 12.5,
+   "mp": 5.5,
+   "wp": 6.2,
+   "range": 0.8,
+   "critical": 56,
+   "hp": 9950,
+   "mastery": 2561,
+   "resistance": 61,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 200,
+   "builds": 6,
+   "ap": 13.2,
+   "mp": 4.5,
+   "wp": 7,
+   "range": 0.5,
+   "critical": 56,
+   "hp": 10639,
+   "mastery": 3473,
+   "resistance": 60,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 215,
+   "builds": 6,
+   "ap": 12.5,
+   "mp": 3.8,
+   "wp": 9.2,
+   "range": 1.8,
+   "critical": 48,
+   "hp": 15507,
+   "mastery": 4889,
+   "resistance": 53,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 230,
+   "builds": 6,
+   "ap": 12.8,
+   "mp": 3.5,
+   "wp": 9,
+   "range": 1.8,
+   "critical": 76,
+   "hp": 22092,
+   "mastery": 6422,
+   "resistance": 75,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  },
+  {
+   "level": 245,
+   "builds": 5,
+   "ap": 12.6,
+   "mp": 5.2,
+   "wp": 7.5,
+   "range": 1,
+   "critical": 55,
+   "hp": 28932,
+   "mastery": 7798,
+   "resistance": 65,
+   "aptitudes": {
+    "ap": 1,
+    "mp": 1,
+    "critical": 20
+   }
+  }
+ ]
+}
