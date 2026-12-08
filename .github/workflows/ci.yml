@@ -1,4 +1,4 @@
-name: Check main and warm the build cache
+name: Verify Elioscope on Windows
 
 # Caches saved by a tag can only be reused by that same tag, so every release
 # used to compile from scratch. Caches saved on main are readable by every tag:
@@ -8,10 +8,17 @@ on:
     branches: [main]
     paths-ignore:
       - '**/*.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-main
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,6 +47,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           shared-key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-bindgen-cli (exact Cargo.lock version)
         uses: taiki-e/install-action@v2
@@ -60,6 +68,9 @@ jobs:
 
       - name: Build and type-check the web export
         run: pnpm --filter @elioscope/web build
+
+      - name: Check the Constructor and app flows in Chromium
+        uses: ./.github/actions/browser-regressions
 
       - name: Run Rust workspace tests
         run: cargo test --workspace --locked

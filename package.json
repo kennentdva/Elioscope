@@ -10,6 +10,7 @@
     "build": "turbo run build",
     "dev:web": "pnpm --filter @elioscope/core build && pnpm --filter @elioscope/web dev",
     "test": "node --test scripts/*.test.ts apps/web/app/*.test.ts",
+    "test:browser": "node --test scripts/browser-regression.mjs",
     "sync:ankama": "node scripts/sync-ankama-cdn.ts",
     "prepare:catalog": "node scripts/prepare-catalog-load.ts",
     "prepare:solver": "node scripts/prepare-solver-catalog.ts",

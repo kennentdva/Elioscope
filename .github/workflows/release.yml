@@ -67,6 +67,9 @@ jobs:
       - name: Build and type-check the web export
         run: pnpm --filter @elioscope/web build
 
+      - name: Verify the static export in Chromium before packaging
+        uses: ./.github/actions/browser-regressions
+
       - name: Run Rust workspace tests with the web export in place
         run: cargo test --workspace --locked
 

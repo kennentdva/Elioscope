@@ -1,0 +1,19 @@
+name: Browser regressions
+description: Exercise the static Elioscope export in an isolated Chromium profile
+runs:
+  using: composite
+  steps:
+    - name: Install pinned browser test tools
+      shell: pwsh
+      run: |
+        $tools = Join-Path $env:RUNNER_TEMP 'elioscope-browser-tools'
+        npm install --prefix $tools --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.60.0
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $module = Join-Path $tools 'node_modules/playwright-core'
+        node (Join-Path $module 'cli.js') install chromium
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        "ELIOSCOPE_PLAYWRIGHT_MODULE=$module" >> $env:GITHUB_ENV
+
+    - name: Run isolated Chromium regressions
+      shell: pwsh
+      run: pnpm test:browser
