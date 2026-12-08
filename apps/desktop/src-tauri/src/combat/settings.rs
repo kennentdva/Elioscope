@@ -34,6 +34,8 @@ pub struct CombatSettings {
     pub show_states: bool,
     /// Read the enemy card on its own after a right click in a fight.
     pub auto_enemy_card: bool,
+    /// Read the dungeon and stasis indicator at fight boundaries.
+    pub auto_dungeon_badge: bool,
     /// Let screen captures and streams (Discord, OBS window capture, Snipping
     /// Tool) see the HUD. Off by default: viewers of a stream saw it as a
     /// duplicated HUD over their own.
@@ -80,6 +82,7 @@ impl Default for CombatSettings {
             show_armor: true,
             show_states: true,
             auto_enemy_card: true,
+            auto_dungeon_badge: true,
             hud_in_captures: false,
             only_allies: true,
             hud_side: None,
@@ -143,6 +146,10 @@ impl SettingsStore {
 
     pub fn get(&self) -> CombatSettings {
         self.settings.clone()
+    }
+
+    pub fn auto_dungeon_badge(&self) -> bool {
+        self.settings.auto_dungeon_badge
     }
 
     pub fn update(&mut self, mut next: CombatSettings) -> CombatSettings {

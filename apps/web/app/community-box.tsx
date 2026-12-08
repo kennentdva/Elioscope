@@ -31,6 +31,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
   onEquipSet: (equipped: Record<number, number>) => void;
 }) {
   const [on, setOn] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [summary, setSummary] = useState<CommunitySummary | null>(null);
   const [status, setStatus] = useState('');
   useEffect(() => {
@@ -46,7 +47,8 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
     const fight = fightFromEntry(entry, level);
     return fight ? [encodeFight(fight)] : [];
   }), [journal, level]);
-  const pending = on ? unsent([...(setLine ? [setLine] : []), ...fightLines]) : [];
+  const pending = unsent([...(setLine ? [setLine] : []), ...fightLines]);
+  const nextBatch = pending.slice(0, 20);
 
   // Share what changed, a little after the player stops editing.
   useEffect(() => {
@@ -82,16 +84,23 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
 
       <details className="community-share">
         <summary><Users size={14} /> Comunidad {communityReady() ? '' : <small>(servidor sin configurar)</small>}</summary>
-        <label className="check">
-          <input type="checkbox" checked={on} disabled={!communityReady()}
-            onChange={event => { setSharing(event.target.checked); setOn(event.target.checked); }} />
-          Compartir mis conjuntos y combates en grupo, de forma anónima
-        </label>
         <p className="hint">
-          Conjuntos: clase, roles, nivel y piezas. Combates: clases, % de daño y curación, resultado, minutos y mazmorra.
-          Sin nombres, cuenta ni chat. Lo de otros aventureros se muestra a partir de 5.
+          {on ? 'Envío automático activado.' : 'Envío de datos desactivado.'} Puedes consultar estadísticas de la comunidad sin aportar datos.
         </p>
-        {on && <details><summary>Ver lo que se enviará ({fmt(pending.length)})</summary><pre className="community-lines">{pending.join('\n') || 'Nada nuevo.'}</pre></details>}
+        <details>
+          <summary>Ver datos antes de compartir ({fmt(nextBatch.length)})</summary>
+          <p className="hint">Cada aporte lleva un identificador aleatorio de instalación. Si editaste el título de una mazmorra, revisa que no incluya datos personales.</p>
+          <pre className="community-lines">{nextBatch.join('\n') || 'Sin aportes pendientes.'}</pre>
+        </details>
+        {on ? <button type="button" className="button ghost compact" onClick={() => { setSharing(false); setOn(false); setStatus(''); }}>
+          Desactivar envío automático
+        </button> : confirming ? (
+          <div className="sheet-actions">
+            <p className="hint">Se compartirán resúmenes de tus conjuntos y combates en grupo cuando haya aportes nuevos.</p>
+            <button type="button" className="button ghost compact" onClick={() => setConfirming(false)}>Cancelar</button>
+            <button type="button" className="button secondary compact" onClick={() => { setSharing(true); setOn(true); setConfirming(false); }}>Confirmar envío automático</button>
+          </div>
+        ) : <button type="button" className="button ghost compact" disabled={!communityReady()} onClick={() => setConfirming(true)}>Activar envío automático</button>}
         {status && <p className="hint" role="status">{status}</p>}
         <button type="button" className="button ghost compact" disabled={!communityReady()} onClick={() => void loadSummary(true).then(setSummary)}>
           <RefreshCw size={13} /> Actualizar datos{summary ? ` (de ${new Date(summary.at).toLocaleString('es')})` : ''}

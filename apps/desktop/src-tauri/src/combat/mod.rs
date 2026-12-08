@@ -196,6 +196,49 @@ mod tests {
     }
 
     #[test]
+    fn dungeon_ocr_can_be_disabled_and_paused_without_replaying_missed_fights() {
+        let root = source::tests::scratch("dungeon-ocr-controls");
+        let mut state = Core {
+            tracker: TurnTracker::new(),
+            saved: SavedFights::open(root.join("saved.json")),
+            settings: SettingsStore::open(root.join("settings.json")),
+            watcher: SourceWatcher::new(),
+            recent_casts: VecDeque::new(),
+            casts_fight_id: None,
+            unmatched_log_messages: VecDeque::new(),
+            paused: false,
+            diagnostics: CombatDiagnostics::default(),
+            badge_fight: None,
+            live_fight: None,
+        };
+        // Old preferences keep their original setting when the new key is missing.
+        let mut legacy: CombatSettings = serde_json::from_str(r#"{"hudEnabled":false}"#).unwrap();
+        assert!(legacy.auto_dungeon_badge);
+        legacy.auto_dungeon_badge = false;
+        state.settings.update(legacy);
+        state.tracker.recorder.start(Some("test-fight".into()));
+        let id = state.tracker.recorder.current_fight_id().unwrap();
+        assert!(state.badge_reads_due().is_empty());
+
+        let mut settings = state.settings.get();
+        settings.auto_dungeon_badge = true;
+        state.settings.update(settings);
+        assert_eq!(state.badge_reads_due(), [(id, 0)]);
+        assert!(state.badge_reads_due().is_empty());
+
+        state.paused = true;
+        state.tracker.recorder.finish();
+        assert!(state.badge_reads_due().is_empty());
+        state.paused = false;
+        assert!(state.badge_reads_due().is_empty());
+        state.tracker.recorder.start(Some("second-fight".into()));
+        let id = state.tracker.recorder.current_fight_id().unwrap();
+        assert_eq!(state.badge_reads_due(), [(id, 0)]);
+        state.tracker.recorder.finish();
+        assert_eq!(state.badge_reads_due(), [(id, 2_500)]);
+    }
+
+    #[test]
     fn a_new_fight_clears_the_spell_strip_of_the_previous_one() {
         let root = source::tests::scratch("casts");
         let mut core = Core {
@@ -464,18 +507,25 @@ impl Core {
     /// ends if the start did not see the badge (it can be hidden during placement).
     fn badge_reads_due(&mut self) -> Vec<(u64, u64)> {
         let current = self.tracker.recorder.current_fight_id();
+        let previous = std::mem::replace(&mut self.live_fight, current);
+        if !self.dungeon_ocr_enabled() {
+            return Vec::new();
+        }
         let mut due = Vec::new();
         if let Some(id) = current.filter(|id| Some(*id) != self.badge_fight) {
             self.badge_fight = Some(id);
             due.push((id, 0));
         }
-        if let Some(ended) = self.live_fight.filter(|id| Some(*id) != current) {
+        if let Some(ended) = previous.filter(|id| Some(*id) != current) {
             if !self.tracker.recorder.in_dungeon(ended) {
                 due.push((ended, 2_500));
             }
         }
-        self.live_fight = current;
         due
+    }
+
+    fn dungeon_ocr_enabled(&self) -> bool {
+        !self.paused && self.settings.auto_dungeon_badge()
     }
 
     /// Entering another fight clears the spell strip of the previous one.
@@ -1091,15 +1141,15 @@ fn spawn_badge_read(app: AppHandle, fight_id: u64, delay_ms: u64) {
         if delay_ms > 0 {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
-        let Ok(badge) = enemy_card::read_dungeon_badge().await else { return };
         let state = app.state::<CombatState>();
-        let changed = state
-            .core
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .tracker
-            .recorder
-            .set_dungeon(fight_id, badge.in_dungeon, badge.stasis);
+        if !state.core.lock().unwrap_or_else(PoisonError::into_inner).dungeon_ocr_enabled() {
+            return;
+        }
+        let Ok(badge) = enemy_card::read_dungeon_badge().await else { return };
+        let changed = {
+            let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+            core.dungeon_ocr_enabled() && core.tracker.recorder.set_dungeon(fight_id, badge.in_dungeon, badge.stasis)
+        };
         if changed {
             state.push_overlay_snapshot();
             let _ = app.emit("combat:update", state.full_state_json());

@@ -546,14 +546,14 @@ export function CombatAnalyzer({
             <button type="button" className="rc-icon-btn" title="Nueva sesión" onClick={resetSession}>
               <RotateCcw size={13} />
             </button>
-            <button
+            {desktop && <button
               type="button"
               className={`rc-icon-btn ${showManualDrawer ? 'on' : ''}`}
               title="Pegar log manual"
               onClick={() => setShowManualDrawer(v => !v)}
             >
               <Terminal size={13} />
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -592,7 +592,7 @@ export function CombatAnalyzer({
           {filteredFights.length === 0 ? (
             <li className="rc-side-empty">
               {allFights.length === 0
-                ? 'Entra en combate en Wakfu para verlo aquí automáticamente.'
+                ? desktop ? 'Entra en combate en Wakfu para verlo aquí automáticamente.' : 'Los combates se leen en Elioscope para Windows.'
                 : 'Sin combates que coincidan.'}
             </li>
           ) : (
@@ -675,9 +675,9 @@ export function CombatAnalyzer({
               </>
             ) : (
               <>
-                <h1>Combate en vivo</h1>
+                <h1>{desktop ? 'Combate en vivo' : 'Combate'}</h1>
                 <div className="rc-subtitle">
-                  El contador empieza con los eventos nuevos del registro.
+                  {desktop ? 'El contador empieza con los eventos nuevos del registro.' : 'Calcula daño y vida efectiva en la versión web.'}
                 </div>
               </>
             )}
@@ -803,6 +803,7 @@ export function CombatAnalyzer({
           <section className="rc-drawer">
             <div className="rc-drawer-col">
               <div className="rc-drawer-cap">HUD transparente sobre Wakfu</div>
+              <small className="hint">El contador lee archivos locales de Wakfu. La tarjeta del enemigo y la insignia de mazmorra usan capturas de su ventana.</small>
               <div className="rc-seg-row">
                 {(['simple', 'comfortable', 'complete'] as const).map(p => (
                   <button
@@ -894,6 +895,14 @@ export function CombatAnalyzer({
                     onChange={e => updateSettings({ autoEnemyCard: e.target.checked })}
                   />
                   <span>Leer la tarjeta del enemigo con clic derecho (en combate)</span>
+                </label>
+                <label className="rc-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.autoDungeonBadge !== false}
+                    onChange={e => updateSettings({ autoDungeonBadge: e.target.checked })}
+                  />
+                  <span>Leer la insignia de mazmorra y estasis al empezar o terminar combates</span>
                 </label>
                 <label className="rc-toggle">
                   <input
@@ -1270,10 +1279,15 @@ export function CombatAnalyzer({
         {/* Main Fight Recap Content */}
         {!activeFight ? (
           <div className="rc-empty">
-            <strong>Esperando tu próximo combate</strong>
+            <strong>{desktop ? 'Esperando tu próximo combate' : 'Calcula daño y vida efectiva'}</strong>
             <span>
-              Empieza un combate en Wakfu para comprobar la lectura. Para revisar una pelea previa, abre el lector manual.
+              {desktop ? 'Empieza un combate en Wakfu para comprobar la lectura.' : 'Introduce el daño base, tu dominio y la resistencia del objetivo.'}
             </span>
+            {desktop && <div className="rc-actions">
+              {!showManualDrawer && <button type="button" className="button secondary compact" onClick={() => setShowManualDrawer(true)}>Abrir un registro</button>}
+              {settings && !showHudDrawer && <button type="button" className="button ghost compact" onClick={() => setShowHudDrawer(true)}>Configurar capturas y HUD</button>}
+            </div>}
+            {!desktop && !showCalculator && <button type="button" className="button secondary compact" onClick={() => setShowCalculator(true)}>Abrir calculadora</button>}
           </div>
         ) : (
           <>

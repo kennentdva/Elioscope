@@ -18,6 +18,7 @@ export interface NativeCombatSettings {
   showStates?: boolean;
   /** Read the enemy card on its own after a right click in a fight. */
   autoEnemyCard?: boolean;
+  autoDungeonBadge?: boolean;
   /** Let Discord, OBS and screenshots see the HUD. Off by default. */
   hudInCaptures?: boolean;
   onlyAllies: boolean;
