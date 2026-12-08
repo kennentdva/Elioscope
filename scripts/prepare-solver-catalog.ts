@@ -58,6 +58,8 @@ const characteristicTokens = new Map<string, Characteristic>([
 /** Wakfu actions that spread a mastery or resistance over N elements chosen by the player. */
 /** Pets and mounts grow with their own level; Elioscope always reads them at the maximum. */
 export const companionMaxLevel = 50;
+/** Stats carried by the generic gain/loss actions 39 and 40 (params[4]). */
+const percentParameterKeys = new Map<number, Characteristic>([[120, 'armor_given'], [121, 'armor_received']]);
 const randomMastery = 1068;
 const randomResistance = 1069;
 
@@ -109,6 +111,14 @@ function decodeStats(item: Item, actions: Map<number, Action>, growthLevel?: num
       }
       const list = actionId === randomMastery ? 'random_masteries' : 'random_resistances';
       (characteristics[list] ??= []).push({ value, elements });
+      continue;
+    }
+    if (actionId === 39 || actionId === 40) {
+      // These generic actions name the stat in params[4], not in the action text.
+      const key = percentParameterKeys.get(params[4]);
+      const amount = grown(params[0], params[1] ?? 0, growthLevel);
+      if (key === undefined || amount === undefined) unresolved.add(actionId);
+      else add(key, actionId === 40 ? -amount : amount);
       continue;
     }
     const token = description.match(/\[#charac (\w+)\]/)?.[1];

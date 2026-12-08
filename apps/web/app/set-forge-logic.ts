@@ -28,6 +28,8 @@ export type ForgeForm = {
   floor: number;
   /** Most kamas to spend on pieces with a known price; null = no limit. */
   budget: number | null;
+  /** Highest Wakfu rarity considered (2 raro, 3 mítico, 4 legendario); null = all. */
+  maxQuality: number | null;
   /** Only pieces the player has a copy of. */
   onlyOwned: boolean;
   /** What shards (engarces) and sublimations add, read from the game sheet; the engine doesn't pick them. */
@@ -44,6 +46,7 @@ export const defaultForm: ForgeForm = {
   allowNation: false,
   floor: 30,
   budget: null,
+  maxQuality: null,
   onlyOwned: false,
   bonus: { mastery: 0, resistance: 0, hp: 0, critical: 0 },
 };
@@ -163,6 +166,17 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
   // Rarities of one item share its name; the first id stands for all of them.
   const family = new Map<string, number>();
   for (const item of index.items) if (!family.has(item.name)) family.set(item.name, item.item_id);
+  const keeps = (item: IndexItem) => owned(item.item_id) || pinnedIds.has(item.item_id);
+  // Pieces left out unless owned or pinned: effects we can't compute, over the rarity cap,
+  // and (with a budget) the top rarities nobody priced, which would count as free.
+  const eligible = (item: IndexItem) => {
+    if (form.onlyOwned && !keeps(item)) return false;
+    if (keeps(item)) return true;
+    if (item.passives) return false;
+    const quality = item.quality ?? (item.rarity === 'epic' ? 7 : item.rarity === 'relic' ? 5 : 0);
+    if (form.maxQuality != null && quality > form.maxQuality) return false;
+    return !(form.budget != null && quality >= 4 && !options.prices?.has(item.item_id));
+  };
   return {
     level: options.level,
     min_level: Math.max(0, options.level - form.floor),
@@ -171,7 +185,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
     base: baseCharacter(options.level, options.aptitudes, form.bonus, options.points),
     minimums,
     priorities: form.priorities.map(priorityTarget),
-    pieces: index.items.filter(item => item.characteristics && (!form.onlyOwned || owned(item.item_id) || pinnedIds.has(item.item_id))).map(item => ({
+    pieces: index.items.filter(item => item.characteristics && eligible(item)).map(item => ({
       item_id: item.item_id,
       level: item.level,
       slot_ids: item.slot_ids,

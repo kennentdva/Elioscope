@@ -161,6 +161,7 @@ export function CatalogExplorer({
                     {minRes !== 0 && <span>{minRes > 0 ? '+' : ''}{minRes} res.</span>}
                     {item.stats.critical !== 0 && <span>{item.stats.critical > 0 ? '+' : ''}{item.stats.critical}% crítico</span>}
                   </div>
+                  {item.passives && <small className="muted" title="Estos efectos no se suman a la ficha">Efectos no calculados: {item.passives.join(' · ')}</small>}
                 </div>
                 <div className="explorer-actions">
                   <label className="price-input">

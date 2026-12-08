@@ -99,7 +99,7 @@ import { CharacteristicsPanel } from './characteristics-panel';
 import { countEnchantedSlots, setEnchantmentCharacteristics } from './enchantments-logic';
 import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
-import { SetForgePanel } from './set-forge-panel';
+import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -155,6 +155,8 @@ export default function Builder() {
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
+  const [forgeElements, setForgeElements] = useState<number[]>([]);
+  useEffect(() => setForgeElements(savedForgeElements()), []);
   const [equipmentIndex, setEquipmentIndex] = useState<CatalogIndex | null>(null);
   const [equipmentIndexError, setEquipmentIndexError] = useState('');
   const [equipmentIndexAttempt, setEquipmentIndexAttempt] = useState(0);
@@ -1204,7 +1206,7 @@ export default function Builder() {
               sheetFor={pieces => characterSheet([
                 ...Object.values(pieces).map(id => characteristicsById.get(id)),
                 ...setEnchantmentCharacteristics(pieces, workspace.enchantments, id => itemsMetaById.get(id)),
-              ], workspace.level, workspace.points ?? {})} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              ], workspace.level, workspace.points ?? {}, forgeElements)} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
@@ -1239,7 +1241,7 @@ export default function Builder() {
                   )}
                 </>;
               }} />
-          <SetForgePanel index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
+          <SetForgePanel onElements={setForgeElements} index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
             onPoints={setPoints}
             onOpenCharacteristics={() => setForgeView('characteristics')}
             extraCharacteristics={equippedEnchantmentChars}

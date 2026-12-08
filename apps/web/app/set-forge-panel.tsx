@@ -19,6 +19,14 @@ import {
 
 const templates = templatesData as ClassTemplates;
 const formKey = 'elioscope-forge-form';
+
+/** Elements the player last chose in the forge, so the sheet places random masteries there. */
+export function savedForgeElements(): number[] {
+  try {
+    const elements = JSON.parse(localStorage.getItem(formKey) ?? 'null')?.form?.elements;
+    return Array.isArray(elements) ? elements.filter((e: unknown) => Number.isInteger(e) && (e as number) >= 0 && (e as number) <= 3) : [];
+  } catch { return []; }
+}
 const pricesKey = 'elioscope-forge-prices';
 const elementColors = ['#e9672f', '#3cb4f6', '#7fb72a', '#b07cff'];
 
@@ -70,7 +78,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal }: {
+export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal, onElements }: {
   index: CatalogIndex | null;
   level: number;
   points: Points;
@@ -93,6 +101,7 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
   identity: { job?: number; roles?: PlayRole[] };
   onIdentity: (job: number | undefined, roles: PlayRole[]) => void;
   journal: DungeonEntry[];
+  onElements?: (elements: number[]) => void;
 }) {
   const [form, setForm] = useState<ForgeForm>(defaultForm);
   const [job, setJob] = useState<number | ''>('');
@@ -122,6 +131,8 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
     // Only after reading: saving first would overwrite the stored form with the defaults.
     if (loaded) localStorage.setItem(formKey, JSON.stringify({ form, job, role }));
   }, [loaded, form, job, role]);
+
+  useEffect(() => { if (loaded) onElements?.(form.elements); }, [loaded, form.elements, onElements]);
 
   const byId = useMemo(() => new Map<number, IndexItem>((index?.items ?? []).map(item => [item.item_id, item])), [index]);
   const jobTemplates = templates.classes.find(entry => entry.id === job);
@@ -339,7 +350,16 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
           <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
           <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
           <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
-          <small className="hint">Con precio: {fmt(allPrices.size)} piezas.</small>
+          <label className="field compact-field">
+            <span>Rareza máxima</span>
+            <select aria-label="Rareza máxima" value={form.maxQuality ?? ''} onChange={event => patch({ maxQuality: event.target.value === '' ? null : Number(event.target.value) })}>
+              <option value="">Todas</option>
+              <option value="2">Hasta raro</option>
+              <option value="3">Hasta mítico</option>
+              <option value="4">Hasta legendario</option>
+            </select>
+          </label>
+          <small className="hint">Con precio: {fmt(allPrices.size)} piezas.{form.budget != null ? ' Con presupuesto, las legendarias, reliquias y épicas sin precio se descartan: contarían como gratis.' : ''}</small>
           <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
         </fieldset>
       </div>

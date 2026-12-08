@@ -200,3 +200,20 @@ test('characteristic points feed SetForge base stats without unknown WASM keys a
   assert.ok(fullSheet.values.hp > 10000, 'Sacrier tank lv 170 exceeds 10,000 HP with % PdV and shards');
   assert.ok(Math.min(...fullSheet.resistancePercent) >= 72, 'Sacrier tank lv 170 reaches >=72 % in all 4 elements');
 });
+
+test('pieces with uncomputed passives, over the rarity cap, or unpriced top rarities with a budget stay out unless owned or pinned', async () => {
+  const index = await loadIndex();
+  const aptitudes = { ap: 0, mp: 0, critical: 0, resistance: 0 };
+  const passive = index.items.find((item: { item_id: number }) => item.item_id === 33395);
+  assert.ok(passive?.passives?.length, 'Dofus Púrpura is searchable and flagged');
+  const ids = (req: ReturnType<typeof buildForgeRequest>) => new Set(req.pieces.map(p => p.item_id));
+  assert.equal(ids(buildForgeRequest(defaultForm, index, { level: 200, aptitudes })).has(33395), false);
+  assert.equal(ids(buildForgeRequest(defaultForm, index, { level: 200, aptitudes, inventory: { 33395: 1 } })).has(33395), true);
+  const legendary = index.items.find((item: { quality?: number; passives?: unknown }) => item.quality === 4 && !item.passives);
+  assert.ok(legendary);
+  const base = { level: 245, aptitudes };
+  assert.equal(ids(buildForgeRequest(defaultForm, index, base)).has(legendary.item_id), true);
+  assert.equal(ids(buildForgeRequest({ ...defaultForm, maxQuality: 3 }, index, base)).has(legendary.item_id), false);
+  assert.equal(ids(buildForgeRequest({ ...defaultForm, budget: 1_000_000 }, index, base)).has(legendary.item_id), false);
+  assert.equal(ids(buildForgeRequest({ ...defaultForm, budget: 1_000_000 }, index, { ...base, prices: new Map([[legendary.item_id, 5000]]) })).has(legendary.item_id), true);
+});

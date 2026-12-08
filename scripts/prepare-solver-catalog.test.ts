@@ -91,3 +91,13 @@ test('pets and mounts are read at their maximum level 50 and join the catalog', 
     && piece.reasons.length === 1);
   assert.ok(companions.length >= 140, `pets and mounts reach the Constructor (${companions.length})`);
 });
+
+test('armor given/received come from params[4] of the generic gain/loss actions', () => {
+  const generic = [{ id: 39, description: { en: '[#1]{[~2]?%:} [#3]' } }, { id: 40, description: { en: '[#1]{[~2]?%:} [#3]' } }];
+  const armored = { ...item, equipEffects: [effect(39, 10, 0, 0, 0, 120, 0), effect(39, 5, 0, 0, 0, 121, 0), effect(40, 3, 0, 0, 0, 120, 0)] };
+  const catalog = prepareSolverCatalog('1.94.3.65', [armored], types, [...actions, ...generic], [review]);
+  assert.deepEqual(catalog.equipment[0].characteristics, { armor_given: 7, armor_received: 5 });
+  assert.deepEqual(catalog.equipment[0].unresolved_action_ids, []);
+  const unknown = { ...item, equipEffects: [effect(39, 10, 0, 0, 0, 999, 0)] };
+  assert.deepEqual(prepareSolverCatalog('1.94.3.65', [unknown], types, [...actions, ...generic], [review]).equipment[0].unresolved_action_ids, [39]);
+});

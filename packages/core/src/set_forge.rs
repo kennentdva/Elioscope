@@ -287,6 +287,17 @@ impl Judge {
                 }
                 left -= step;
             }
+            // A penalty (negative spread) lands on the n strongest, where it hurts least.
+            while left < 0 {
+                let mut order = [0usize, 1, 2, 3];
+                order.sort_by_key(|&e| std::cmp::Reverse(res[e]));
+                let gap = res[order[n - 1]] - res[order[n]];
+                let step = (-left).min((gap / 10 * 10).max(10));
+                for &e in order.iter().take(n) {
+                    res[e] -= step;
+                }
+                left += step;
+            }
         }
         res
     }
@@ -1037,6 +1048,19 @@ mod tests {
         let p = &forge(&req).unwrap().proposals[0];
         assert_eq!(p.resistance, [40, 30, 30, 30]);
     }
+    #[test]
+    fn a_negative_random_resistance_lands_on_the_strongest_elements() {
+        let mut s = Sum::zero();
+        s.v[RES_FIRE] = 50;
+        s.v[RES_FIRE + 1] = 30;
+        s.v[RES_FIRE + 2] = 10;
+        s.v[RES_FIRE + 3] = 0;
+        s.rr[1] = -20;
+        assert_eq!(Judge::resistances(&s), [30, 30, 10, 0]);
+        s.rr[1] = 0;
+        s.rr[2] = 20;
+        assert_eq!(Judge::resistances(&s), [50, 30, 30, 20]);
+    }
 }
 
 #[cfg(test)]
@@ -1052,4 +1076,5 @@ mod timing {
         let masteries: Vec<i32> = result.proposals.iter().map(|p| p.mastery).collect();
         println!("forge {:?} masteries {masteries:?}", started.elapsed());
     }
+
 }

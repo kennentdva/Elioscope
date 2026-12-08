@@ -25,11 +25,12 @@ const latest = dirs.at(-1);
 if (latest) {
   const snap = new URL(`${latest}/`, gamedataDir);
   const readJson = async (name) => JSON.parse(await readFile(new URL(`${name}.json`, snap), 'utf8'));
-  const [manifest, items, types, actions] = await Promise.all([
+  const [manifest, items, types, actions, states] = await Promise.all([
     readJson('manifest'),
     readJson('items'),
     readJson('equipmentItemTypes'),
     readJson('actions'),
+    readJson('states'),
   ]);
   const version = activeVersion(manifest);
   const preview = prepareSolverCatalog(version, items, types, actions);
@@ -38,8 +39,27 @@ if (latest) {
   const qualities = new Map(items.map(item => [item.id, item.rarity ?? item.baseParameters?.rarity]));
   const maxShards = new Map(items.map(item => [item.id, item.baseParameters?.maximumShardSlotNumber ?? 0]));
   const socketableSlots = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  // Innate states and level-scaled effects (actions 304/999/1020) are not computed: those
+  // pieces stay searchable with their plain stats, flagged by `passives`.
+  const passiveActions = new Set([304, 999, 1020]);
+  const stateNames = new Map(states.map(state => [state.id, state.name?.es ?? state.name?.en ?? state.name?.fr]));
+  const itemsById = new Map(items.map(item => [item.id, item]));
+  const passivesOf = item => {
+    const labels = [];
+    for (const { effect } of itemsById.get(item.item_id)?.equipEffects ?? []) {
+      const { actionId, params } = effect.definition;
+      if (!passiveActions.has(actionId)) continue;
+      const text = actionId === 304 ? stateNames.get(params[0]) : (effect.description?.es ?? effect.description?.en)?.replace(/\[#charac \w+\]\s*/g, '').replace(/\s*\(\[lv\]\)/g, '').trim();
+      if (text && !labels.includes(text)) labels.push(text);
+    }
+    return labels.length ? labels : ['Efecto pasivo'];
+  };
+  const onlyPassiveGaps = item => item.unresolved_action_ids.length > 0 && item.unresolved_action_ids.every(id => passiveActions.has(id));
   const reviewable = preview.equipment
-    .filter(item => item.reasons.length === 1 && item.reasons[0] === 'conditions_unverified')
+    .filter(item => {
+      const rest = item.reasons.filter(reason => reason !== 'conditions_unverified' && !(reason === 'unsupported_effects' && onlyPassiveGaps(item)));
+      return rest.length === 0 && item.reasons.includes('conditions_unverified');
+    })
     .map(item => ({
       item_id: item.item_id,
       gfx_id: graphics.get(item.item_id),
@@ -52,6 +72,7 @@ if (latest) {
       stats: item.stats,
       characteristics: item.characteristics,
       ...(item.nation ? { nation: true } : {}),
+      ...(onlyPassiveGaps(item) ? { passives: passivesOf(item) } : {}),
       ...(item.slot_ids.some(s => socketableSlots.has(s)) && maxShards.get(item.item_id) === 0 ? { no_shards: true } : {}),
     }))
     .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name, 'es'));

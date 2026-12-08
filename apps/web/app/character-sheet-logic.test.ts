@@ -30,3 +30,11 @@ test('characterSheet clamps characteristic points to what the character level al
   assert.equal(sheet.values.res_elemental, 50);
   assert.equal(sheet.values.damage_indirect, undefined, 'level 170 only has 3 Major points');
 });
+
+test('random masteries go to the chosen elements and a random penalty hits the strongest', () => {
+  const pieces = [{ random_masteries: [{ value: 40, elements: 2 }] }];
+  assert.deepEqual(characterSheet(pieces, 170, {}, [2, 3]).mastery.slice(2), [40, 40]);
+  assert.deepEqual(characterSheet(pieces, 170, {}, [2, 3]).mastery.slice(0, 2), [0, 0]);
+  const penalty = characterSheet([{ res_fire: 50, res_water: 10, random_resistances: [{ value: -20, elements: 1 }] }], 170);
+  assert.deepEqual(penalty.resistance, [30, 10, 0, 0].map((v, i) => v + characterSheet([], 170).resistance[i]));
+});

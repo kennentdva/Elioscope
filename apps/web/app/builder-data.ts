@@ -61,6 +61,8 @@ export type IndexItem = {
   characteristics?: Characteristics;
   /** Nation weapon or ring: needs a nation and a PvP rank. */
   nation?: boolean;
+  /** Innate states or scaled effects Elioscope does not compute: its stats are a lower bound. */
+  passives?: string[];
   /** True on special pieces in main slots that cannot hold shard sockets. */
   no_shards?: boolean;
 };
