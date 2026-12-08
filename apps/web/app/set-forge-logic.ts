@@ -206,6 +206,18 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
 }
 
 export type ForgeShortfall = { target: Target; wanted: number; reached: number; impossible: boolean };
+/**
+ * Nation swords can't be wielded without their nation ring (item text in 1.94:
+ * "No se puede portar sin el anillo de ..."). Espada eterna has no such ring.
+ */
+export const nationRingOf: Record<number, number> = { 26494: 26575, 26495: 26576, 26496: 26577, 26497: 26578 };
+
+/** Nation swords in a set whose ring is missing: the set can't be equipped in the game. */
+export function missingNationRings(itemIds: number[]): { sword: number; ring: number }[] {
+  const worn = new Set(itemIds);
+  return itemIds.flatMap(sword => (nationRingOf[sword] && !worn.has(nationRingOf[sword]) ? [{ sword, ring: nationRingOf[sword] }] : []));
+}
+
 export type ForgeProposal = {
   style: 'priority' | 'balanced' | 'alternative';
   items: { slot: number; item_id: number; unverified: boolean; owned: boolean; kamas: number | null }[];

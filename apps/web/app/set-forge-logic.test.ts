@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
   type ClassRole, type ForgeForm, type ForgeResult,
 } from './set-forge-logic.ts';
 import { typicalPoints } from './characteristics-logic.ts';
@@ -216,4 +216,10 @@ test('pieces with uncomputed passives, over the rarity cap, or unpriced top rari
   assert.equal(ids(buildForgeRequest({ ...defaultForm, maxQuality: 3 }, index, base)).has(legendary.item_id), false);
   assert.equal(ids(buildForgeRequest({ ...defaultForm, budget: 1_000_000 }, index, base)).has(legendary.item_id), false);
   assert.equal(ids(buildForgeRequest({ ...defaultForm, budget: 1_000_000 }, index, { ...base, prices: new Map([[legendary.item_id, 5000]]) })).has(legendary.item_id), true);
+});
+
+test('a nation sword in a set needs its nation ring', () => {
+  assert.deepEqual(missingNationRings([26494, 1]), [{ sword: 26494, ring: 26575 }]);
+  assert.deepEqual(missingNationRings([26494, 26575]), []);
+  assert.deepEqual(missingNationRings([26593]), [], 'Espada eterna has no ring');
 });

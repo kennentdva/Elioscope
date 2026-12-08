@@ -13,7 +13,7 @@ import { InventoryScan } from './inventory-scan';
 import { CommunityBox } from './community-box';
 import {
   applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
-  priorityNames, roleNames, setSheet, styleNames, typicalAt,
+  missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
 
@@ -412,7 +412,10 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
                   <button type="button" className="button primary compact" onClick={() => equipProposal(proposal)}>Equipar este set</button>
                   <button type="button" className="button secondary compact" title="Crea un conjunto nuevo con estas piezas y deja el actual como está"
                     onClick={() => onSaveAsSet(piecesOf(proposal), `${styleNames[proposal.style].title} · Nv. ${level}`)}><CopyPlus size={14} /> Guardar como conjunto nuevo</button>
-                  {proposal.unverified_pieces > 0 && <small>Revisa en el juego las condiciones de {proposal.unverified_pieces} piezas.</small>}
+                  {missingNationRings(proposal.items.map(item => item.item_id)).map(({ sword, ring }) => (
+                <p key={sword} className="sheet-warning"><AlertTriangle size={13} /> {byId.get(sword)?.name ?? 'El arma de nación'} no se puede portar sin {byId.get(ring)?.name ?? 'su anillo de nación'}: añádelo a mano o fíjalo.</p>
+              ))}
+              {proposal.unverified_pieces > 0 && <small>Revisa en el juego las condiciones de {proposal.unverified_pieces} piezas.</small>}
                 </footer>
               </article>
             );
