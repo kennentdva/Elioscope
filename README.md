@@ -1,59 +1,52 @@
-<div align="center">
+<p align="center">
+  <img src="branding/png/elioscope-app-icon-256.png" alt="" width="96">
+</p>
 
-<img src="branding/png/elioscope-app-icon-256.png" alt="Elioscope" width="112">
+<h1 align="center">Elioscope</h1>
 
-# Elioscope
+<p align="center">Constructor de sets, estadísticas de combate y diario para Wakfu.</p>
 
-**El compañero de escritorio para Wakfu.** Daño en vivo sobre el juego, sets armados en segundos,
-rutas de oficio y el diario de tus mazmorras. Todo en tu PC.
+<p align="center">
+  <strong><a href="https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe">↓ Descargar para Windows x64</a></strong>
+  &nbsp;·&nbsp;
+  <a href="docs/como-funciona.md">Guía para streamers</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/kennentdva/Elioscope/releases/latest">Ver la última versión</a>
+</p>
 
-[![Última versión](https://img.shields.io/github/v/release/kennentdva/Elioscope?label=versi%C3%B3n&color=e0a83a)](https://github.com/kennentdva/Elioscope/releases/latest)
-[![Descargas](https://img.shields.io/github/downloads/kennentdva/Elioscope/total?label=descargas&color=43d1c1)](https://github.com/kennentdva/Elioscope/releases)
-[![Wakfu](https://img.shields.io/badge/Wakfu-1.94-7c4dff)](https://www.wakfu.com)
-[![Windows](https://img.shields.io/badge/Windows-x64-0078d4?logo=windows&logoColor=white)](#sistemas-compatibles)
+> [!NOTE]
+> **Proyecto comunitario independiente, sin aval público de Ankama.** El HUD es una ventana aparte y el contador lee el registro local de Wakfu. La guía explica cuándo se captura la ventana, qué datos se comparten y cómo consultar a Ankama. [Cómo funciona y qué reglas se aplican](docs/como-funciona.md)
 
-### [↓ Descargar para Windows](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe)
+## Empieza aquí
 
-<sub>Herramienta comunitaria no oficial. No está afiliada a Ankama.</sub>
+| Si quieres… | Abre… |
+| --- | --- |
+| **Probar Elioscope con Wakfu cerrado** | Constructor para armar un set u Oficios para calcular una receta. [Instalación y primer uso](#instalar-y-primer-uso) |
+| **Ver qué pasaría en un directo** | Los controles de visibilidad del HUD y la fuente opcional de OBS. [Primera prueba o directo](docs/como-funciona.md#controles-para-una-primera-prueba-o-un-directo) |
+| **Comprobar qué lee o envía la app** | El detalle por función con enlaces al código. [Datos y conexiones](docs/como-funciona.md#qué-guarda-y-cuándo-usa-internet) |
 
-</div>
+## Guía rápida
 
----
-
-## Contenido
-
-- [Qué hace](#qué-hace)
-- [Instalar y primer uso](#instalar-y-primer-uso)
-- [El orbe](#el-orbe)
-- [Combate y HUD](#combate-y-hud)
-- [Constructor](#constructor)
-- [Oficios, Libro y Diario](#oficios-libro-y-diario)
-- [Privacidad](#privacidad)
-- [Si algo no va](#si-algo-no-va)
-- [Sistemas compatibles](#sistemas-compatibles)
-- [Desarrollo](#desarrollo)
+[Combate y HUD](#combate-y-hud) · [Constructor](#constructor) · [Oficios, Libro y Diario](#oficios-libro-y-diario) · [Solución de problemas](#si-algo-no-va) · [Desarrollo](#desarrollo)
 
 ## Qué hace
 
-| | |
+| Módulo | Qué puedes hacer |
 | --- | --- |
-| **HUD de combate** | Daño de tu equipo por turno o por combate, hechizos lanzados, estados y la tarjeta del enemigo, encima de Wakfu. |
-| **Recap** | Cada combate desglosado: daño directo e indirecto, curas, armadura, pasivas y comparación con peleas anteriores contra el mismo grupo. |
-| **Constructor** | La ficha completa del personaje como en el juego, y un armador que busca el mejor set entre ~8.000 piezas para tu clase, rol y nivel. |
-| **Oficios** | Qué puedes fabricar ya con tu stock y la ruta más cómoda para subir cada oficio. |
-| **Libro** | Compras, ventas y gasto por conjunto, en kamas. |
-| **Diario** | Tus salidas de mazmorra: tiempos, victorias, retos, botín, XP y objetos rotos. |
-
-Elioscope **no toca el juego**: solo lee los registros que Wakfu escribe en tu PC y, para la tarjeta del enemigo y el Diario, hace una captura de la ventana.
+| **Combate y HUD** | Ver daño por turno, curas y otros eventos del registro, y revisar el resumen al terminar. |
+| **Constructor** | Comparar piezas de Wakfu y armar un set según tu clase, nivel y objetivo. |
+| **Oficios** | Calcular materiales a partir de tu inventario y planificar cómo subir cada oficio. |
+| **Libro** | Registrar compras, ventas y gasto real por conjunto. |
+| **Diario** | Revisar salidas de mazmorra, retos, botín y progreso. |
 
 ## Instalar y primer uso
 
-1. Descarga **[Elioscope-Windows-x64-setup.exe](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe)** y ejecútalo.
-2. Abre **Elioscope** desde el menú Inicio. Aparece como una bolita flotante.
-3. Abre Wakfu, en cualquier orden, desde Steam o desde Ankama Launcher. No hace falta configurar nada: Elioscope encuentra sola la carpeta de registros.
-4. Entra en un combate. El HUD aparece sobre el juego en cuanto alguien golpea.
+1. Descarga y ejecuta el [instalador para Windows x64](https://github.com/kennentdva/Elioscope/releases/latest/download/Elioscope-Windows-x64-setup.exe).
+2. Abre **Elioscope** desde el menú Inicio y pulsa el orbe. Puedes probar el Constructor y Oficios con Wakfu cerrado.
+3. Para probar el HUD, abre Wakfu desde Steam o Ankama Launcher. Si la detección automática no encuentra el registro correcto, entra a **Combate → Ubicación del registro** y elige la carpeta.
+4. Durante una partida, **Combate** indica si están llegando eventos. Los controles del HUD y de OBS están en **Combate → HUD / OBS / Iconos**.
 
-**Actualizaciones:** cuando hay versión nueva, el orbe muestra un punto dorado. Pulsa **Buscar actualizaciones → Actualizar y reiniciar**. Las notas de cada versión están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
+**Actualizaciones.** El punto dorado del orbe indica una versión disponible. Las notas y el instalador están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
 ## El orbe
 
@@ -72,7 +65,7 @@ El orbe de la esquina del panel lo vuelve a recoger.
 
 ## Combate y HUD
 
-El HUD es una ventana transparente encima de Wakfu que deja pasar los clics al juego. Solo se muestra cuando Wakfu está delante y se oculta fuera de combate.
+El HUD es una ventana separada. Su zona informativa deja pasar los clics al juego. Por defecto se muestra con Wakfu delante y se oculta fuera de combate.
 
 - **Contador:** daño del turno o del combate. Debajo: **Dir** (hechizos), **Ind** (sangrados, venenos, glifos, balizas, pasivas) y **Ant.** (turno anterior).
 - **Tarjeta del enemigo:** haz clic derecho sobre un enemigo en Wakfu y Elioscope la lee sola: nivel, PdV, PA/PM, resistencias, su elemento más débil y cuáles de tus hechizos son de ese elemento. La vida baja con el daño de tu equipo; los valores estimados llevan «≈».
@@ -127,9 +120,7 @@ Cada propuesta dice qué tienes que comprar y cuánto cuesta, si conoces el prec
 
 ## Privacidad
 
-- Todo se guarda **en tu PC**. No hay cuenta ni servidor propio.
-- Elioscope lee los registros de Wakfu y, cuando hace falta, captura la ventana del juego. No envía tus registros a ningún sitio.
-- **Comunidad** (opcional, apagado por defecto): si lo activas, comparte de forma anónima la clase, roles, nivel y piezas de tus conjuntos, y de los combates en grupo las clases, el % de daño y curación, el resultado y la mazmorra. Nunca nombres, cuenta ni chat. **Ver lo que se enviará** enseña las líneas exactas antes de mandarlas.
+Los registros de Wakfu y las capturas usadas por el OCR se procesan en tu PC. La app usa internet para consultar actualizaciones, cargar iconos y leer estadísticas agregadas de Comunidad. El envío de aportes comunitarios está desactivado por defecto. [Qué guarda y cuándo usa internet](docs/como-funciona.md#qué-guarda-y-cuándo-usa-internet)
 
 ## Si algo no va
 
