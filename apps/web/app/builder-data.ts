@@ -55,6 +55,7 @@ export type IndexItem = {
   rarity: 'ordinary' | 'relic' | 'epic';
   /** Wakfu rarity 0–7: común, inusual, raro, mítico, legendario, reliquia, recuerdo, épico. */
   quality?: number;
+  equipment_type_id?: number;
   slot_ids: number[];
   blocked_slots: number[];
   stats: Stats;
@@ -90,6 +91,7 @@ export type PieceEnchantment = {
 };
 export type CatalogIndex = {
   version: string;
+  equipment_types?: Record<number, string>;
   items: IndexItem[];
   sublimations?: SublimationItem[];
 };
@@ -220,6 +222,8 @@ export type Workspace = {
   /** Class (Wakfu breed id) and detailed roles the set is meant for. */
   job?: number;
   roles?: PlayRole[];
+  elements?: number[];
+  deck?: import('./build-deck.ts').BuildDeck;
   /** Characteristic points per line id (see characteristics-logic.ts). */
   points?: Record<string, number>;
   /** Shards and sublimations per equipment slot (1–15). */
@@ -232,7 +236,7 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'points' | 'enchantments'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'elements' | 'deck' | 'points' | 'enchantments'>;
 
 /** What a set does in a group. */
 export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;

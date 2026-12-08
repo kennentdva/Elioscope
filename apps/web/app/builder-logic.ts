@@ -13,6 +13,7 @@ import {
   type Candidate,
   type Catalog,
   type CatalogIndex,
+  type Characteristics,
   type BreakEntry,
   type DevotionEntry,
   type DungeonEntry,
@@ -25,6 +26,8 @@ import {
   type Workspace,
   type JournalLearning,
 } from './builder-data.ts';
+import type { PieceEnchantment } from './builder-data.ts';
+import { normalizeBuildDeck, normalizeBuildElements } from './build-deck.ts';
 
 const numberFormat = new Intl.NumberFormat('es-CO');
 const DAY_MS = 86_400_000;
@@ -165,11 +168,14 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
   const budget = typeof data.budget === 'number' && Number.isInteger(data.budget) && data.budget >= 0
     ? Math.min(999_999_999_999, data.budget)
     : null;
-  const pins = data.pins && typeof data.pins === 'object' ? data.pins as Record<number, number> : {};
+  const pins = data.pins && typeof data.pins === 'object'
+    ? Object.fromEntries(Object.entries(data.pins).filter(([slot, item]) => String(Number(slot)) === slot && validSlotItem(Number(slot), item)))
+    : {};
   const excluded = Array.isArray(data.excluded)
     ? data.excluded.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
     : [];
   const level = clampInt(data.level, initialWorkspace.level, 1, 999);
+  const job = Number.isInteger(data.job) && (data.job as number) > 0 && (data.job as number) < 100 ? data.job as number : undefined;
   const rawAptitudes = normalizeAptitudes(data.aptitudes);
   const points = normalizePoints(data.points, rawAptitudes);
   const aptitudes = data.points && typeof data.points === 'object'
@@ -190,8 +196,10 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
       ? Object.fromEntries(Object.entries(data.equipped).filter(([slot, item]) => String(Number(slot)) === slot && validSlotItem(Number(slot), item)))
       : {},
     savedProposal: normalizeSetProposal(data.savedProposal),
-    ...(Number.isInteger(data.job) && (data.job as number) > 0 && (data.job as number) < 100 ? { job: data.job as number } : {}),
+    job,
     ...(Array.isArray(data.roles) ? { roles: playRoles.filter(role => (data.roles as unknown[]).includes(role)) } : {}),
+    deck: normalizeBuildDeck(data.deck, job),
+    elements: normalizeBuildElements(data.elements),
     points,
     enchantments: normalizeEnchantments(data.enchantments),
   };
@@ -296,18 +304,10 @@ export function openBuild(workspace: Workspace, id: string, newTitle?: string): 
     ? savedBuilds[id]
     : normalizeBuildPlan({ title: newTitle ?? id, level: workspace.level });
   delete savedBuilds[id];
-  const candidates = (workspace.catalog ?? exampleCatalog).candidates;
-  const pins = Object.fromEntries(Object.entries(plan.pins).filter(([slot, item]) =>
-    candidates.some(candidate => candidate.item_id === item && candidate.option.slot === Number(slot))));
   return {
     ...workspace,
     ...plan,
-    // Fields a set may not have: take the set's own value, not the previous set's.
-    job: plan.job,
     roles: plan.roles,
-    points: plan.points,
-    enchantments: plan.enchantments,
-    pins,
     activeBuildId: id,
     savedBuilds,
   };
@@ -354,6 +354,8 @@ export function saveSetProposal(workspace: Workspace, catalog: Catalog, build: N
 
 export type SetEquipmentRow = {
   id: number; slot: number; name: string; level: number; stats: Stats; reviewed: boolean; publicItem?: IndexItem;
+  characteristics?: Characteristics;
+  equipmentTypeId?: number;
   /** Wakfu rarity 0–7 when the index knows it. */
   quality?: number;
 };
@@ -363,7 +365,7 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
   const needle = key(query.trim());
   const rows: SetEquipmentRow[] = [];
   const names = new Map(catalog?.equipment.map(item => [item.item_id, item.name.es]));
-  const qualities = new Map(index?.items.map(item => [item.item_id, item.quality]));
+  const indexed = new Map(index?.items.map(item => [item.item_id, item]));
   const reviewed = new Set<string>();
   const matches = (id: number, position: number, name: string) =>
     (!slot || slot === position) && (!needle || key(name).includes(needle) || String(id) === needle);
@@ -373,13 +375,16 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
     const name = names.get(id) ?? `Objeto ${id}`;
     reviewed.add(`${id}:${option.slot}`);
     if (matches(id, option.slot, name)) {
-      rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true, quality: qualities.get(id) });
+      const info = indexed.get(id);
+      rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true,
+        quality: info?.quality, characteristics: info?.characteristics, equipmentTypeId: info?.equipment_type_id });
     }
   }
   for (const item of index?.items ?? []) {
     for (const position of item.slot_ids) {
       if (!reviewed.has(`${item.item_id}:${position}`) && matches(item.item_id, position, item.name)) {
-        rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false, publicItem: item, quality: item.quality });
+        rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false,
+          publicItem: item, quality: item.quality, characteristics: item.characteristics, equipmentTypeId: item.equipment_type_id });
       }
     }
   }
@@ -388,23 +393,39 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
     || left.name.localeCompare(right.name, 'es') || left.id - right.id || left.slot - right.slot);
 }
 
+export const equipmentStatFilters = [
+  ['any', 'Cualquier estadística'], ['ap', 'PA'], ['mp', 'PM'], ['wp', 'PW'], ['range', 'Alcance'],
+  ['hp', 'PdV'], ['critical', 'Golpe crítico'], ['block', 'Anticipación'], ['resistance', 'Resistencia elemental'],
+  ['mastery_elemental', 'Dominio elemental'], ['mastery_melee', 'Dominio melé'], ['mastery_distance', 'Dominio distancia'],
+  ['mastery_critical', 'Dominio crítico'], ['mastery_rear', 'Dominio espalda'], ['mastery_berserk', 'Dominio berserker'],
+  ['mastery_heal', 'Dominio cura'], ['dodge', 'Esquiva'], ['tackle', 'Placaje'], ['willpower', 'Voluntad'],
+] as const;
+
 export type EquipmentFilters = {
   minLevel: number | null;
   maxLevel: number | null;
   /** Wakfu rarities 0–7 to keep; empty keeps all. */
   qualities: number[];
+  typeId?: number;
   /** Keep only pieces that add this statistic. */
-  stat: 'any' | 'ap' | 'mp' | 'critical' | 'resistance';
+  stat: typeof equipmentStatFilters[number][0];
 };
 
 export const noEquipmentFilters: EquipmentFilters = { minLevel: null, maxLevel: null, qualities: [], stat: 'any' };
 
 export function filterSetEquipment(rows: SetEquipmentRow[], filters: EquipmentFilters): SetEquipmentRow[] {
+  const { stat } = filters;
   return rows.filter(row => (filters.minLevel === null || row.level >= filters.minLevel)
     && (filters.maxLevel === null || row.level <= filters.maxLevel)
     && (!filters.qualities.length || (row.quality !== undefined && filters.qualities.includes(row.quality)))
-    && (filters.stat === 'any'
-      || (filters.stat === 'resistance' ? Math.min(...row.stats.resistance) > 0 : row.stats[filters.stat] > 0)));
+    && (filters.typeId === undefined || row.equipmentTypeId === filters.typeId)
+    && (stat === 'any' || (stat === 'resistance'
+      ? row.stats.resistance.some(value => value > 0) || row.characteristics?.random_resistances?.some(entry => entry.value > 0)
+      : stat === 'ap' || stat === 'mp' || stat === 'critical'
+        ? row.stats[stat] > 0
+        : (row.characteristics?.[stat] ?? 0) > 0 || (stat === 'mastery_elemental' && Boolean(row.characteristics && (
+          [row.characteristics.mastery_fire, row.characteristics.mastery_water, row.characteristics.mastery_earth, row.characteristics.mastery_air].some(value => (value ?? 0) > 0)
+          || row.characteristics.random_masteries?.some(entry => entry.value > 0)))))));
 }
 
 export type EquipPreview = {
@@ -462,6 +483,14 @@ export function equipWith(equipped: Record<number, number>, slot: number, itemId
   const next = { ...equipped, [slot]: itemId };
   for (const conflict of conflicts) delete next[conflict.slot];
   return next;
+}
+
+/** An enchantment belongs to a specific piece, even when another item takes its slot. */
+export function equipmentEnchantmentsAfterChange(
+  before: Record<number, number>, after: Record<number, number>, enchantments?: Record<number, PieceEnchantment>,
+): Record<number, PieceEnchantment> {
+  return Object.fromEntries(Object.entries(enchantments ?? {}).filter(([slot]) =>
+    after[Number(slot)] !== undefined && after[Number(slot)] === before[Number(slot)]));
 }
 
 export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {

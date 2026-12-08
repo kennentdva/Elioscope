@@ -44,6 +44,10 @@ if (latest) {
   const passiveActions = new Set([304, 999, 1020]);
   const stateNames = new Map(states.map(state => [state.id, state.name?.es ?? state.name?.en ?? state.name?.fr]));
   const itemsById = new Map(items.map(item => [item.id, item]));
+  const equipmentTypes = Object.fromEntries(types.flatMap(type => {
+    const name = type.name?.es ?? type.name?.en ?? type.name?.fr;
+    return name ? [[type.id, name.replace(/\{\[~1\]\?[^:}]*:([^}]*)\}/g, '$1')]] : [];
+  }));
   const passivesOf = item => {
     const labels = [];
     for (const { effect } of itemsById.get(item.item_id)?.equipEffects ?? []) {
@@ -67,6 +71,7 @@ if (latest) {
       level: item.level,
       rarity: item.rarity,
       quality: qualities.get(item.item_id),
+      equipment_type_id: itemsById.get(item.item_id)?.baseParameters?.itemTypeId,
       slot_ids: item.slot_ids,
       blocked_slots: item.blocked_slots,
       stats: item.stats,
@@ -98,7 +103,7 @@ if (latest) {
     .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
   await writeFile(
     new URL('catalog-index.json', to),
-    JSON.stringify({ version, items: reviewable, sublimations }),
+    JSON.stringify({ version, equipment_types: equipmentTypes, items: reviewable, sublimations }),
     'utf8',
   );
 

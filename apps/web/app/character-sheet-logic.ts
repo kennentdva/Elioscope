@@ -12,7 +12,18 @@ export type CharacterSheet = {
   /** Flat resistance per element, random resistance included. */
   resistance: number[];
   resistancePercent: number[];
+  /** Where each flat characteristic comes from: character base, spent points, and gear (shards included). */
+  sources: { base: Record<string, number>; points: Record<string, number>; gear: Record<string, number> };
+  /** Effective HP like the game's formulas: HP over the weakest element's resistance and the block chance. */
+  effectiveHp: number;
 };
+
+/** Same maths as `effective_hp` in the engine (formulas.rs): resistance capped at 90 %, a block takes 20 %. */
+export function effectiveHp(hp: number, resistancePercent: number, blockPercent: number): number {
+  const taken = (100 - Math.min(resistancePercent, 90)) / 100;
+  const blocked = 1 - 0.2 * (Math.min(Math.max(blockPercent, 0), 100) / 100);
+  return Math.max(0, hp) / (taken * blocked);
+}
 
 /**
  * The character sheet as Wakfu shows it. Random masteries go to the player's chosen
@@ -23,15 +34,21 @@ export type CharacterSheet = {
 export function characterSheet(
   pieces: (Characteristics | undefined)[], level: number, points: Points = {}, chosen: readonly number[] = [],
 ): CharacterSheet {
-  const values: Record<string, number> = { ...baseCharacter(level, { ap: 0, mp: 0, critical: 0, resistance: 0 }) };
-  for (const [key, value] of Object.entries(characteristicBonus(clampPoints(points, level)))) values[key] = (values[key] ?? 0) + value;
+  const baseValues: Record<string, number> = { ...baseCharacter(level, { ap: 0, mp: 0, critical: 0, resistance: 0 }) };
+  const pointValues = characteristicBonus(clampPoints(points, level));
+  const gear: Record<string, number> = {};
+  const values: Record<string, number> = { ...baseValues };
+  for (const [key, value] of Object.entries(pointValues)) values[key] = (values[key] ?? 0) + value;
   const randomMastery: { value: number; elements: number }[] = [];
   const randomResistance: { value: number; elements: number }[] = [];
   for (const piece of pieces) {
     for (const [key, value] of Object.entries(piece ?? {})) {
       if (key === 'random_masteries') randomMastery.push(...value as typeof randomMastery);
       else if (key === 'random_resistances') randomResistance.push(...value as typeof randomResistance);
-      else values[key] = (values[key] ?? 0) + (value as number);
+      else {
+        values[key] = (values[key] ?? 0) + (value as number);
+        gear[key] = (gear[key] ?? 0) + (value as number);
+      }
     }
   }
   // % de PdV (Inteligencia) multiplies every flat HP: base, Fuerza and pieces.
@@ -51,5 +68,10 @@ export function characterSheet(
     const order = [0, 1, 2, 3].sort((a, b) => (value < 0 ? resistance[b] - resistance[a] : resistance[a] - resistance[b]) || a - b);
     order.slice(0, n).forEach(e => { resistance[e] += value; });
   }
-  return { values, mastery, resistance, resistancePercent: resistance.map(percentForFlat) };
+  const resistancePercent = resistance.map(percentForFlat);
+  return {
+    values, mastery, resistance, resistancePercent,
+    sources: { base: baseValues, points: pointValues, gear },
+    effectiveHp: effectiveHp(values.hp ?? 0, Math.min(...resistancePercent), values.block ?? 0),
+  };
 }

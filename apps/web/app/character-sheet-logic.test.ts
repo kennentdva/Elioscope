@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { characterSheet } from './character-sheet-logic.ts';
+import { characterSheet, effectiveHp } from './character-sheet-logic.ts';
 
 
 test('an empty sheet is the base character of the level', () => {
@@ -37,4 +37,18 @@ test('random masteries go to the chosen elements and a random penalty hits the s
   assert.deepEqual(characterSheet(pieces, 170, {}, [2, 3]).mastery.slice(0, 2), [0, 0]);
   const penalty = characterSheet([{ res_fire: 50, res_water: 10, random_resistances: [{ value: -20, elements: 1 }] }], 170);
   assert.deepEqual(penalty.resistance, [30, 10, 0, 0].map((v, i) => v + characterSheet([], 170).resistance[i]));
+});
+
+test('sources add up to the sheet and effective HP matches the engine formula', () => {
+  const sheet = characterSheet([{ hp: 100, res_elemental: 100, block: 20 }], 170, { major_ap: 1 });
+  for (const key of ['ap', 'hp', 'res_elemental']) {
+    const { base, points, gear } = sheet.sources;
+    assert.equal((base[key] ?? 0) + (points[key] ?? 0) + (gear[key] ?? 0), sheet.values[key] ?? 0, key);
+  }
+  assert.equal(sheet.sources.gear.hp, 100);
+  // formulas.rs: total_hp / ((100 - res) / 100 * (1 - 0.2 * block)).
+  assert.equal(effectiveHp(1000, 20, 0), 1250);
+  assert.ok(Math.abs(effectiveHp(1000, 20, 100) - 1000 / (0.8 * 0.8)) < 1e-9);
+  assert.equal(effectiveHp(1000, 95, 0), 10000, 'resistance caps at 90 %');
+  assert.equal(sheet.effectiveHp, effectiveHp(sheet.values.hp, Math.min(...sheet.resistancePercent), 20));
 });

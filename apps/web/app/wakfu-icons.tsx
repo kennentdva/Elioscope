@@ -21,7 +21,7 @@ export const BREED_NAMES: Record<number, string> = {
   16: 'Steamer',
   18: 'Selotrop',
   19: 'Hipermago',
-  20: 'Bellaphone',
+  20: 'Belíade',
 };
 
 const ANKAMA_BREED_CDN = 'https://static.ankama.com/wakfu/ng/modules/mmorpg/encyclopedia/breeds/assets';
@@ -47,6 +47,8 @@ const BREED_CLASS_KEYS: Record<number, string> = {
   19: 'huppermage',
   20: 'bellaphone',
 };
+
+export const wakfuClassKey = (id?: number) => id === undefined ? undefined : BREED_CLASS_KEYS[id];
 
 const ELEMENT_ICON_FILE: Record<string, string> = {
   fire: 'elements/FIRE.png',

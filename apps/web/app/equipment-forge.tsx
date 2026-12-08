@@ -1,13 +1,13 @@
 'use client';
 
-import { AlertTriangle, Check, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Pin, Search, Shirt, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
 import type { CharacterSheet } from './character-sheet-logic';
 import { CharacterSheetView } from './character-sheet';
 import {
-  equipWith, filterSetEquipment, fmt, noEquipmentFilters,
+  equipmentStatFilters, equipWith, filterSetEquipment, fmt, noEquipmentFilters,
   type EquipPreview, type EquipmentFilters, type SetEquipmentRow,
 } from './builder-logic';
 import { WakfuCharacteristicIcon, type WakfuStatIconKey } from './wakfu-icons';
@@ -78,12 +78,21 @@ const listGems = gems.filter(gem => gem.key !== 'resistance');
 const statValue = (stats: Stats, key: StatKey) => key === 'resistance' ? Math.min(...stats.resistance) : stats[key];
 const signed = (value: number, unit = '') => `${value > 0 ? '+' : ''}${fmt(value)}${unit}`;
 
-export type ForgeView = 'gear' | 'characteristics' | 'enchantments';
+const forgeViews = [
+  { id: 'gear', label: 'Equipo', icon: Shirt },
+  { id: 'optimizer', label: 'Armador', icon: Hammer },
+  { id: 'characteristics', label: 'Aptitudes', icon: Gauge },
+  { id: 'spells', label: 'Hechizos', icon: BookOpen },
+  { id: 'enchantments', label: 'Encantamientos', icon: Sparkles },
+  { id: 'summary', label: 'Resumen', icon: SlidersHorizontal },
+] as const;
+export type ForgeView = typeof forgeViews[number]['id'];
 
 export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
-  view = 'gear', onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
+  view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
+  optimizerView, spellsView, summaryView, onPin, inventory, equipmentTypes,
 }: {
   /** Rows already narrowed by slot and search. */
   rows: SetEquipmentRow[];
@@ -107,25 +116,43 @@ export function EquipmentForge({
   onEquip: (slot: number, id: number) => void;
   onUnequip: (slot: number) => void;
   itemTools: (row: SetEquipmentRow) => ReactNode;
-  view?: ForgeView;
-  onView?: (next: ForgeView) => void;
+  view: ForgeView;
+  onView: (next: ForgeView) => void;
   characteristicsView?: ReactNode;
   characteristicsBadge?: string;
   enchantmentsView?: ReactNode;
   enchantmentsBadge?: string;
   onOpenEnchantments?: (slot: number) => void;
+  optimizerView: ReactNode;
+  spellsView: ReactNode;
+  summaryView: ReactNode;
+  onPin: (slot: number, item: number) => void;
+  inventory: Record<number, number>;
+  equipmentTypes?: Record<number, string>;
 }) {
   const [filters, setFilters] = useState<EquipmentFilters>(noEquipmentFilters);
   const [showFilters, setShowFilters] = useState(false);
+  const [ownedOnly, setOwnedOnly] = useState(false);
+  const [sort, setSort] = useState<'level' | 'highest' | 'name'>('level');
+  const [limits, setLimits] = useState({ rows, count: 40 });
   const [inspected, setInspected] = useState<{ id: number; slot: number } | null>(null);
   const [hovered, setHovered] = useState<{ id: number; slot: number } | null>(null);
-  const filtered = useMemo(() => filterSetEquipment(rows, filters), [rows, filters]);
+  const filtered = useMemo(() => {
+    const source = ownedOnly ? rows.filter(row => (inventory[row.id] ?? 0) > 0) : rows;
+    const next = filterSetEquipment(source, filters);
+    if (sort === 'name') next.sort((a, b) => a.name.localeCompare(b.name, 'es') || b.level - a.level);
+    if (sort === 'highest') next.sort((a, b) => b.level - a.level);
+    return next;
+  }, [rows, filters, inventory, sort, ownedOnly]);
+  const limit = limits.rows === rows ? limits.count : 40;
   const activeFilters = Number(filters.minLevel !== null) + Number(filters.maxLevel !== null)
-    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any');
+    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly) + Number(filters.typeId !== undefined);
+  const typeOptions = useMemo(() => Object.entries(equipmentTypes ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'es')), [equipmentTypes]);
   const find = (target: { id: number; slot: number } | null) => target
     ? rows.find(row => row.id === target.id && row.slot === target.slot) : undefined;
-  // The piece under the pointer wins; when the list changed under it, the clicked one stays.
-  const focusRow = view === 'gear' ? (find(hovered) ?? find(inspected)) : undefined;
+  // Keep the inspected piece open while moving the pointer to its actions.
+  const inspectedRow = find(inspected);
+  const focusRow = view === 'gear' ? (find(hovered) ?? inspectedRow) : undefined;
   const focusPreview = focusRow ? preview(focusRow.slot, focusRow.id) : null;
   const filled = Object.keys(equipped).length;
   const sheet = sheetFor(equipped);
@@ -140,53 +167,98 @@ export function EquipmentForge({
     ...old, qualities: old.qualities.includes(id) ? old.qualities.filter(q => q !== id) : [...old.qualities, id],
   }));
 
+  const detailPreview = view === 'gear' && inspectedRow ? preview(inspectedRow.slot, inspectedRow.id) : null;
+  const itemDetail = inspectedRow && detailPreview && (
+          <aside className="sheet-item workbench-inspector" aria-label="Detalle de la pieza" style={qualityStyle(inspectedRow.quality)}>
+            <button type="button" className="icon-button inspector-close" aria-label="Cerrar ficha" onClick={() => { setInspected(null); setHovered(null); }}><X size={15} /></button>
+            <div className="sheet-item-title">
+              <span className="item-frame"><EquipmentIcon itemId={inspectedRow.id} slot={inspectedRow.slot} graphic={graphics.get(inspectedRow.id)} /></span>
+              <div><strong>{inspectedRow.name}</strong>
+                <small>{slotNames[inspectedRow.slot]} · Nv. {inspectedRow.level}{inspectedRow.quality !== undefined && ` · ${qualities[inspectedRow.quality]?.label}`}</small></div>
+            </div>
+            <CharacteristicList value={characteristicsOf(inspectedRow.id)} />
+            <p className="sheet-replace">
+              {detailPreview.replaced ? <>Sustituye a <b>{name(detailPreview.replaced)}</b></> : equipped[inspectedRow.slot] === inspectedRow.id ? 'Equipada ahora' : 'Ranura vacía'}
+            </p>
+            {detailPreview.conflicts.length > 0 && (
+              <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Al equiparla se quita {detailPreview.conflicts
+                .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: en Wakfu no pueden ir juntas.</p>
+            )}
+            {detailPreview.reason === 'level' && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Supera el nivel {level} del conjunto.</p>}
+            {detailPreview.reason === 'unverified' && <p className="sheet-note">El total con esta pieza queda pendiente: revisa sus datos en el catálogo.</p>}
+              <div className="sheet-actions">
+                {equipped[inspectedRow.slot] === inspectedRow.id
+                  ? <>
+                    <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(inspectedRow.slot)}>Desequipar</button>
+                    {onOpenEnchantments && <button type="button" className="button ghost compact" onClick={() => onOpenEnchantments(inspectedRow.slot)}>Engarces</button>}
+                  </>
+                  : <button type="button" className="button primary compact" disabled={!ready || busy}
+                    onClick={() => onEquip(inspectedRow.slot, inspectedRow.id)}>{detailPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
+                {itemTools(inspectedRow)}
+              </div>
+          </aside>
+        );
+
   return (
-    <div className="forge" aria-busy={busy}>
+    <div className="forge workbench" aria-busy={busy}>
       <section className="forge-panel forge-slots" aria-label="Ranuras del equipamiento">
-        <header className="forge-head"><h2>Equipamiento</h2><span className="forge-count">{filled}/15</span></header>
+        <header className="forge-head"><h2>Equipamiento</h2><button type="button" className="slot-all" aria-pressed={slot === 0}
+          onClick={() => { setInspected(null); setFilters(old => ({ ...old, typeId: undefined })); onSlot(0); onView('gear'); }}>Ver todas</button><span className="forge-count">{filled}/15</span></header>
         <div className="slot-grid">
           {slotOrder.map(id => {
             const itemId = equipped[id];
-            const pinned = !itemId ? pins[id] : undefined;
+            const pinned = pins[id];
             const shown = itemId ?? pinned;
             return (
-              <button type="button" key={id} className="slot-cell" aria-pressed={slot === id}
+              <div key={id} className="workbench-slot">
+              <button type="button" className="slot-cell" aria-pressed={slot === id}
                 data-filled={Boolean(itemId)} style={qualityStyle(shown ? qualityOf(shown) : undefined)}
                 title={`${slotNames[id]} · ${itemId ? name(itemId) : pinned ? `Fijada: ${name(pinned)}` : 'Vacío'}`}
-                aria-label={`${slotNames[id]}: ${itemId ? name(itemId) : 'vacío'}`}
-                onClick={() => onSlot(id)}>
+                aria-label={`${slotNames[id]}: ${shown ? name(shown) : 'vacío'}`}
+                onClick={() => { setInspected(shown ? { id: shown, slot: id } : null); setFilters(old => ({ ...old, typeId: undefined })); onSlot(id); }}>
                 <EquipmentIcon itemId={shown} slot={id} graphic={graphics.get(shown ?? 0)} />
                 <small>{slotNames[id]}</small>
               </button>
+              {(itemId || pinned) && <button type="button" className="workbench-pin" aria-pressed={Boolean(pinned)} disabled={!ready || busy}
+                aria-label={pinned ? `Desfijar ${name(pinned)} en ${slotNames[id]}` : `Fijar ${name(itemId)} en ${slotNames[id]}`}
+                title={pinned ? 'Desfijar para el armador' : 'Conservar al armar automáticamente'}
+                onClick={() => onPin(id, pinned ?? itemId)}><Pin size={12} /></button>}
+              </div>
             );
           })}
         </div>
-        <button type="button" className="slot-all" aria-pressed={slot === 0} onClick={() => onSlot(0)}>Todas las ranuras</button>
         {busy && <div className="forge-loading" role="status"><RunningJalato /><span>Calculando…</span></div>}
       </section>
 
-      <section className="forge-panel forge-list" aria-label={view === 'characteristics' ? 'Características del personaje' : view === 'enchantments' ? 'Engarces y sublimaciones' : 'Piezas para la ranura'}>
+      <nav className="forge-tabs workbench-tabs" role="tablist" aria-label="Vistas del constructor">
+        {forgeViews.map(({ id, label, icon: Icon }, index) => (
+          <button key={id} type="button" role="tab" id={`workbench-tab-${id}`} aria-controls="workbench-content" aria-selected={view === id}
+            className="forge-tab" tabIndex={view === id ? 0 : -1} onClick={() => { setHovered(null); onView(id); }}
+            onKeyDown={event => {
+              const count = forgeViews.length;
+              const next = event.key === 'ArrowRight' ? (index + 1) % count
+                : event.key === 'ArrowLeft' ? (index + count - 1) % count
+                  : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : undefined;
+              if (next === undefined) return;
+              event.preventDefault();
+              setHovered(null);
+              onView(forgeViews[next].id);
+              event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#workbench-tab-${forgeViews[next].id}`)?.focus();
+            }}>
+            <Icon size={15} aria-hidden="true" /> {label}
+            {id === 'characteristics' && characteristicsBadge && <small>{characteristicsBadge}</small>}
+            {id === 'enchantments' && enchantmentsBadge && <small>{enchantmentsBadge}</small>}
+          </button>
+        ))}
+      </nav>
+      <div className="workbench-content" data-inspected={Boolean(itemDetail)} id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${view}`}>
+        <div hidden={view !== 'optimizer'}>{optimizerView}</div>
+        {view === 'summary' && summaryView}
+        {view === 'spells' && spellsView}
+        {(view === 'gear' || view === 'characteristics' || view === 'enchantments') && <section className="forge-panel forge-list" aria-label={view === 'characteristics' ? 'Características del personaje' : view === 'enchantments' ? 'Engarces y sublimaciones' : 'Piezas para la ranura'}>
         <header className="forge-head">
-          {onView ? (
-            <div className="forge-tabs" role="tablist" aria-label="Vistas del constructor">
-              <button type="button" role="tab" aria-selected={view === 'gear'} className="forge-tab" onClick={() => onView('gear')}>
-                {slot && view === 'gear' ? slotNames[slot] : 'Equipo'}
-              </button>
-              {characteristicsView && (
-                <button type="button" role="tab" aria-selected={view === 'characteristics'} className="forge-tab" onClick={() => onView('characteristics')}>
-                  Características{characteristicsBadge ? <small>{characteristicsBadge}</small> : null}
-                </button>
-              )}
-              {enchantmentsView && (
-                <button type="button" role="tab" aria-selected={view === 'enchantments'} className="forge-tab" onClick={() => onView('enchantments')}>
-                  Engarces{enchantmentsBadge ? <small>{enchantmentsBadge}</small> : null}
-                </button>
-              )}
-            </div>
-          ) : (
-            <h2>{slot ? slotNames[slot] : 'Todas las ranuras'}</h2>
-          )}
-          {view === 'gear' && <span className="forge-count">{fmt(filtered.length)}</span>}
+          <h2>{view === 'gear' ? slot ? slotNames[slot] : 'Catálogo de equipo' : view === 'characteristics' ? 'Aptitudes' : 'Engarces y sublimaciones'}</h2>
+          {view === 'gear' && <span className="forge-count">{fmt(filtered.length)} resultados</span>}
         </header>
         {view === 'characteristics' && characteristicsView ? characteristicsView
           : view === 'enchantments' && enchantmentsView ? enchantmentsView
@@ -215,26 +287,31 @@ export function EquipmentForge({
               </button>
               <select aria-label="Aporta la estadística" value={filters.stat}
                 onChange={event => setFilters(old => ({ ...old, stat: event.target.value as EquipmentFilters['stat'] }))}>
-                <option value="any">Cualquier estadística</option>
-                <option value="ap">Da PA</option>
-                <option value="mp">Da PM</option>
-                <option value="critical">Da crítico</option>
-                <option value="resistance">Da resistencia</option>
+                {equipmentStatFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <label className="check"><input type="checkbox" checked={ownedOnly} onChange={event => setOwnedOnly(event.target.checked)} /> Solo mi stock</label>
+              {typeOptions.length > 0 && <select aria-label="Tipo de equipo" value={filters.typeId ?? ''}
+                onChange={event => setFilters(old => ({ ...old, typeId: event.target.value ? Number(event.target.value) : undefined }))}>
+                <option value="">Cualquier tipo</option>
+                {typeOptions.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
+              </select>}
+              <select aria-label="Ordenar resultados" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>
+                <option value="level">Cerca de mi nivel</option><option value="highest">Mayor nivel</option><option value="name">Nombre</option>
               </select>
             </div>
             <div className="filter-row" role="group" aria-label="Rareza">
-              {qualities.filter(q => q.id > 0).map(q => (
+              {qualities.map(q => (
                 <button type="button" key={q.id} className="chip rarity-chip" aria-pressed={filters.qualities.includes(q.id)}
                   style={qualityStyle(q.id)} onClick={() => toggleQuality(q.id)}>{q.label}</button>
               ))}
               {activeFilters > 0 && (
-                <button type="button" className="chip clear" onClick={() => setFilters(noEquipmentFilters)}><X size={13} /> Limpiar</button>
+                <button type="button" className="chip clear" onClick={() => { setFilters(noEquipmentFilters); setOwnedOnly(false); setSort('level'); }}><X size={13} /> Limpiar</button>
               )}
             </div>
           </div>
         )}
         <ul className="forge-items" onPointerLeave={() => setHovered(null)}>
-          {filtered.slice(0, 80).map((row, index) => {
+          {filtered.slice(0, limit).map((row, index) => {
             const before = equipped[row.slot] !== undefined && equipped[row.slot] !== row.id ? pieceStats(equipped[row.slot], row.slot) : undefined;
             const isEquipped = equipped[row.slot] === row.id;
             const isInspected = inspected?.id === row.id && inspected.slot === row.slot;
@@ -275,46 +352,16 @@ export function EquipmentForge({
             );
           })}
           {!filtered.length && <li className="forge-empty">No hay piezas con estos filtros.</li>}
-          {filtered.length > 80 && <li className="forge-empty">Se muestran 80 de {fmt(filtered.length)}. Afina con los filtros.</li>}
+          {filtered.length > limit && <li className="forge-empty"><button type="button" className="button secondary compact" onClick={() => setLimits({ rows, count: limit + 40 })}>Mostrar más ({fmt(limit)} de {fmt(filtered.length)})</button></li>}
         </ul>
         </>}
-      </section>
+      </section>}
+      {itemDetail}
+      </div>
 
       <section className="forge-panel forge-sheet" aria-label="Estadísticas del conjunto" aria-live="polite">
         <header className="forge-head"><h2>{focusRow ? 'Vista previa' : 'Conjunto'}</h2></header>
         <CharacterSheetView sheet={sheet} after={afterSheet} />
-        {focusRow && focusPreview && (
-          <div className="sheet-item" style={qualityStyle(focusRow.quality)}>
-            <div className="sheet-item-title">
-              <span className="item-frame"><EquipmentIcon itemId={focusRow.id} slot={focusRow.slot} graphic={graphics.get(focusRow.id)} /></span>
-              <div><strong>{focusRow.name}</strong>
-                <small>{slotNames[focusRow.slot]} · Nv. {focusRow.level}{focusRow.quality !== undefined && ` · ${qualities[focusRow.quality]?.label}`}</small></div>
-            </div>
-            <CharacteristicList value={characteristicsOf(focusRow.id)} />
-            <p className="sheet-replace">
-              {focusPreview.replaced ? <>Sustituye a <b>{name(focusPreview.replaced)}</b></> : equipped[focusRow.slot] === focusRow.id ? 'Equipada ahora' : 'Ranura vacía'}
-            </p>
-            {focusPreview.conflicts.length > 0 && (
-              <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Al equiparla se quita {focusPreview.conflicts
-                .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: en Wakfu no pueden ir juntas.</p>
-            )}
-            {focusPreview.reason === 'level' && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Supera el nivel {level} del conjunto.</p>}
-            {focusPreview.reason === 'unverified' && <p className="sheet-note">El total con esta pieza queda pendiente: revisa sus datos en el catálogo.</p>}
-            {inspected && inspected.id === focusRow.id && inspected.slot === focusRow.slot && (
-              <div className="sheet-actions">
-                {equipped[focusRow.slot] === focusRow.id
-                  ? <>
-                    <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(focusRow.slot)}>Desequipar</button>
-                    {onOpenEnchantments && <button type="button" className="button ghost compact" onClick={() => onOpenEnchantments(focusRow.slot)}>Engarces</button>}
-                  </>
-                  : <button type="button" className="button primary compact" disabled={!ready || busy}
-                    onClick={() => onEquip(focusRow.slot, focusRow.id)}>{focusPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
-                {itemTools(focusRow)}
-              </div>
-            )}
-            {!inspected && <p className="sheet-note">Pulsa la pieza para fijarla o contar copias.</p>}
-          </div>
-        )}
         {!focusRow && <p className="sheet-note">Pasa el ratón por una pieza para compararla.</p>}
       </section>
     </div>

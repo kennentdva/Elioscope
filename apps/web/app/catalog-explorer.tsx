@@ -30,7 +30,7 @@ export function CatalogExplorer({
   const [query, setQuery] = useState('');
   const [slot, setSlot] = useState(0);
   const [rarity, setRarity] = useState<'all' | IndexItem['rarity']>('all');
-  const [maxLevel, setMaxLevel] = useState(workspaceLevel);
+  const [maxLevel, setMaxLevel] = useState<number | null>(null);
   const [prices, setPrices] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -38,7 +38,7 @@ export function CatalogExplorer({
     loadCatalogIndex()
       .then(data => { if (active) setIndex(data); })
       .catch(() => {
-        if (active) setError('No se encontró el índice local del catálogo. Ejecuta pnpm sync:ankama y vuelve a compilar.');
+        if (active) setError('El catálogo local no está disponible. Vuelve a abrir esta sección para reintentar.');
       });
     return () => { active = false; };
   }, []);
@@ -48,12 +48,13 @@ export function CatalogExplorer({
     if (!promotedMap.has(candidate.item_id)) promotedMap.set(candidate.item_id, candidate.option.kamas);
   }
 
-  const normalizedQuery = query.trim().toLocaleLowerCase('es');
+  const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+  const normalizedQuery = normalize(query.trim());
   const matches = (index?.items ?? []).filter(item => {
-    if (item.level > maxLevel) return false;
+    if (maxLevel !== null && item.level > maxLevel) return false;
     if (slot && !item.slot_ids.includes(slot)) return false;
     if (rarity !== 'all' && item.rarity !== rarity) return false;
-    if (normalizedQuery && !item.name.toLocaleLowerCase('es').includes(normalizedQuery)) return false;
+    if (normalizedQuery && !normalize(item.name).includes(normalizedQuery) && String(item.item_id) !== normalizedQuery) return false;
     return true;
   });
 
@@ -92,7 +93,7 @@ export function CatalogExplorer({
           <input
             type="search"
             aria-label="Buscar en catálogo real"
-            placeholder="Buscar equipo real (ej. Jalató, Tofu, Dragocerdo…)"
+            placeholder="Buscar equipo por nombre o ID"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />
@@ -109,6 +110,7 @@ export function CatalogExplorer({
           <option value="relic">Reliquia</option>
           <option value="epic">Épico</option>
         </select>
+        <div className="catalog-level-field">
         <label className="field inline-field">
           <span>Nv. máx.</span>
           <input
@@ -116,13 +118,17 @@ export function CatalogExplorer({
             min={1}
             max={999}
             aria-label="Nivel máximo en explorador"
-            value={maxLevel}
+            placeholder="Sin límite"
+            value={maxLevel ?? ''}
             onChange={event => {
+              if (event.target.value === '') { setMaxLevel(null); return; }
               const n = event.target.valueAsNumber;
               if (Number.isInteger(n)) setMaxLevel(Math.min(999, Math.max(1, n)));
             }}
           />
         </label>
+        <button type="button" className="button ghost compact" onClick={() => setMaxLevel(workspaceLevel)}>Mi nivel</button>
+        </div>
       </div>
 
       {error && <p className="empty" role="alert">{error}</p>}

@@ -32,8 +32,30 @@ import {
   noEquipmentFilters,
   previewEquip,
   equipWith,
+  equipmentEnchantmentsAfterChange,
 } from './builder-logic.ts';
 import { exampleCatalog, initialWorkspace } from './builder-data.ts';
+
+test('changing gear keeps enchantments only on the same piece and slot', () => {
+  const sockets = { sockets: [{ color: 1 as const }] };
+  assert.deepEqual(equipmentEnchantmentsAfterChange({ 1: 42, 2: 43, 9: 44 }, { 1: 55, 9: 44 }, { 1: sockets, 2: sockets, 9: sockets }), { 9: sockets });
+});
+
+test('switching sets preserves a fixed piece from the real index even before catalog review', () => {
+  const fixed = { ...initialWorkspace, activeBuildId: 'fixed', pins: { 9: 14999 } };
+  const other = openBuild(fixed, 'other');
+  assert.deepEqual(openBuild(other, 'fixed').pins, fixed.pins);
+});
+
+test('equipment can be filtered by exact game type and a positive domain or variable resistance', () => {
+  const baseline = { slot: 1, name: 'Arma', level: 150, reviewed: false, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] } };
+  const rows = [
+    { ...baseline, id: 1, equipmentTypeId: 117, characteristics: { random_masteries: [{ value: 25, elements: 2 }] } },
+    { ...baseline, id: 2, equipmentTypeId: 110, characteristics: { mastery_earth: 50, random_resistances: [{ value: 20, elements: 1 }] } },
+  ];
+  assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, typeId: 117, stat: 'mastery_elemental' }).map(row => row.id), [1]);
+  assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, stat: 'resistance' }).map(row => row.id), [2]);
+});
 
 test('the Constructor can select real indexed gear above level 20 without adding it to the solver', async () => {
   const index = JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));

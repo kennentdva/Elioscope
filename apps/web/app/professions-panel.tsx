@@ -19,6 +19,7 @@ import { RunningJalato } from './armory';
 import { OwnedInput, Stat } from './builder-controls';
 import { loadEngine, loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
 import { fmt, formatCount } from './builder-logic';
+import type { MissingBuildItem } from './build-code';
 import {
   PROFESSIONS,
   applyCraftPlanToInventory,
@@ -93,6 +94,7 @@ function JobLevelInput({
 }
 
 export function ProfessionsPanel({
+  craftHandoff,
   jobLevels,
   inventory,
   onSetJobLevel,
@@ -102,6 +104,7 @@ export function ProfessionsPanel({
   onReplaceInventory,
   onStatus,
 }: {
+  craftHandoff?: { title: string; items: MissingBuildItem[] };
   jobLevels: Record<number, number>;
   inventory: Record<number, number>;
   onSetJobLevel: (jobId: number, level: number) => void;
@@ -113,7 +116,7 @@ export function ProfessionsPanel({
 }) {
   const [index, setIndex] = useState<ProfessionsIndex | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [view, setView] = useState<SubView>('opportunities');
+  const [view, setView] = useState<SubView>(craftHandoff ? 'plan' : 'opportunities');
 
   // Stock search & paste
   const [resourceQuery, setResourceQuery] = useState('');
@@ -238,6 +241,16 @@ export function ProfessionsPanel({
       .filter(recipe => recipe.result_id === planItemId)
       .sort((a, b) => Number(a.upgrade) - Number(b.upgrade) || a.level - b.level || a.id - b.id);
   }, [index, planItemId]);
+
+  const craftableIds = useMemo(() => new Set(index?.recipes.map(recipe => recipe.result_id)), [index]);
+
+  function selectPlanItem(itemId: number, quantity = 1) {
+    setPlanItemId(itemId);
+    setPlanQuantity(String(quantity));
+    setPlanRecipeId(null);
+    setBuyOverrides([]);
+    setPlanQuery('');
+  }
 
   useEffect(() => {
     if (!index || planItemId === null) {
@@ -864,6 +877,22 @@ export function ProfessionsPanel({
 
           {view === 'plan' && (
             <div className="section-stack">
+              {craftHandoff && (
+                <section aria-label="Faltantes del conjunto" className="section-stack">
+                  <h3>Faltantes de {craftHandoff.title || 'tu conjunto'}</h3>
+                  <p className="hint">Elige una pieza para calcular sus ingredientes con tu stock actual.</p>
+                  <ul>
+                    {craftHandoff.items.map(({ itemId, quantity }) => (
+                      <li key={itemId}>
+                        {quantity} × {itemMap.get(itemId)?.name ?? `Objeto ${itemId}`}{' '}
+                        {craftableIds.has(itemId)
+                          ? <button type="button" className="button secondary compact" onClick={() => selectPlanItem(itemId, quantity)}>Planificar</button>
+                          : <small>Sin receta en el catálogo</small>}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <div className="resource-add-row">
                 <label className="search">
                   <Search size={16} />
@@ -899,12 +928,7 @@ export function ProfessionsPanel({
                       <button
                         type="button"
                         className="button secondary compact"
-                        onClick={() => {
-                          setPlanItemId(item.id);
-                          setPlanRecipeId(null);
-                          setBuyOverrides([]);
-                          setPlanQuery('');
-                        }}
+                        onClick={() => selectPlanItem(item.id, Number(planQuantity) || 1)}
                       >
                         Elegir
                       </button>
@@ -971,7 +995,9 @@ export function ProfessionsPanel({
                         })}
                       </ol>
                     ) : (
-                      <p className="empty">Ya tienes todas las unidades necesarias en tu inventario.</p>
+                      <p className="empty">{planResult.missing.length
+                        ? 'El objeto pendiente aparece en la lista de faltantes. Selecciona una variante de receta si está disponible.'
+                        : 'Ya tienes todas las unidades necesarias en tu inventario.'}</p>
                     )}
                   </div>
 

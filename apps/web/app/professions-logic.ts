@@ -597,6 +597,11 @@ export function planCraftWithEngine(
   const positiveInventory = Object.fromEntries(
     Object.entries(inventory).filter(([, qty]) => Number.isInteger(qty) && qty > 0),
   );
+  const targetRecipes = index.recipes.filter(recipe => recipe.result_id === targetItemId);
+  const onlyRecipe = targetRecipes.length === 1 ? targetRecipes[0] : undefined;
+  const choices = onlyRecipe?.upgrade && !Object.hasOwn(recipeChoices, targetItemId)
+    ? { ...recipeChoices, [targetItemId]: onlyRecipe.id }
+    : recipeChoices;
   const payload = {
     recipes: index.recipes.map(recipe => ({
       id: recipe.id,
@@ -609,7 +614,7 @@ export function planCraftWithEngine(
     targets: [{ item_id: targetItemId, quantity }],
     inventory: positiveInventory,
     buy: buyIds,
-    recipe_choices: recipeChoices,
+    recipe_choices: choices,
   };
   const raw = JSON.parse(engine.planCraft(JSON.stringify(payload))) as {
     steps: { recipe_id: number; item_id: number; job_id: number; level: number; batches: number; produced: number }[];

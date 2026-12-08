@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, genericClass, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
   type ClassRole, type ForgeForm, type ForgeResult,
 } from './set-forge-logic.ts';
 import { typicalPoints } from './characteristics-logic.ts';
@@ -222,4 +222,25 @@ test('a nation sword in a set needs its nation ring', () => {
   assert.deepEqual(missingNationRings([26494, 1]), [{ sword: 26494, ring: 26575 }]);
   assert.deepEqual(missingNationRings([26494, 26575]), []);
   assert.deepEqual(missingNationRings([26593]), [], 'Espada eterna has no ring');
+});
+
+test('the optimizer refuses an unavailable, overlevel or incompatible fixed piece', () => {
+  const piece = { item_id: 42, name: 'Fija', level: 100, slot_ids: [1], blocked_slots: [2], characteristics: { ap: 1 } };
+  const shield = { ...piece, item_id: 43, name: 'Escudo', slot_ids: [2], blocked_slots: [] };
+  const index = { items: [piece, shield] } as unknown as Parameters<typeof buildForgeRequest>[1];
+  const options = { level: 170, aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 } };
+  assert.throws(() => buildForgeRequest(defaultForm, index, { ...options, pinned: { 1: 999 } }), /catálogo/);
+  assert.throws(() => buildForgeRequest(defaultForm, index, { ...options, level: 90, pinned: { 1: 42 } }), /nivel/);
+  assert.throws(() => buildForgeRequest(defaultForm, index, { ...options, pinned: { 1: 42, 2: 43 } }), /incompatibles/);
+  assert.deepEqual(buildForgeRequest(defaultForm, index, { ...options, pinned: { 1: 42 } }).pinned, { 1: 42 });
+});
+
+test('a class without public builds gets generic roles from the typical values', async () => {
+  const templates = JSON.parse(await readFile(new URL('./class-templates.json', import.meta.url), 'utf8'));
+  const generic = genericClass(templates.typical, 20, 'Belíade');
+  assert.deepEqual(generic.roles.map(r => r.role), ['damage', 'healing', 'defensive', 'support']);
+  const tank = generic.roles.find(r => r.role === 'defensive')!;
+  assert.ok(tank.targets.every(t => t.ap >= 7 && t.mp >= 3 && t.critical === 0));
+  const form = applyTemplate(defaultForm, tank, 170);
+  assert.equal(form.priorities[0], 'resistance');
 });

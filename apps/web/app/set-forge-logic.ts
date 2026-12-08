@@ -148,7 +148,21 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
   inventory?: Record<number, number>; prices?: Map<number, number>;
 }) {
   const owned = (id: number) => (options.inventory?.[id] ?? 0) > 0;
-  const pinnedIds = new Set(Object.values(options.pinned ?? {}));
+  const fixed = Object.entries(options.pinned ?? {}).map(([slot, id]) => {
+    const position = Number(slot);
+    const item = index.items.find(entry => entry.item_id === id && entry.slot_ids.includes(position));
+    if (!item?.characteristics) throw new Error(`La pieza fijada ${id} no está disponible en esa ranura del catálogo.`);
+    if (item.level > options.level) throw new Error(`${item.name} está fijada y requiere nivel ${item.level}.`);
+    if (form.onlyOwned && !owned(id)) throw new Error(`${item.name} está fijada y no figura en tu inventario.`);
+    return { position, item };
+  });
+  for (const [at, { position, item }] of fixed.entries()) {
+    const conflict = fixed.slice(0, at).find(other => other.item.name === item.name
+      || item.blocked_slots.includes(other.position) || other.item.blocked_slots.includes(position)
+      || ((item.rarity === 'epic' || item.rarity === 'relic') && item.rarity === other.item.rarity));
+    if (conflict) throw new Error(`Piezas fijadas incompatibles: ${conflict.item.name} y ${item.name}.`);
+  }
+  const pinnedIds = new Set(fixed.map(({ item }) => item.item_id));
   if (form.onlyOwned && !index.items.some(item => owned(item.item_id))) {
     throw new Error('No tienes piezas anotadas todavía: pulsa una pieza en la lista de equipamiento y cuenta tus copias.');
   }
@@ -313,6 +327,27 @@ export function typicalAt(templates: ClassTemplates, level: number) {
 }
 
 /** Fills the form from what players of this class and role usually build at about this level. */
+/**
+ * A class with no public builds yet (the newest one): its roles start from what all
+ * classes typically reach at each level, and the player adjusts from there.
+ */
+export function genericClass(typical: Typical[], id: number, name: string): ClassTemplates['classes'][number] {
+  const row = (level: number, critical: number | null, range: number) => {
+    const at = typical.reduce((best, r) => Math.abs(r.level - level) < Math.abs(best.level - level) ? r : best, typical[0]);
+    return { level, ap: Math.round(at.ap), mp: Math.round(at.mp), range, wp: Math.round(at.wp), critical: critical ?? Math.round(at.critical) };
+  };
+  const targets = (critical: number | null, range: number) => [140, 200, 230].map(level => row(level, critical, range));
+  return {
+    id, name,
+    roles: [
+      { role: 'damage', builds: 0, reach: 'melee', extras: [], elements: 2, targets: targets(null, 0) },
+      { role: 'healing', builds: 0, reach: 'distance', extras: ['mastery_heal'], elements: 2, targets: targets(null, 0) },
+      { role: 'defensive', builds: 0, reach: 'melee', extras: [], elements: 1, targets: targets(0, 0) },
+      { role: 'support', builds: 0, reach: 'distance', extras: [], elements: 2, targets: targets(null, 0) },
+    ],
+  };
+}
+
 export function applyTemplate(form: ForgeForm, role: ClassRole, level: number): ForgeForm {
   const targets = role.targets.reduce((best, row) => Math.abs(row.level - level) < Math.abs(best.level - level) ? row : best, role.targets[0]);
   return {

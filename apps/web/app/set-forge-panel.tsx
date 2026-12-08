@@ -1,31 +1,41 @@
 'use client';
 
 import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, SlidersHorizontal, Undo2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
-import { slotNames, type CatalogIndex, type Characteristics, type DungeonEntry, type IndexItem, type PlayRole } from './builder-data';
+import { slotNames, type CatalogIndex, type Characteristics, type DungeonEntry, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSummary, typicalPoints, type Points } from './characteristics-logic';
 import { enchantmentSummaryBonus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
 import { CommunityBox } from './community-box';
+import { BREED_NAMES } from './wakfu-icons';
 import {
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
+  applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
   missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
 
-const templates = templatesData as ClassTemplates;
+const fileTemplates = templatesData as ClassTemplates;
+// Classes without public builds yet (Belíade) get roles built from the typical values of all classes.
+const newClasses = [{ id: 20, name: BREED_NAMES[20] }];
+const templates: ClassTemplates = {
+  ...fileTemplates,
+  classes: [
+    ...fileTemplates.classes,
+    ...newClasses.filter(c => !fileTemplates.classes.some(e => e.id === c.id)).map(c => genericClass(fileTemplates.typical, c.id, c.name)),
+  ],
+};
 const formKey = 'elioscope-forge-form';
 
 /** Elements the player last chose in the forge, so the sheet places random masteries there. */
 export function savedForgeElements(): number[] {
   try {
     const elements = JSON.parse(localStorage.getItem(formKey) ?? 'null')?.form?.elements;
-    return Array.isArray(elements) ? elements.filter((e: unknown) => Number.isInteger(e) && (e as number) >= 0 && (e as number) <= 3) : [];
-  } catch { return []; }
+    return Array.isArray(elements) ? elements.filter((e: unknown) => Number.isInteger(e) && (e as number) >= 0 && (e as number) <= 3) : defaultForm.elements;
+  } catch { return defaultForm.elements; }
 }
 const pricesKey = 'elioscope-forge-prices';
 const elementColors = ['#e9672f', '#3cb4f6', '#7fb72a', '#b07cff'];
@@ -78,7 +88,8 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, identity, onIdentity, journal, onElements }: {
+export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, journal, elements, onElements }: {
+  buildId: string;
   index: CatalogIndex | null;
   level: number;
   points: Points;
@@ -92,33 +103,39 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
   equipped: Record<number, number>;
   name: (id: number) => string;
   graphics: Map<number, number | undefined>;
-  onEquipSet: (equipped: Record<number, number>) => void;
+  enchantments: Record<number, PieceEnchantment>;
+  onEquipSet: (equipped: Record<number, number>, restore?: Record<number, PieceEnchantment>) => Promise<void>;
   inventory: Record<number, number>;
   prices: Map<number, number>;
   /** Pieces read from the game: counted as owned. */
   onInventory: (ids: number[]) => void;
   onSaveAsSet: (equipped: Record<number, number>, title: string) => void;
+  onSendMissing: (equipped: Record<number, number>, title: string) => void;
   identity: { job?: number; roles?: PlayRole[] };
   onIdentity: (job: number | undefined, roles: PlayRole[]) => void;
   journal: DungeonEntry[];
-  onElements?: (elements: number[]) => void;
+  elements?: number[];
+  onElements: (elements: number[]) => void;
 }) {
-  const [form, setForm] = useState<ForgeForm>(defaultForm);
-  const [job, setJob] = useState<number | ''>('');
+  const [settings, setForm] = useState<ForgeForm>(defaultForm);
+  const form = elements ? { ...settings, elements } : settings;
+  const job = identity.job ?? '';
   const [role, setRole] = useState<Role>('damage');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ proposals: ForgeProposal[]; ms: number; form: ForgeForm } | null>(null);
-  const [undo, setUndo] = useState<Record<number, number> | null>(null);
+  const [result, setResult] = useState<{ proposals: ForgeProposal[]; form: ForgeForm; inputs: string } | null>(null);
+  const [undo, setUndo] = useState<{ pieces: Record<number, number>; enchantments: Record<number, PieceEnchantment> } | null>(null);
+  const [applying, setApplying] = useState(false);
+  const proposalsHeading = useRef<HTMLHeadingElement>(null);
   const [loaded, setLoaded] = useState(false);
   /** Prices the player typed for pieces nobody had priced; they win over everything else. */
   const [typedPrices, setTypedPrices] = useState<Record<number, number>>({});
+  const preferencesKey = `${formKey}:${buildId}`;
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(formKey) ?? 'null');
+      const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? localStorage.getItem(formKey) ?? 'null');
       if (saved && typeof saved === 'object') setForm({ ...defaultForm, ...saved.form, targets: { ...defaultForm.targets, ...saved.form?.targets }, bonus: { ...defaultForm.bonus, ...saved.form?.bonus } });
-      if (saved?.job) setJob(saved.job);
       if (saved?.role) setRole(saved.role);
     } catch { /* a broken saved form starts fresh */ }
     try {
@@ -126,13 +143,11 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
       if (typed && typeof typed === 'object') setTypedPrices(Object.fromEntries(Object.entries(typed).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Number(v)])));
     } catch { /* ignore */ }
     setLoaded(true);
-  }, []);
+  }, [preferencesKey]);
   useEffect(() => {
     // Only after reading: saving first would overwrite the stored form with the defaults.
-    if (loaded) localStorage.setItem(formKey, JSON.stringify({ form, job, role }));
-  }, [loaded, form, job, role]);
-
-  useEffect(() => { if (loaded) onElements?.(form.elements); }, [loaded, form.elements, onElements]);
+    if (loaded) localStorage.setItem(preferencesKey, JSON.stringify({ form: settings, role }));
+  }, [loaded, preferencesKey, settings, role]);
 
   const byId = useMemo(() => new Map<number, IndexItem>((index?.items ?? []).map(item => [item.item_id, item])), [index]);
   const jobTemplates = templates.classes.find(entry => entry.id === job);
@@ -148,6 +163,15 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
   const hpPercent = charBonus.hp_percent ?? 0;
   const base = baseCharacter(level, aptitudes, shown.bonus, clampedPoints);
   const allPrices = useMemo(() => new Map([...prices, ...Object.entries(typedPrices).map(([id, kamas]) => [Number(id), kamas] as const)]), [prices, typedPrices]);
+  const inputs = JSON.stringify([form, clampedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]);
+  const stale = result !== null && result.inputs !== inputs;
+  useEffect(() => {
+    const heading = proposalsHeading.current;
+    if (result && !running && !stale && heading && heading.offsetParent !== null) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'nearest' });
+    }
+  }, [result, running, stale]);
   function typePrice(id: number, kamas: number | null) {
     setTypedPrices(before => {
       const next = { ...before };
@@ -163,7 +187,10 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
     ], shown, baseCharacter(level, aptitudes, undefined, clampedPoints), hpPercent)
     : null;
 
-  const patch = (next: Partial<ForgeForm>) => setForm(value => ({ ...value, ...next }));
+  const patch = ({ elements: nextElements, ...next }: Partial<ForgeForm>) => {
+    if (nextElements) onElements(nextElements);
+    setForm(value => ({ ...value, ...next }));
+  };
   const target = (key: keyof ForgeForm['targets'], value: number | null) => patch({ targets: { ...form.targets, [key]: value ?? 0 } });
 
   function useTemplate(nextJob: number | '', nextRole: Role) {
@@ -171,7 +198,10 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
     const template = entry?.roles.find(r => r.role === nextRole) ?? entry?.roles[0];
     if (!template) return;
     if (template.role !== nextRole) setRole(template.role);
-    setForm(value => applyTemplate(value, template, level));
+    const next = applyTemplate(form, template, level);
+    const { elements: chosen, ...preferences } = next;
+    setForm(value => ({ ...value, ...preferences }));
+    onElements(chosen);
     // Fill typical characteristics when none are set or they are still an untouched role preset.
     if (isPresetPoints(points, level)) {
       onPoints(typicalPoints(level, { role: template.role, reach: template.reach, extras: template.extras }));
@@ -181,9 +211,7 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
         : template.role === 'healing' ? 'heal'
         : template.role === 'support' ? 'support'
         : template.reach === 'distance' ? 'dmg_distance' : 'dmg_melee';
-      if (!identity.job || identity.job === nextJob) {
-        onIdentity(nextJob, identity.roles?.length ? identity.roles : [mappedRole]);
-      }
+      onIdentity(nextJob, identity.job === nextJob && identity.roles?.length ? identity.roles : [mappedRole]);
     }
   }
 
@@ -193,9 +221,10 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
     setError('');
     try {
       const request = buildForgeRequest(form, index, { level, aptitudes, points: clampedPoints, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
-      const started = performance.now();
       const answer = await forgeInWorker(request);
-      setResult({ proposals: answer.proposals, ms: performance.now() - started, form });
+      const proposals = answer.proposals.filter(proposal => Object.entries(request.pinned).every(([slot, id]) =>
+        proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
+      setResult({ proposals, form, inputs });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -204,9 +233,17 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
   }
 
   const piecesOf = (proposal: ForgeProposal) => Object.fromEntries(proposal.items.map(item => [item.slot, item.item_id]));
-  function equipProposal(proposal: ForgeProposal) {
-    setUndo(equipped);
-    onEquipSet(piecesOf(proposal));
+  async function applySet(pieces: Record<number, number>, restore = false) {
+    setApplying(true);
+    setError('');
+    try {
+      await onEquipSet(pieces, restore ? undo?.enchantments : undefined);
+      setUndo(restore ? null : { pieces: equipped, enchantments });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setApplying(false);
+    }
   }
 
   const unused = (Object.keys(priorityNames) as Priority[]).filter(p => !form.priorities.includes(p));
@@ -214,17 +251,21 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
   return (
     <section className="panel set-forge" aria-label="Armar set desde cero">
       <div className="set-forge-head">
-        <h2>Armar set desde cero</h2>
-        <p>{fmt(index?.items.length ?? 0)} piezas. Los valores son los de la ficha del juego: base, características, equipo, engarces y sublimaciones.</p>
+        <h2>Armador automático</h2>
+        <p>{index ? `${fmt(index.items.length)} piezas en el catálogo` : 'Cargando catálogo…'} · {Object.keys(pins).length} fijadas</p>
+      </div>
+      <div className="workbench-quick-goals" role="group" aria-label="Objetivos rápidos">
+        <NumberField label="PA objetivo" value={form.targets.ap} max={30} change={v => target('ap', v)} />
+        <NumberField label="PM objetivo" value={form.targets.mp} max={20} change={v => target('mp', v)} />
+        <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
       </div>
 
       <div className="forge-quick">
         <label className="field compact-field"><span>Clase</span>
           <select value={job} onChange={event => {
             const next = event.target.value ? Number(event.target.value) : '';
-            setJob(next);
-            useTemplate(next, role);
-            if (next && !identity.job) onIdentity(next, identity.roles ?? []);
+            if (next) useTemplate(next, role);
+            else onIdentity(undefined, []);
           }}>
             <option value="">Elegir…</option>
             {templates.classes.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
@@ -251,7 +292,7 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
       </div>
       {roleTemplate && (
         <small className="hint">
-          Plantilla: media de {fmt(roleTemplate.builds)} builds de {jobTemplates?.name} ({roleNames[role].toLowerCase()}).
+          {roleTemplate.builds > 0 ? `Plantilla: media de ${fmt(roleTemplate.builds)} builds de ${jobTemplates?.name} (${roleNames[role].toLowerCase()}).` : `${jobTemplates?.name} es nueva y aún no hay builds públicos: la plantilla parte de los valores típicos de todas las clases; ajústala a tu build.`}
           {!isPresetPoints(points, level) && (
             <> · <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate.role, reach: roleTemplate.reach, extras: roleTemplate.extras }))}>Aplicar reparto típico de {roleNames[role].toLowerCase()}</button></>
           )}
@@ -290,8 +331,6 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
         <fieldset>
           <legend>Mínimos en la ficha</legend>
           <div className="mini-grid">
-            <NumberField label="PA" value={form.targets.ap} max={30} change={v => target('ap', v)} />
-            <NumberField label="PM" value={form.targets.mp} max={20} change={v => target('mp', v)} />
             <NumberField label="Alcance" value={form.targets.range} max={10} change={v => target('range', v)} />
             <NumberField label="PW" value={form.targets.wp} max={30} change={v => target('wp', v)} />
             <NumberField label="Crít. %" value={form.targets.critical} max={100} change={v => target('critical', v)} />
@@ -349,7 +388,6 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
           )}
           <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
           <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
-          <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
           <label className="field compact-field">
             <span>Rareza máxima</span>
             <select aria-label="Rareza máxima" value={form.maxQuality ?? ''} onChange={event => patch({ maxQuality: event.target.value === '' ? null : Number(event.target.value) })}>
@@ -372,14 +410,17 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
       </div>
       {error && <p className="callout" role="alert">{error}</p>}
       {undo && (
-        <p className="notice forge-undo" role="status">Set equipado. <button type="button" className="button ghost compact" onClick={() => { onEquipSet(undo); setUndo(null); }}><Undo2 size={14} /> Deshacer</button></p>
+        <p className="notice forge-undo" role="status">Set equipado. <button type="button" className="button ghost compact" disabled={applying} onClick={() => void applySet(undo.pieces, true)}><Undo2 size={14} /> Deshacer</button></p>
       )}
 
       {result && (
         <div className="forge-proposals">
+          <h3 ref={proposalsHeading} tabIndex={-1} className="workbench-proposals-heading">Propuestas ({result.proposals.length})</h3>
+          {stale && <p className="notice" role="status">Los ajustes cambiaron. Vuelve a armar el set para aplicar una propuesta.</p>}
           {result.proposals.length === 0 && <p className="notice">No hay piezas de tu nivel para estas condiciones.</p>}
           {result.proposals.map((proposal, position) => {
             const sheet = setSheet(proposal.items.map(item => byId.get(item.item_id)), result.form, base, hpPercent);
+            const missingRings = missingNationRings(proposal.items.map(item => item.item_id));
             return (
               <article key={position} className={`forge-proposal style-${proposal.style}`}>
                 <header>
@@ -388,6 +429,7 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
                 </header>
                 <SheetLine sheet={sheet} current={current} />
                 <p className="forge-cost">{costLine(proposal)}</p>
+                {result.form.budget !== null && proposal.unpriced_pieces > 0 && <p className="sheet-note">Presupuesto pendiente de confirmar: faltan precios.</p>}
                 {proposal.shortfalls.map((shortfall, n) => (
                   <p key={n} className={shortfall.impossible ? 'sheet-warning' : 'sheet-note'}><AlertTriangle size={13} /> {describeShortfall(shortfall)}</p>
                 ))}
@@ -409,10 +451,11 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
                   })}
                 </ul>
                 <footer>
-                  <button type="button" className="button primary compact" onClick={() => equipProposal(proposal)}>Equipar este set</button>
-                  <button type="button" className="button secondary compact" title="Crea un conjunto nuevo con estas piezas y deja el actual como está"
+                  <button type="button" className="button primary compact" disabled={applying || stale || running || missingRings.length > 0} onClick={() => void applySet(piecesOf(proposal))}>Equipar este set</button>
+                  <button type="button" className="button secondary compact" disabled={stale || running} title="Crea un conjunto nuevo con estas piezas y deja el actual como está"
                     onClick={() => onSaveAsSet(piecesOf(proposal), `${styleNames[proposal.style].title} · Nv. ${level}`)}><CopyPlus size={14} /> Guardar como conjunto nuevo</button>
-                  {missingNationRings(proposal.items.map(item => item.item_id)).map(({ sword, ring }) => (
+                  <button type="button" className="button secondary compact" onClick={() => onSendMissing(piecesOf(proposal), `${styleNames[proposal.style].title} · Nv. ${level}`)}>Enviar faltantes a Oficios</button>
+                  {missingRings.map(({ sword, ring }) => (
                 <p key={sword} className="sheet-warning"><AlertTriangle size={13} /> {byId.get(sword)?.name ?? 'El arma de nación'} no se puede portar sin {byId.get(ring)?.name ?? 'su anillo de nación'}: añádelo a mano o fíjalo.</p>
               ))}
               {proposal.unverified_pieces > 0 && <small>Revisa en el juego las condiciones de {proposal.unverified_pieces} piezas.</small>}
@@ -420,12 +463,11 @@ export function SetForgePanel({ index, level, points, onPoints, onOpenCharacteri
               </article>
             );
           })}
-          <small className="hint">{fmt(Math.round(result.ms))} ms.</small>
         </div>
       )}
       <CommunityBox level={level} job={identity.job} roles={identity.roles} onIdentity={onIdentity} equipped={equipped}
-        forged={(result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
-        onEquipSet={next => { setUndo(equipped); onEquipSet(next); }} />
+        forged={(stale ? [] : result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
+        onEquipSet={next => { if (!applying) void applySet(next); }} />
 
       <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
         onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />

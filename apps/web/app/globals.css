@@ -123,7 +123,10 @@ input::placeholder { color: var(--muted); }
 .section-stack { display: grid; gap: 16px; }
 .market-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
 .explorer-note, .log-note { margin: 0 16px 12px; }
-.explorer-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(130px, 170px) minmax(130px, 160px) minmax(90px, 110px); gap: 9px; padding: 0 16px 14px; align-items: end; }
+.explorer-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(130px, 170px) minmax(130px, 160px) minmax(165px, 195px); gap: 9px; padding: 0 16px 14px; align-items: end; }
+.catalog-level-field { display: flex; align-items: end; gap: 6px; min-width: 0; }
+.catalog-level-field .field { flex: 1; }
+.catalog-level-field input { width: 100%; }
 .explorer-filters select { width: 100%; min-height: 39px; padding: 8px 10px; font-size: .8rem; }
 .inline-field span { font-size: .72rem; }
 .explorer-item { flex-wrap: wrap; }
@@ -949,6 +952,15 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .app-shell .tab { position: relative; min-height: 32px; padding: 6px 9px; }
 .app-shell .tab:hover:not(.active) { background: rgba(255, 255, 255, .05); }
 .app-shell .tabs .tab-badge { position: absolute; top: -5px; right: -6px; padding: 0 4px; font-size: .6rem; line-height: 14px; background: var(--raised); border: 1px solid var(--line); }
+.app-tab-label { display: none; white-space: nowrap; }
+@media (min-width: 880px) {
+  .app-shell:not(.framed) .topbar .app-tab-label { display: inline; }
+  .app-shell:not(.framed) .topbar .panel-title { display: none; }
+}
+@media (min-width: 1050px) {
+  .app-shell.framed .topbar .app-tab-label { display: inline; }
+  .app-shell.framed .topbar .panel-title { display: none; }
+}
 .theme-picker select { min-height: 32px; }
 .app-shell .icon-button { width: 32px; height: 32px; }
 .app-shell .storage { margin-left: 4px; }

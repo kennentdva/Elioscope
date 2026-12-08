@@ -50,6 +50,7 @@ import {
   type IndexItem,
   type MarketItem,
   type Movement,
+  type PieceEnchantment,
   type Trade,
   type TradeCorrection,
   type Stats,
@@ -85,6 +86,7 @@ import {
   summarizeEquippedSet,
   previewEquip,
   equipWith,
+  equipmentEnchantmentsAfterChange,
 } from './builder-logic';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
@@ -94,6 +96,7 @@ import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
 import { characterSheet } from './character-sheet-logic';
+import { CharacterSheetView } from './character-sheet';
 import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } from './characteristics-logic';
 import { CharacteristicsPanel } from './characteristics-panel';
 import { countEnchantedSlots, setEnchantmentCharacteristics } from './enchantments-logic';
@@ -101,6 +104,9 @@ import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
+import { decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
+import { ForgeSpells } from './forge-spells';
+import { normalizeBuildDeck } from './build-deck';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -146,6 +152,10 @@ export default function Builder() {
   const [storage, setStorage] = useState('Abriendo espacio local');
   const [newBuild, setNewBuild] = useState('');
   const [switchingBuild, setSwitchingBuild] = useState(false);
+  const [buildCode, setBuildCode] = useState('');
+  const [copiedBuildCode, setCopiedBuildCode] = useState('');
+  const [comparisonId, setComparisonId] = useState('');
+  const [craftHandoff, setCraftHandoff] = useState<{ title: string; items: MissingBuildItem[] }>();
   const [result, setResult] = useState<BuildResult | null>(null);
   const [resistance, setResistance] = useState(0);
   const [ledger, setLedger] = useState<LedgerTotals>({ purchaseKamas: 0, setSpent: 0, salesKamas: 0, saleUnits: 0 });
@@ -155,6 +165,7 @@ export default function Builder() {
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
+  const [equipConfirm, setEquipConfirm] = useState<{ buildId: string; itemId: number; slot: number; conflicts: { slot: number; item_id: number }[] } | null>(null);
   const [forgeElements, setForgeElements] = useState<number[]>([]);
   useEffect(() => setForgeElements(savedForgeElements()), []);
   const [equipmentIndex, setEquipmentIndex] = useState<CatalogIndex | null>(null);
@@ -427,7 +438,7 @@ export default function Builder() {
       if (id) setSlot(id);
       return;
     }
-    if (forgeView === 'characteristics') setForgeView('gear');
+    if (forgeView !== 'gear') setForgeView('gear');
     setSlot(slot === id ? 0 : id);
     setSearch('');
   }
@@ -466,6 +477,7 @@ export default function Builder() {
   const equipmentMaxLevel = useMemo(() => (equipmentIndex?.items ?? []).reduce((max, item) => Math.max(max, item.level), 0), [equipmentIndex]);
   const uniqueItems = [...new Map(catalog.candidates.map(item => [item.item_id, item])).values()];
   const equipped = workspace.equipped ?? {};
+  const elementsForSet = workspace.elements ?? forgeElements;
   const savedProposal = workspace.savedProposal;
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
   // Pieces whose equip conditions a person checked (the reviewed catalog).
@@ -482,6 +494,16 @@ export default function Builder() {
     [equipped, workspace.enchantments, itemsMetaById],
   );
   const enchantedSlotsCount = useMemo(() => countEnchantedSlots(equipped, workspace.enchantments), [equipped, workspace.enchantments]);
+  const sheetForPlan = (pieces: Record<number, number>, enchantments: Workspace['enchantments'], level: number, points?: Points, elements?: number[]) => characterSheet([
+    ...Object.values(pieces).map(id => characteristicsById.get(id)),
+    ...setEnchantmentCharacteristics(pieces, enchantments, id => itemsMetaById.get(id)),
+  ], level, points ?? {}, elements ?? forgeElements);
+  const sheetForEquipment = (pieces: Record<number, number>) => sheetForPlan(pieces,
+    equipmentEnchantmentsAfterChange(equipped, pieces, workspace.enchantments), workspace.level, workspace.points, elementsForSet);
+  const variant = forgeView === 'summary' && comparisonId && Object.hasOwn(workspace.savedBuilds ?? {}, comparisonId)
+    ? workspace.savedBuilds?.[comparisonId] : undefined;
+  const variantPieces = variant?.equipped ?? {};
+  const changedSlots = variant ? Object.keys(slotNames).map(Number).filter(position => equipped[position] !== variantPieces[position]) : [];
   const indexStats = useMemo(() => {
     const stats = new Map<string, Stats>();
     for (const item of equipmentIndex?.items ?? []) for (const position of item.slot_ids) stats.set(`${item.item_id}:${position}`, item.stats);
@@ -585,15 +607,43 @@ export default function Builder() {
       const next = { ...current.equipped };
       if (itemId === undefined) delete next[position];
       else next[position] = itemId;
-      return { ...current, equipped: next };
+      return { ...current, equipped: next, enchantments: equipmentEnchantmentsAfterChange(current.equipped ?? {}, next, current.enchantments) };
     });
   }
 
-  /** Equips like Wakfu does: whatever can't stay with the new piece comes off, and says so. */
   function equipPiece(position: number, itemId: number) {
     const { conflicts } = previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, itemId);
-    update(current => ({ ...current, equipped: equipWith(current.equipped ?? {}, position, itemId, conflicts) }));
-    if (conflicts.length) setMessage(`Se quitó ${conflicts.map(c => name(c.item_id)).join(' y ')} para equipar ${name(itemId)}.`);
+    if (conflicts.length) setEquipConfirm({ buildId: activeBuildId, slot: position, itemId, conflicts });
+    else void applyEquipment(position, itemId, []);
+  }
+
+  async function applyEquipment(position: number, itemId: number, confirmed: { slot: number; item_id: number }[]) {
+    try {
+      await updateAsync(current => {
+        const { conflicts } = previewEquip(current, current.catalog ?? emptyCatalog, equipmentIndex, position, itemId);
+        if (conflicts.length !== confirmed.length || conflicts.some((other, i) => other.slot !== confirmed[i]?.slot || other.item_id !== confirmed[i]?.item_id)) {
+          throw new Error('El equipo cambió. Revisa los conflictos antes de volver a equipar.');
+        }
+        const equipped = equipWith(current.equipped ?? {}, position, itemId, conflicts);
+        return { ...current, equipped, enchantments: equipmentEnchantmentsAfterChange(current.equipped ?? {}, equipped, current.enchantments) };
+      });
+      if (confirmed.length) setMessage(`${name(itemId)} equipada. Se retiró ${confirmed.map(item => name(item.item_id)).join(', ')}.`);
+    } catch (error) {
+      setMessage(errorText(error));
+    }
+  }
+
+  function toggleForgePin(position: number, id: number) {
+    update(current => {
+      const pins = { ...current.pins };
+      if (pins[position] === id) delete pins[position];
+      else pins[position] = id;
+      return { ...current, pins, excluded: current.excluded.filter(item => item !== id) };
+    });
+  }
+
+  function setBuildIdentity(job: number | undefined, roles: Workspace['roles']) {
+    update(current => ({ ...current, job, roles, deck: current.job === job ? current.deck : undefined }));
   }
 
   async function importCatalog(event: ChangeEvent<HTMLInputElement>) {
@@ -925,6 +975,53 @@ export default function Builder() {
     void goShell('panel');
   };
 
+  function sendMissingToProfessions(pieces: Record<number, number>, title: string) {
+    const items = missingBuildItems(pieces, workspace.inventory);
+    if (!items.length) {
+      setMessage('Tienes todas las piezas en el inventario de Elioscope.');
+      return;
+    }
+    setCraftHandoff({ title, items });
+    setTab('professions');
+  }
+
+  async function copySetCode() {
+    const code = encodeBuild({
+      job: workspace.job, roles: workspace.roles ?? [], level: workspace.level,
+      pieces: workspace.equipped ?? {}, points: workspace.points ?? {}, enchantments: workspace.enchantments ?? {},
+      deck: workspace.deck, pins: workspace.pins, elements: workspace.elements,
+    });
+    setCopiedBuildCode(code);
+    try {
+      await navigator.clipboard.writeText(code);
+      setMessage('Código de conjunto copiado.');
+    } catch {
+      setMessage('Copia el código desde el campo «Código para compartir».');
+    }
+  }
+
+  async function pasteSetCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const build = decodeBuild(buildCode);
+    if (!build) {
+      setMessage('El código de conjunto es inválido o usa un formato desconocido.');
+      return;
+    }
+    setSwitchingBuild(true);
+    try {
+      const id = crypto.randomUUID();
+      await persist(current => importBuild(current, id, build));
+      setBuildCode('');
+      setForgeView('gear');
+      const unknown = equipmentIndex && Object.values(build.pieces).filter(itemId => !equipmentIndex.items.some(item => item.item_id === itemId));
+      setMessage(`Conjunto importado como copia local.${unknown?.length ? ` ${unknown.length} piezas no figuran en tu catálogo actual.` : ''}`);
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setSwitchingBuild(false);
+    }
+  }
+
   if (desktop && shellMode !== 'panel') {
     return (
       <div className="shell-compact" data-theme={palette}>
@@ -992,6 +1089,7 @@ export default function Builder() {
                 onClick={() => setTab(section.id as Tab)}
               >
                 {section.icon}
+                <span className="app-tab-label" aria-hidden="true">{section.label}</span>
                 {section.badge ? <span className="tab-badge">{section.badge}</span> : null}
               </button>
             ))}
@@ -1047,7 +1145,7 @@ export default function Builder() {
         </div>
       </header>
 
-      <main className="page">
+      <main className={`page${tab === 'builder' ? ' workbench-page' : ''}`}>
         {desktop &&
           updateStatus &&
           !updateDismissed &&
@@ -1098,7 +1196,7 @@ export default function Builder() {
           }}>
             <label className="field">
               <span>Conjunto activo</span>
-              <select value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
+              <select aria-label="Conjunto activo" value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
                 {builds.map(build => <option key={build.id} value={build.id}>{build.title}</option>)}
               </select>
             </label>
@@ -1117,7 +1215,7 @@ export default function Builder() {
             </div>
             <label className="field compact-field">
               <span>Conjunto</span>
-              <select value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
+              <select aria-label="Conjunto activo" value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
                 {builds.map(build => <option key={build.id} value={build.id}>{build.title}</option>)}
               </select>
             </label>
@@ -1168,6 +1266,17 @@ export default function Builder() {
 
         {tab === 'builder' && (
           <>
+            {equipConfirm?.buildId === activeBuildId && (
+              <aside className="workbench-confirm" role="alert" aria-label="Confirmar cambio de equipo">
+                <span>Equipar <strong>{name(equipConfirm.itemId)}</strong> retira {equipConfirm.conflicts.map(item => name(item.item_id)).join(', ')}.</span>
+                <button type="button" className="button ghost compact" autoFocus onClick={() => setEquipConfirm(null)}>Cancelar</button>
+                <button type="button" className="button primary compact" onClick={() => {
+                  const { slot, itemId, conflicts } = equipConfirm;
+                  setEquipConfirm(null);
+                  void applyEquipment(slot, itemId, conflicts);
+                }}>Confirmar cambio</button>
+              </aside>
+            )}
             {equipmentIndexError && (
               <p className="callout">{equipmentIndexError} <button type="button" className="button secondary compact" onClick={() => {
                 setEquipmentIndexError('');
@@ -1177,6 +1286,7 @@ export default function Builder() {
             {!equipmentIndex && !equipmentIndexError && <p className="notice">Cargando catálogo de Wakfu…</p>}
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
+              inventory={workspace.inventory} onPin={toggleForgePin} equipmentTypes={equipmentIndex?.equipment_types}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
               view={forgeView} onView={setForgeView}
               characteristicsBadge={`${pointsSummary.spent}/${pointsSummary.total}`}
@@ -1203,10 +1313,7 @@ export default function Builder() {
                   })}
                 />
               }
-              sheetFor={pieces => characterSheet([
-                ...Object.values(pieces).map(id => characteristicsById.get(id)),
-                ...setEnchantmentCharacteristics(pieces, workspace.enchantments, id => itemsMetaById.get(id)),
-              ], workspace.level, workspace.points ?? {}, forgeElements)} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              sheetFor={sheetForEquipment} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
@@ -1215,15 +1322,10 @@ export default function Builder() {
                 return <>
                   <OwnedInput label={`Copias de ${name(id)}`} value={workspace.inventory[id] ?? 0}
                     change={count => update(value => ({ ...value, inventory: { ...value.inventory, [id]: count } }))} />
-                  {item.reviewed ? <>
+                  {<>
                     <button type="button" className="icon-button" aria-pressed={pinned} title={pinned ? 'Desfijar' : 'Fijar ranura para el optimizador'}
                       aria-label={`${pinned ? 'Desfijar' : 'Fijar'} ${name(id)}`}
-                      onClick={() => update(value => {
-                        const pins = { ...value.pins };
-                        if (pinned) delete pins[position];
-                        else pins[position] = id;
-                        return { ...value, pins, excluded: value.excluded.filter(entry => entry !== id) };
-                      })}><Pin size={16} /></button>
+                      disabled={!ready || busy} onClick={() => toggleForgePin(position, id)}><Pin size={16} /></button>
                     <button type="button" className="icon-button" aria-pressed={excluded} title={excluded ? 'Volver a incluir' : 'Excluir del optimizador'}
                       aria-label={`${excluded ? 'Incluir' : 'Excluir'} ${name(id)}`}
                       onClick={() => update(value => ({
@@ -1231,7 +1333,8 @@ export default function Builder() {
                         excluded: excluded ? value.excluded.filter(entry => entry !== id) : [...value.excluded, id],
                         pins: Object.fromEntries(Object.entries(value.pins).filter(([, entry]) => entry !== id)),
                       }))}><Ban size={16} /></button>
-                  </> : item.publicItem && equipmentIndex && (
+                  </>}
+                  {!item.reviewed && item.publicItem && equipmentIndex && (
                     <button type="button" className="button ghost compact" disabled={!ready || busy}
                       title="Confirma que verificaste la pieza en Wakfu y que se puede usar sin condiciones adicionales."
                       aria-label={`Verificar ${item.name} para el optimizador`}
@@ -1240,16 +1343,24 @@ export default function Builder() {
                     </button>
                   )}
                 </>;
-              }} />
-          <SetForgePanel onElements={setForgeElements} index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
+              }}
+              optimizerView={<SetForgePanel key={`${activeBuildId}:${workspace.level}`} buildId={activeBuildId} elements={workspace.elements}
+            onElements={elements => update(value => ({ ...value, elements }))} index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
             onPoints={setPoints}
             onOpenCharacteristics={() => setForgeView('characteristics')}
             extraCharacteristics={equippedEnchantmentChars}
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
-            name={name} graphics={graphics} onEquipSet={next => update(value => ({ ...value, equipped: next }))}
+            name={name} graphics={graphics} enchantments={workspace.enchantments ?? {}}
+            onEquipSet={(next, restore?: Record<number, PieceEnchantment>) => updateAsync(value => {
+              if (!restore && Object.entries(value.pins).some(([slot, id]) => next[Number(slot)] !== id)) {
+                throw new Error('El conjunto no respeta las piezas fijadas actuales. Vuelve a armarlo o desfija esas piezas.');
+              }
+              return { ...value, equipped: next, enchantments: restore ?? equipmentEnchantmentsAfterChange(value.equipped ?? {}, next, value.enchantments) };
+            })}
             inventory={workspace.inventory} prices={forgePrices}
+            onSendMissing={sendMissingToProfessions}
             identity={{ job: workspace.job, roles: workspace.roles }} journal={workspace.journal}
-            onIdentity={(job, roles) => update(value => ({ ...value, job, roles }))}
+            onIdentity={setBuildIdentity}
             onInventory={ids => {
               update(value => {
                 const inventory = { ...value.inventory };
@@ -1261,15 +1372,57 @@ export default function Builder() {
             onSaveAsSet={(pieces, title) => void (async () => {
               setSwitchingBuild(true);
               try {
-                await persist(current => ({ ...openBuild(current, crypto.randomUUID(), title), equipped: pieces, aptitudes: current.aptitudes, points: current.points, level: current.level, job: current.job, roles: current.roles }));
+                const id = crypto.randomUUID();
+                await updateAsync(current => ({ ...openBuild(current, id, title), equipped: pieces,
+                  enchantments: equipmentEnchantmentsAfterChange(current.equipped ?? {}, pieces, current.enchantments),
+                  aptitudes: current.aptitudes, points: current.points, level: current.level, job: current.job,
+                  roles: current.roles, pins: current.pins, elements: current.elements, deck: current.deck }));
                 setMessage(`Conjunto «${title}» creado con la propuesta.`);
               } catch (error) {
                 setMessage(errorText(error));
               } finally {
                 setSwitchingBuild(false);
               }
-            })()} />
-          <div className="columns builder-columns builder-lower">
+            })()} />}
+              spellsView={forgeView === 'spells' && <ForgeSpells key={activeBuildId} ready={ready} job={workspace.job} deck={workspace.deck}
+                onJob={job => setBuildIdentity(job, [])} onDeck={deck => update(value => ({ ...value, deck: normalizeBuildDeck(deck, value.job) }))}
+                sheet={sheetForEquipment(equipped)} />}
+              summaryView={<div className="workbench-summary">
+              <section className="panel workbench-share" aria-label="Compartir conjunto y planificar faltantes">
+                <h2>Compartir y fabricar</h2>
+                <div className="actions">
+                  <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => void copySetCode()}>Copiar código del set</button>
+                  <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => sendMissingToProfessions(equipped, workspace.title)}>Enviar faltantes a Oficios</button>
+                </div>
+                {copiedBuildCode && <label className="field compact-field"><span>Último código generado</span><input readOnly aria-label="Código para compartir" value={copiedBuildCode} onFocus={event => event.currentTarget.select()} /></label>}
+                <form className="actions" onSubmit={pasteSetCode}>
+                  <label className="field compact-field"><span>Pegar código de conjunto</span><input value={buildCode} onChange={event => setBuildCode(event.target.value)} maxLength={6000} placeholder="e1.…" /></label>
+                  <button type="submit" className="button secondary compact" disabled={!ready || recording || switchingBuild || !buildCode.trim()}>Importar como conjunto nuevo</button>
+                </form>
+              </section>
+              <section className="panel workbench-share" aria-label="Comparar variantes guardadas">
+                <h2>Comparar variantes</h2>
+                <label className="field compact-field"><span>Comparar con</span>
+                  <select value={variant ? comparisonId : ''} onChange={event => setComparisonId(event.target.value)}>
+                    <option value="">Elige un conjunto guardado</option>
+                    {Object.entries(workspace.savedBuilds ?? {}).map(([id, plan]) => <option key={id} value={id}>{plan.title} · Nv. {plan.level}</option>)}
+                  </select>
+                </label>
+                {variant && <div className="workbench-compare">
+                  <div>
+                    <p className="hint">Diferencias de ficha respecto a {variant.title}.</p>
+                    <CharacterSheetView sheet={sheetForEquipment(equipped)} after={sheetForPlan(variantPieces, variant.enchantments, variant.level, variant.points, variant.elements)} />
+                  </div>
+                  <div>
+                    <h3>Cambios de equipo</h3>
+                    {changedSlots.length ? <dl>{changedSlots.map(position => (
+                      <div key={position}><dt>{slotNames[position]}</dt><dd>{equipped[position] ? name(equipped[position]) : 'Vacía'} → {variantPieces[position] ? name(variantPieces[position]) : 'Vacía'}</dd></div>
+                    ))}</dl> : <p className="hint">Las piezas coinciden por ranura.</p>}
+                    {[...Object.values(equipped), ...Object.values(variantPieces)].some(id => !characteristicsById.get(id)) && <p className="sheet-warning">Faltan estadísticas de algunas piezas en el catálogo.</p>}
+                  </div>
+                </div>}
+              </section>
+              <div className="columns builder-columns builder-lower">
 
             <div className="right-column">
             <div className="stats-grid">
@@ -1339,7 +1492,9 @@ export default function Builder() {
                 ))}
               </section>
             </div>
-          </div>
+              </div>
+              </div>}
+            />
           </>
         )}
 
@@ -1355,6 +1510,7 @@ export default function Builder() {
 
         {tab === 'professions' && (
           <ProfessionsPanel
+            craftHandoff={craftHandoff}
             jobLevels={workspace.jobLevels ?? {}}
             inventory={workspace.inventory}
             onSetJobLevel={setJobLevel}

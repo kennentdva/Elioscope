@@ -142,3 +142,10 @@ test('planCraftWithEngine runs WASM planCraft with shared inventory and buy over
   const craftWithOwned = planCraftWithEngine(engine, fixtureIndex, 30, 2, { 30: 1, 10: 5, 12: 2 });
   assert.deepEqual(applyCraftPlanToInventory(craftWithOwned, 30, 2), { 30: 2 });
 });
+
+test('planning a piece with a single upgrade recipe lists its ingredients instead of the finished piece', async () => {
+  const engine = await loadWasmEngine();
+  const plan = planCraftWithEngine(engine, fixtureIndex, 32, 1, { 30: 1 });
+  assert.deepEqual(plan.steps.map(step => step.recipe_id), [103]);
+  assert.deepEqual(plan.missing.map(item => [item.item_id, item.quantity]), [[12, 5]]);
+});

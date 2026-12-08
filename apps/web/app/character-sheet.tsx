@@ -44,6 +44,18 @@ function Delta({ now, then, unit = '' }: { now: number; then?: number; unit?: st
   return <em className="sheet-delta" data-sign={Math.sign(change)}>{change > 0 ? '+' : ''}{fmt(change)}{unit}</em>;
 }
 
+/** "Base 6 · Características 2 · Equipo 3": where a number comes from. */
+function breakdown(sheet: CharacterSheet, keys: string[], elementalTotal?: number): string {
+  const parts = ([['Base', sheet.sources.base], ['Características', sheet.sources.points], ['Equipo y engarces', sheet.sources.gear]] as const)
+    .map(([label, source]) => [label, keys.reduce((sum, key) => sum + (source[key] ?? 0), 0)] as const);
+  const random = elementalTotal === undefined ? 0 : elementalTotal - parts.reduce((sum, [, n]) => sum + n, 0);
+  const text = [...parts, ['Elementos variables del equipo', random] as const]
+    .filter(([, amount]) => amount !== 0)
+    .map(([label, amount]) => `${label} ${fmt(amount)}`);
+  if (keys[0] === 'hp' && sheet.values.hp_percent) text.push(`Multiplicador de PdV: ${fmt(100 + sheet.values.hp_percent)} %`);
+  return text.join(' · ');
+}
+
 /** Wakfu's character sheet: what the set gives, and what the hovered piece would change. */
 export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; after?: CharacterSheet | null }) {
   const value = (s: CharacterSheet | null | undefined, key: string) => s ? s.values[key] ?? 0 : undefined;
@@ -52,7 +64,7 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
     .map(([key, label, icon, unit]) => (
       <div key={key}>
         <dt><WakfuCharacteristicIcon code={icon} size={15} /><span>{label}</span></dt>
-        <dd>{fmt(value(sheet, key) ?? 0)}{unit}<Delta now={value(sheet, key) ?? 0} then={value(after, key)} unit={unit} /></dd>
+        <dd title={breakdown(sheet, [key])}>{fmt(value(sheet, key) ?? 0)}{unit}<Delta now={value(sheet, key) ?? 0} then={value(after, key)} unit={unit} /></dd>
       </div>
     ));
   const extra = rows(secondary, false);
@@ -60,8 +72,9 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
     <div className="character-sheet">
       <div className="sheet-main">
         {main.map(([key, label, icon]) => (
-          <div key={key} className="sheet-main-cell" title={label}>
+          <div key={key} className="sheet-main-cell" title={[label, breakdown(sheet, [key])].filter(Boolean).join(' · ')}>
             <WakfuIcon icon={icon} size={18} />
+            <span className="sheet-main-label">{label}</span>
             <strong>{fmt(value(sheet, key) ?? 0)}</strong>
             <Delta now={value(sheet, key) ?? 0} then={value(after, key)} />
           </div>
@@ -72,15 +85,18 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
         <tbody>
           {elementRows.map(([element, label], index) => (
             <tr key={element}>
-              <th><WakfuElementIcon element={element} size={15} title={label} /></th>
-              <td>{fmt(sheet.mastery[index])}<Delta now={sheet.mastery[index]} then={after?.mastery[index]} /></td>
-              <td>{fmt(sheet.resistance[index])} <small>({sheet.resistancePercent[index]} %)</small>
+              <th scope="row"><span className="sheet-element-label" data-element={element}><WakfuElementIcon element={element} size={14} />{label}</span></th>
+              <td title={breakdown(sheet, ['mastery_elemental', `mastery_${element}`], sheet.mastery[index])}>{fmt(sheet.mastery[index])}<Delta now={sheet.mastery[index]} then={after?.mastery[index]} /></td>
+              <td title={breakdown(sheet, ['res_elemental', `res_${element}`], sheet.resistance[index])}>{fmt(sheet.resistance[index])} <small>({sheet.resistancePercent[index]} %)</small>
                 <Delta now={sheet.resistancePercent[index]} then={after?.resistancePercent[index]} unit=" %" /></td>
             </tr>
           ))}
         </tbody>
       </table>
       <dl className="sheet-stats">{rows(fight, true)}</dl>
+      <p className="hint" title="PdV entre la resistencia del elemento más débil y la anticipación, con la misma fórmula del motor. No cuenta armadura ni curas.">
+        Vida efectiva: <strong>{fmt(Math.round(sheet.effectiveHp))}</strong><Delta now={Math.round(sheet.effectiveHp)} then={after ? Math.round(after.effectiveHp) : undefined} />
+      </p>
       {extra.length > 0 && <dl className="sheet-stats">{extra}</dl>}
     </div>
   );
