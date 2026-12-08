@@ -110,3 +110,19 @@ export function missingBuildItems(pieces: Record<number, number>, inventory: Rec
     return quantity > 0 ? [{ itemId, quantity }] : [];
   });
 }
+
+const lootKey = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es').replace(/\s+/g, ' ').trim();
+
+/**
+ * Pieces of the player's builds found in a fight's loot (the log gives names, not ids).
+ * `wanted` maps item id to its name; the result adds the dropped quantity per id.
+ */
+export function buildPiecesInLoot(loot: { name: string; quantity: number }[], wanted: Map<number, string>): { itemId: number; quantity: number }[] {
+  const byName = new Map([...wanted].map(([id, name]) => [lootKey(name), id]));
+  const found = new Map<number, number>();
+  for (const drop of loot) {
+    const id = byName.get(lootKey(drop.name));
+    if (id !== undefined && drop.quantity > 0) found.set(id, (found.get(id) ?? 0) + drop.quantity);
+  }
+  return [...found].map(([itemId, quantity]) => ({ itemId, quantity }));
+}

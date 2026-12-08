@@ -30,14 +30,32 @@ import {
 import { WakfuCharacteristicIcon } from './wakfu-icons';
 
 const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
-const colorShort: Record<SocketColor, string> = { 1: 'R', 2: 'V', 3: 'A', 4: 'B' };
 
-function ColorPip({ color }: { color: SocketColor }) {
+// Socket shapes as the game draws them: red square, green pentagon, blue triangle, white round.
+const socketFill: Record<number, string> = { 0: 'none', 1: '#e0463a', 2: '#3fbf55', 3: '#2f9be0', 4: '#eef2f6' };
+function shapeOf(color: number, inset = 0) {
+  const k = (v: number) => 12 + (v - 12) * (1 - inset);
+  switch (color) {
+    case 1: return <rect x={k(3)} y={k(3)} width={18 * (1 - inset)} height={18 * (1 - inset)} rx={2} />;
+    case 2: return <polygon points={[[12, 2], [22, 9.5], [18.2, 21.5], [5.8, 21.5], [2, 9.5]].map(([x, y]) => `${k(x)},${k(y)}`).join(' ')} />;
+    case 3: return <polygon points={[[12, 2], [22.5, 21], [1.5, 21]].map(([x, y]) => `${k(x)},${k(y)}`).join(' ')} />;
+    default: return <circle cx={12} cy={12} r={9.5 * (1 - inset)} />;
+  }
+}
+export function SocketShape({ color, size = 22, children }: { color: number; size?: number; children?: React.ReactNode }) {
   return (
-    <span className="socket-pip" data-color={color} title={socketColorNames[color]}>
-      {colorShort[color]}
+    <span className="socket-shape" data-color={color} style={{ width: size, height: size }}>
+      <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+        <g fill={socketFill[color] ?? 'none'} stroke={color ? '#111' : '#8a7d63'} strokeWidth={color ? 1.2 : 1.4} strokeDasharray={color ? undefined : '3 2'}>{shapeOf(color)}</g>
+        {color > 0 && !children && <g fill="none" stroke={color === 4 ? '#7d8794' : '#fff'} strokeWidth={1.4}>{shapeOf(color, .45)}</g>}
+      </svg>
+      {children && <span className="socket-shape-icon">{children}</span>}
     </span>
   );
+}
+
+function ColorPip({ color }: { color: SocketColor }) {
+  return <span className="socket-pip-shape" title={socketColorNames[color]} aria-label={socketColorNames[color]}><SocketShape color={color} size={18} /></span>;
 }
 
 export function EnchantmentsPanel({
@@ -209,31 +227,32 @@ export function EnchantmentsPanel({
 
   return (
     <div className="enchant-panel">
-      <div className="enchant-strip" role="tablist" aria-label="Piezas equipadas">
+      <div className="enchant-runes" role="tablist" aria-label="Mis runas: piezas equipadas">
+        <h3>Mis runas</h3>
         {equippedSlots.map(id => {
           const eqId = equipped[id];
           const enc = enchantments[id];
-          const count = (enc?.sockets.filter(s => s.shard).length ?? 0) + Number(Boolean(enc?.sublimation)) + Number(Boolean(enc?.specialSublimation));
+          const sub = enc?.sublimation ? subById.get(enc.sublimation) : undefined;
           return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeSlot === id}
-              className="enchant-slot-chip"
-              onClick={() => onSlot(id)}
-              title={`${slotNames[id]}: ${name(eqId)}`}
-            >
-              <span className="enchant-chip-icon">
-                <EquipmentIcon itemId={eqId} slot={id} graphic={graphics.get(eqId)} />
+            <button key={id} type="button" role="tab" aria-selected={activeSlot === id} className="rune-row"
+              onClick={() => onSlot(id)} title={`${slotNames[id]}: ${name(eqId)}${sub ? ` · ${sub.name}` : ''}`}>
+              {[0, 1, 2, 3].map(index => {
+                const socket = enc?.sockets[index];
+                const shard = getShard(socket?.shard);
+                return <SocketShape key={index} color={socket?.color ?? 0} size={26}>
+                  {shard && <WakfuCharacteristicIcon code={shard.icon} size={13} />}</SocketShape>;
+              })}
+              <span className="rune-sub" data-on={Boolean(sub || enc?.specialSublimation)}>
+                {sub?.gfx_id ? <img src={`https://vertylo.github.io/wakassets/items/${sub.gfx_id}.png`} alt="" width={22} height={22} loading="lazy"
+                  onError={event => { event.currentTarget.hidden = true; }} /> : <Sparkles size={13} />}
               </span>
-              <span>{slotNames[id]}</span>
-              {count > 0 && <b>{count}</b>}
+              <span className="enchant-chip-icon"><EquipmentIcon itemId={eqId} slot={id} graphic={graphics.get(eqId)} /></span>
             </button>
           );
         })}
       </div>
 
+      <div className="enchant-editor">
       {warnings.length > 0 && (
         <div className="enchant-warnings" role="note">
           {warnings.map((warning, i) => (
@@ -296,7 +315,7 @@ export function EnchantmentsPanel({
                         disabled={!ready || busy}
                         onClick={() => addSocket(color)}
                       >
-                        <Plus size={11} /> {socketColorNames[color]}
+                        <SocketShape color={color} size={15} /> {socketColorNames[color]}
                       </button>
                     ))}
                   </div>
@@ -328,7 +347,7 @@ export function EnchantmentsPanel({
                               aria-label={`${socketColorNames[color]} (engarce ${index + 1})`}
                               onClick={() => updateSocket(index, { color })}
                             >
-                              {colorShort[color]}
+                              <SocketShape color={color} size={20} />
                             </button>
                           ))}
                         </div>
@@ -552,6 +571,7 @@ export function EnchantmentsPanel({
           </small>
         </div>
       )}
+      </div>
     </div>
   );
 }

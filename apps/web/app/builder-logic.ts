@@ -367,14 +367,19 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
   const names = new Map(catalog?.equipment.map(item => [item.item_id, item.name.es]));
   const indexed = new Map(index?.items.map(item => [item.item_id, item]));
   const reviewed = new Set<string>();
-  const matches = (id: number, position: number, name: string) =>
-    (!slot || slot === position) && (!needle || key(name).includes(needle) || String(id) === needle);
+  // The search also reads the game type («Arco (Dos manos)»), and «2 manos» / «1 mano» as players write them.
+  const typeText = (typeId?: number) => {
+    const name = typeId === undefined ? '' : index?.equipment_types?.[typeId] ?? '';
+    return key(`${name} ${/Dos manos/.test(name) ? '2 manos arma a 2 manos dos manos' : /Una mano/.test(name) ? '1 mano arma a 1 mano una mano' : ''}`);
+  };
+  const matches = (id: number, position: number, name: string, typeId?: number) =>
+    (!slot || slot === position) && (!needle || key(name).includes(needle) || String(id) === needle || typeText(typeId).includes(needle));
 
   for (const candidate of catalog?.candidates ?? []) {
     const { item_id: id, option } = candidate;
     const name = names.get(id) ?? `Objeto ${id}`;
     reviewed.add(`${id}:${option.slot}`);
-    if (matches(id, option.slot, name)) {
+    if (matches(id, option.slot, name, indexed.get(id)?.equipment_type_id)) {
       const info = indexed.get(id);
       rows.push({ id, slot: option.slot, name, level: option.required_level, stats: option.stats, reviewed: true,
         quality: info?.quality, characteristics: info?.characteristics, equipmentTypeId: info?.equipment_type_id });
@@ -382,7 +387,7 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
   }
   for (const item of index?.items ?? []) {
     for (const position of item.slot_ids) {
-      if (!reviewed.has(`${item.item_id}:${position}`) && matches(item.item_id, position, item.name)) {
+      if (!reviewed.has(`${item.item_id}:${position}`) && matches(item.item_id, position, item.name, item.equipment_type_id)) {
         rows.push({ id: item.item_id, slot: position, name: item.name, level: item.level, stats: item.stats, reviewed: false,
           publicItem: item, quality: item.quality, characteristics: item.characteristics, equipmentTypeId: item.equipment_type_id });
       }
@@ -407,11 +412,66 @@ export type EquipmentFilters = {
   /** Wakfu rarities 0–7 to keep; empty keeps all. */
   qualities: number[];
   typeId?: number;
+  /** Several game types at once, e.g. every «(Dos manos)» weapon for «Arma a 2 manos». */
+  typeIds?: number[];
+  /** Masteries the player doesn't want: pieces that add any of them are left out. */
+  exclude?: ExcludableMastery[];
   /** Keep only pieces that add this statistic. */
   stat: typeof equipmentStatFilters[number][0];
 };
 
+export const excludableMasteries = [
+  ['mastery_melee', 'Melé', 'MELEE_DMG'], ['mastery_distance', 'Distancia', 'RANGED_DMG'], ['mastery_berserk', 'Berserker', 'BERSERK_DMG'],
+  ['mastery_rear', 'Espalda', 'BACKSTAB_BONUS'], ['mastery_critical', 'Crítico', 'CRITICAL_BONUS'], ['mastery_heal', 'Cura', 'HEAL_IN_PERCENT'],
+] as const;
+export type ExcludableMastery = typeof excludableMasteries[number][0];
+
+/** How much of a statistic a piece adds; for elemental mastery, the best single element. */
+export function equipmentStatValue(row: SetEquipmentRow, stat: typeof equipmentStatFilters[number][0]): number {
+  const c = row.characteristics;
+  if (stat === 'any') return 0;
+  if (stat === 'ap' || stat === 'mp' || stat === 'critical') return row.stats[stat];
+  if (stat === 'resistance') return Math.max(...row.stats.resistance, ...(c?.random_resistances ?? []).map(entry => entry.value), 0);
+  if (stat === 'mastery_elemental') {
+    const fixed = (c?.mastery_elemental ?? 0) + Math.max(c?.mastery_fire ?? 0, c?.mastery_water ?? 0, c?.mastery_earth ?? 0, c?.mastery_air ?? 0);
+    return fixed + Math.max(0, ...(c?.random_masteries ?? []).map(entry => entry.value));
+  }
+  return (c?.[stat] as number | undefined) ?? 0;
+}
+
+export function sortByStat(rows: SetEquipmentRow[], stat: typeof equipmentStatFilters[number][0]): SetEquipmentRow[] {
+  return [...rows].sort((a, b) => equipmentStatValue(b, stat) - equipmentStatValue(a, stat) || b.level - a.level);
+}
+
 export const noEquipmentFilters: EquipmentFilters = { minLevel: null, maxLevel: null, qualities: [], stat: 'any' };
+
+/**
+ * Type filter options. The game's parent types («Arma a 1 mano», «Arma a 2 manos», «Segunda mano»)
+ * hold no items themselves, so they gather the subtypes whose name ends in the same hand group.
+ * Types without any of `present` are left out, so no option leads to an empty list.
+ */
+export function equipmentTypeGroups(types: Record<number, string>, present: Set<number>): { key: string; label: string; ids: number[]; group?: string }[] {
+  const families: [string, RegExp, string][] = [
+    ['Arma a 1 mano', /\s*\(Una mano\)$/, 'Todas las armas a 1 mano'],
+    ['Arma a 2 manos', /\s*\(Dos manos\)$/, 'Todas las armas a 2 manos'],
+    ['Segunda mano', /\s*\(Segunda mano\)$/, 'Toda la segunda mano'],
+  ];
+  const entries = Object.entries(types).map(([id, name]) => [Number(id), name] as const).filter(([id]) => present.has(id));
+  const out: { key: string; label: string; ids: number[]; group?: string }[] = [];
+  for (const [group, pattern, all] of families) {
+    const members = entries.filter(([, name]) => pattern.test(name))
+      .map(([id, name]) => ({ key: String(id), label: name.replace(pattern, ''), ids: [id], group }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+    if (!members.length) continue;
+    out.push({ key: `g:${group}`, label: all, ids: members.flatMap(member => member.ids).sort((a, b) => a - b), group }, ...members);
+  }
+  const familyNames = new Set(families.map(([label]) => label));
+  const grouped = new Set(out.flatMap(option => option.ids));
+  out.push(...entries.filter(([id, name]) => !grouped.has(id) && !familyNames.has(name))
+    .map(([id, name]) => ({ key: String(id), label: name, ids: [id] }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'es')));
+  return out;
+}
 
 export function filterSetEquipment(rows: SetEquipmentRow[], filters: EquipmentFilters): SetEquipmentRow[] {
   const { stat } = filters;
@@ -419,6 +479,8 @@ export function filterSetEquipment(rows: SetEquipmentRow[], filters: EquipmentFi
     && (filters.maxLevel === null || row.level <= filters.maxLevel)
     && (!filters.qualities.length || (row.quality !== undefined && filters.qualities.includes(row.quality)))
     && (filters.typeId === undefined || row.equipmentTypeId === filters.typeId)
+    && (!filters.typeIds || (row.equipmentTypeId !== undefined && filters.typeIds.includes(row.equipmentTypeId)))
+    && !(filters.exclude ?? []).some(key => (row.characteristics?.[key] ?? 0) > 0)
     && (stat === 'any' || (stat === 'resistance'
       ? row.stats.resistance.some(value => value > 0) || row.characteristics?.random_resistances?.some(entry => entry.value > 0)
       : stat === 'ap' || stat === 'mp' || stat === 'critical'

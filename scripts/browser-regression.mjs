@@ -65,7 +65,15 @@ async function withPage(run, viewport = { width: 960, height: 660 }) {
   }
 }
 
-const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click();
+async function tab(page, name) {
+  await page.getByRole('tab', { name, exact: true }).click();
+  if (name !== 'Constructor') return;
+  // The Constructor opens on the list of builds: open the last one used, as a player would.
+  await page.locator('.build-card, .forge-bar').first().waitFor();
+  const card = page.locator('.build-card[data-active="true"]');
+  if (await card.count()) await card.click();
+  await page.locator('.forge-bar').waitFor();
+}
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page, value) => page.getByText(value, { exact: false }).first().waitFor();
 const navigate = page => page.goto(origin, { waitUntil: 'domcontentloaded' });
@@ -161,7 +169,8 @@ test('a prior IndexedDB workspace survives sharing, reload, selecting the origin
   await page.getByRole('heading', { name: /Faltantes por recolectar o comprar/ }).waitFor();
   await screenshot(page, 'oficios');
   await tab(page, 'Constructor');
-  await page.getByLabel('Conjunto activo', { exact: true }).selectOption('current-build');
+  await button(page, '‹ Builds').click();
+  await page.locator('.build-card[data-build="current-build"]').click();
   await text(page, 'Conjunto activo guardado.');
   const after = await storedWorkspace(page);
   assert.equal(after.activeBuildId, 'current-build');

@@ -93,10 +93,12 @@ Si juegas en un solo monitor, usa **Combate → HUD compacto · 1 pantalla**. El
 
 ![Constructor: equipamiento, lista de piezas y la ficha del personaje con la vista previa de una pieza](docs/img/constructor.png)
 
+- **Builds:** el Constructor abre con tu lista de builds, como en Wakfu. Elige una o pulsa **+ Nuevo**. Cada build guarda su equipo, características, hechizos y encantamientos.
 - **Equipo:** pulsa una ranura, busca una pieza y abre su ficha para comparar. **Equipar** aplica el cambio. Si afecta otra ranura, puedes confirmar o cancelar antes de guardar. La chincheta conserva una pieza para el armador automático.
 - **Ficha:** PdV, PA, PM y PW, dominios, resistencias y vida efectiva estimada para el elemento más débil. Pasa el ratón por una estadística para ver su origen o por una pieza para comparar el cambio.
-- **Filtros:** nivel, «Mi franja», tipo del catálogo, rareza, estadística y existencias. Puedes ordenar por nombre o nivel.
-- **Hechizos:** busca en el índice local y guarda activos y pasivas con el conjunto. La estimación de daño toma el dominio y los daños infligidos de la ficha. Tú indicas el daño base y la resistencia del objetivo. Los desbloqueos y los efectos particulares del mazo se comprueban en el juego.
+- **Cómo se obtiene:** la ficha de la pieza muestra su receta (oficio, nivel y materiales) con **Planificar en Oficios**. Si no se fabrica, es botín, misión o tienda. Cuando una pieza de tus builds te cae en combate, Elioscope la suma a tus copias al leer el log.
+- **Filtros:** nivel, «Mi franja», tipo (armas a 1 o 2 manos y segunda mano agrupadas: daga, escudo…), rareza, estadística, existencias y **Sin dominio de** para ocultar dominios que no quieres. Ordena por nivel, nombre o de mayor a menor en cualquier estadística.
+- **Hechizos:** como la ventana del juego: activos, pasivos y la biblioteca dividida en elementales, neutros, pasivos y pasivos comunes, con la descripción del juego. **Código de baraja** copia y pega la baraja con Wakfu. «Cuánto pega con esta build» calcula el golpe normal y crítico contra 0–80 % de resistencia a partir del daño base que indicas (se recuerda por hechizo).
 - **Resumen:** compara dos conjuntos guardados y copia o importa el código `e1.`. Comparte clase, roles, nivel, equipo, características, elementos, fijaciones, mazo de hechizos, engarces y sublimaciones. El código omite precios y datos personales.
 - **Enviar faltantes a Oficios:** desde tu set o una propuesta, abre la lista de piezas que faltan según tu inventario. Elige una con receta para calcular sus materiales.
 
@@ -110,7 +112,7 @@ Elige **clase, rol y elementos** y pulsa **Armar set**. Si hay builds de la clas
 - **Equilibrado:** reparte entre objetivos.
 - **Alternativa:** otro set parecido con otras piezas.
 
-Cada propuesta indica las piezas que faltan y el coste de las que tienen precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. Los PA, PM y el presupuesto están al principio. En **Ajustes avanzados** puedes ajustar alcance, crítico, resistencia, rareza, orden de prioridades y limitar la búsqueda a tu inventario. Si cambias una condición, vuelve a armar el set para aplicar una propuesta actualizada.
+Cada propuesta indica las piezas que faltan y el coste de las que tienen precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. El formulario va en tres tarjetas: **Qué buscas** (clase, rol, elementos, melé o distancia, dominios extra), **Objetivos de la ficha** (PA, PM, alcance, PW, crítico y resistencia) y **Contar con** (tus características, tus engarces actuales o estimados, y el presupuesto). En **Ajustes avanzados** quedan la rareza, el orden de prioridades y limitar la búsqueda a tu inventario. Si cambias una condición, vuelve a armar el set para aplicar una propuesta actualizada.
 
 **Leer mis piezas desde Wakfu:** con el equipamiento (**O**) abierto en el juego, Elioscope reconoce las piezas de tu lista «Equipables» por su icono y las apunta como tuyas.
 

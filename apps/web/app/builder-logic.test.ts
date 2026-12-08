@@ -28,6 +28,9 @@ import {
   saveSetProposal,
   summarizeEquippedSet,
   listSetEquipment,
+  equipmentTypeGroups,
+  equipmentStatValue,
+  sortByStat,
   filterSetEquipment,
   noEquipmentFilters,
   previewEquip,
@@ -55,6 +58,41 @@ test('equipment can be filtered by exact game type and a positive domain or vari
   ];
   assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, typeId: 117, stat: 'mastery_elemental' }).map(row => row.id), [1]);
   assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, stat: 'resistance' }).map(row => row.id), [2]);
+});
+
+test('the weapon families of the game group their subtypes and empty types are hidden', () => {
+  const types = { 101: 'Hacha (Dos manos)', 117: 'Arco (Dos manos)', 110: 'Espada (Una mano)', 189: 'Escudo (Segunda mano)', 518: 'Arma a 1 mano', 519: 'Arma a 2 manos', 520: 'Segunda mano', 134: 'Casco' };
+  const groups = equipmentTypeGroups(types, new Set([101, 117, 110, 189]));
+  const two = groups.find(group => group.label === 'Todas las armas a 2 manos');
+  assert.deepEqual(two?.ids, [101, 117]);
+  assert.equal(two?.group, 'Arma a 2 manos');
+  // Subtypes sit under their hand group with the short name the game shows («Hacha»).
+  assert.deepEqual(groups.filter(group => group.group === 'Arma a 2 manos').map(group => group.label), ['Todas las armas a 2 manos', 'Arco', 'Hacha']);
+  assert.deepEqual(groups.find(group => group.label === 'Escudo')?.ids, [189]);
+  assert.equal(groups.some(group => group.label === 'Casco'), false, 'no Casco in these rows');
+  const baseline = { slot: 1, name: 'Arma', level: 150, reviewed: false, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] } };
+  const rows = [{ ...baseline, id: 1, equipmentTypeId: 117 }, { ...baseline, id: 2, equipmentTypeId: 110 }, { ...baseline, id: 3, equipmentTypeId: 101 }];
+  assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, typeIds: two!.ids }).map(row => row.id), [1, 3]);
+  const stats = { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] };
+  const index = { version: 't', equipment_types: types, items: [
+    { item_id: 7, name: 'Arco de prueba', level: 150, rarity: 'rare', slot_ids: [1], blocked_slots: [2], stats, equipment_type_id: 117 },
+    { item_id: 8, name: 'Espada de prueba', level: 150, rarity: 'rare', slot_ids: [1], blocked_slots: [], stats, equipment_type_id: 110 },
+  ] } as unknown as Parameters<typeof listSetEquipment>[1];
+  assert.deepEqual(listSetEquipment(null, index, 150, 0, '2 manos').map(row => row.id), [7]);
+  assert.deepEqual(listSetEquipment(null, index, 150, 0, 'arco').map(row => row.id), [7]);
+});
+
+test('equipment sorts by the amount of a statistic and leaves out unwanted masteries', () => {
+  const baseline = { slot: 3, name: 'Pieza', level: 150, reviewed: false, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] } };
+  const rows = [
+    { ...baseline, id: 1, characteristics: { mastery_fire: 40, mastery_water: 40, mastery_melee: 30 } },
+    { ...baseline, id: 2, characteristics: { random_masteries: [{ value: 90, elements: 2 }] } },
+    { ...baseline, id: 3, characteristics: { mastery_distance: 70 } },
+  ];
+  assert.equal(equipmentStatValue(rows[1], 'mastery_elemental'), 90);
+  assert.equal(equipmentStatValue(rows[0], 'mastery_elemental'), 40);
+  assert.deepEqual(sortByStat(rows, 'mastery_elemental').map(row => row.id), [2, 1, 3]);
+  assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, exclude: ['mastery_melee'] }).map(row => row.id), [2, 3]);
 });
 
 test('the Constructor can select real indexed gear above level 20 without adding it to the solver', async () => {

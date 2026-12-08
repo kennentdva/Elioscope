@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeBuild, encodeBuild, importBuild, missingBuildItems } from './build-code.ts';
+import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems } from './build-code.ts';
 import { initialWorkspace } from './builder-data.ts';
 import { openBuild } from './builder-logic.ts';
 
@@ -60,4 +60,11 @@ test('the extended code preserves the element choices, deck, and fixed pieces in
   assert.deepEqual(next.elements, [3, 1]);
   assert.deepEqual(next.deck, deck);
   assert.deepEqual(next.pins, pins);
+});
+
+test('pieces of a target build are recognised in the loot the log reads', () => {
+  const wanted = new Map([[101, 'Sombrero de Gúltar'], [202, 'Capa del Jalató']]);
+  const loot = [{ name: 'sombrero de gultar', quantity: 1 }, { name: 'Piel de jalató', quantity: 6 }, { name: 'Capa del Jalató', quantity: 2 }];
+  assert.deepEqual(buildPiecesInLoot(loot, wanted), [{ itemId: 101, quantity: 1 }, { itemId: 202, quantity: 2 }]);
+  assert.deepEqual(buildPiecesInLoot([{ name: 'Piel de jalató', quantity: 6 }], wanted), []);
 });

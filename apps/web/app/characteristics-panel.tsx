@@ -23,12 +23,12 @@ import {
 } from './characteristics-logic';
 import { WakfuCharacteristicIcon } from './wakfu-icons';
 
-const quickPresets: { id: string; label: string; role: 'damage' | 'healing' | 'defensive' | 'support'; reach: 'melee' | 'distance' }[] = [
-  { id: 'melee', label: 'Daño melé', role: 'damage', reach: 'melee' },
-  { id: 'distance', label: 'Daño distancia', role: 'damage', reach: 'distance' },
-  { id: 'tank', label: 'Tanque', role: 'defensive', reach: 'melee' },
-  { id: 'heal', label: 'Cura', role: 'healing', reach: 'distance' },
-  { id: 'support', label: 'Apoyo', role: 'support', reach: 'distance' },
+const quickPresets: { id: string; icon: string; label: string; role: 'damage' | 'healing' | 'defensive' | 'support'; reach: 'melee' | 'distance' }[] = [
+  { id: 'melee', icon: 'MELEE_DMG', label: 'Daño melé', role: 'damage', reach: 'melee' },
+  { id: 'distance', icon: 'RANGED_DMG', label: 'Daño distancia', role: 'damage', reach: 'distance' },
+  { id: 'tank', icon: 'RES_IN_PERCENT', label: 'Tanque', role: 'defensive', reach: 'melee' },
+  { id: 'heal', icon: 'HEAL_IN_PERCENT', label: 'Cura', role: 'healing', reach: 'distance' },
+  { id: 'support', icon: 'ARMOR_GIVEN', label: 'Apoyo', role: 'support', reach: 'distance' },
 ];
 
 export function CharacteristicsPanel({
@@ -141,8 +141,10 @@ export function CharacteristicsPanel({
         </div>
         <div className="chip-row" role="group" aria-label="Repartos típicos">
           {quickPresets.map(preset => (
-            <button key={preset.id} type="button" className="chip" disabled={!ready || busy || summary.total === 0}
-              onClick={() => onChange(typicalPoints(level, { role: preset.role, reach: preset.reach }))}>{preset.label}</button>
+            <button key={preset.id} type="button" className="chip icon-chip" disabled={!ready || busy || summary.total === 0}
+              title={`Reparto típico de ${preset.label.toLowerCase()}`}
+              onClick={() => onChange(typicalPoints(level, { role: preset.role, reach: preset.reach }))}>
+              <WakfuCharacteristicIcon code={preset.icon} size={15} />{preset.label}</button>
           ))}
         </div>
       </div>

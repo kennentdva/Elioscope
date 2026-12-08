@@ -17,11 +17,9 @@ import {
   Minimize2,
   Palette as PaletteIcon,
   Pin,
-  Plus,
   Receipt,
   Shield,
   SlidersHorizontal,
-  Sparkles,
   Swords,
   Wallet,
   Zap,
@@ -88,6 +86,7 @@ import {
   equipWith,
   equipmentEnchantmentsAfterChange,
 } from './builder-logic';
+import { BuildsHome } from './builds-home';
 import { CatalogExplorer } from './catalog-explorer';
 import { CombatAnalyzer } from './combat-analyzer';
 import { buildMarketPriceBook, getTauriBridge, type NativeCombatState } from './combat-native';
@@ -104,7 +103,7 @@ import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
-import { decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
+import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
 import { ForgeSpells } from './forge-spells';
 import { CommunityBox } from './community-box';
 import { normalizeBuildDeck } from './build-deck';
@@ -166,6 +165,8 @@ export default function Builder() {
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
+  // Like Wakfu, the Constructor opens on the list of builds; a build opens when the player picks it.
+  const [buildOpen, setBuildOpen] = useState(false);
   const [forgedSets, setForgedSets] = useState<Record<number, number>[]>([]);
   const [equipConfirm, setEquipConfirm] = useState<{ buildId: string; itemId: number; slot: number; conflicts: { slot: number; item_id: number }[] } | null>(null);
   const [forgeElements, setForgeElements] = useState<number[]>([]);
@@ -473,6 +474,41 @@ export default function Builder() {
     ...catalog.equipment.flatMap(item => item.gfx_id ? [[item.item_id, item.gfx_id] as const] : []),
   ]), [catalog, equipmentIndex]);
   const name = (id: number) => names.get(id) ?? marketItemNames.get(id) ?? `Objeto ${id}`;
+
+  // Pieces of any build that drop in a fight go to «Copias» by themselves, once per fight.
+  useEffect(() => {
+    if (!ready || !nativeCombat || names.size === 0) return;
+    const storeKey = 'elioscope.loot-counted';
+    let counted: string[] = [];
+    try { counted = JSON.parse(localStorage.getItem(storeKey) ?? '[]') as string[]; } catch { counted = []; }
+    const seen = new Set(counted);
+    const wantedIds = new Set([
+      ...Object.values(workspace.equipped ?? {}),
+      ...Object.values(workspace.savedBuilds ?? {}).flatMap(plan => Object.values(plan.equipped ?? {})),
+    ]);
+    if (!wantedIds.size) return;
+    const wanted = new Map([...wantedIds].map(id => [id, name(id)]));
+    const gains = new Map<number, number>();
+    const fresh: string[] = [];
+    for (const fight of nativeCombat.fights) {
+      if (!fight.loot.length || !isJournalable(fight)) continue;
+      const key = fightKey(fight);
+      if (seen.has(key)) continue;
+      fresh.push(key);
+      for (const piece of buildPiecesInLoot(fight.loot, wanted)) gains.set(piece.itemId, (gains.get(piece.itemId) ?? 0) + piece.quantity);
+    }
+    if (!fresh.length) return;
+    localStorage.setItem(storeKey, JSON.stringify([...counted, ...fresh].slice(-500)));
+    if (!gains.size) return;
+    void persist(current => {
+      const inventory = { ...current.inventory };
+      for (const [id, quantity] of gains) inventory[id] = (inventory[id] ?? 0) + quantity;
+      return { ...current, inventory };
+    }, true).then(() => setMessage(`Botín: ${[...gains].map(([id, quantity]) => `${quantity > 1 ? `${quantity}× ` : ''}${name(id)}`).join(', ')} de tus builds, añadido a tus copias.`))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, nativeCombat, names, workspace.equipped, workspace.savedBuilds]);
+
   const visible = useMemo(() => tab === 'builder'
     ? listSetEquipment(workspace.catalog, equipmentIndex, workspace.level, slot, search) : [],
   [tab, workspace.catalog, equipmentIndex, workspace.level, slot, search]);
@@ -1209,18 +1245,24 @@ export default function Builder() {
             <button type="submit" className="button secondary" disabled={!ready || recording || switchingBuild || !newBuild.trim()}>Crear conjunto</button>
           </form>
         )}
-        {tab === 'builder' && (
+        {tab === 'builder' && !buildOpen && (
+          <BuildsHome disabled={!ready || recording || switchingBuild}
+            builds={builds.map(build => {
+              const active = build.id === activeBuildId;
+              const plan = active ? workspace : workspace.savedBuilds?.[build.id];
+              return { ...build, active, level: plan?.level ?? workspace.level, pieces: Object.keys(plan?.equipped ?? {}).length };
+            })}
+            onOpen={id => void selectBuild(id).then(() => { setForgeView('gear'); setBuildOpen(true); })}
+            onCreate={title => void selectBuild(crypto.randomUUID(), title).then(() => { setForgeView('gear'); setBuildOpen(true); })} />
+        )}
+        {tab === 'builder' && buildOpen && (
           <div className="forge-bar">
+            <button type="button" className="button ghost compact builds-back" onClick={() => setBuildOpen(false)}
+              title="Volver a la lista de builds">‹ Builds</button>
             <div className="forge-title">
               <span className="version" title="Versión del catálogo de Wakfu">WAKFU <span /> {workspace.catalog?.version ?? equipmentIndex?.version ?? 'Catálogo local'}</span>
               <h1>Constructor</h1>
             </div>
-            <label className="field compact-field">
-              <span>Conjunto</span>
-              <select aria-label="Conjunto activo" value={activeBuildId} disabled={!ready || recording || switchingBuild} onChange={event => void selectBuild(event.target.value)}>
-                {builds.map(build => <option key={build.id} value={build.id}>{build.title}</option>)}
-              </select>
-            </label>
             <label className="field compact-field set-title">
               <span>Nombre</span>
               <input maxLength={60} value={titleDraft} onFocus={() => setTitleFocused(true)}
@@ -1243,16 +1285,6 @@ export default function Builder() {
                 };
               })} />
             </div>
-            <form className="new-set" onSubmit={event => {
-              event.preventDefault();
-              const title = newBuild.trim();
-              if (title) void selectBuild(crypto.randomUUID(), title);
-            }}>
-              <input maxLength={60} required aria-label="Nombre del nuevo conjunto" placeholder="Nuevo conjunto"
-                value={newBuild} onChange={event => setNewBuild(event.target.value)} />
-              <button type="submit" className="icon-button" title="Crear conjunto" aria-label="Crear conjunto"
-                disabled={!ready || recording || switchingBuild || !newBuild.trim()}><Plus size={16} /></button>
-            </form>
             <div className="forge-bar-actions">
               <label className="icon-button import" title="Importar catálogo revisado">
                 <ArrowDownToLine size={16} />
@@ -1266,7 +1298,7 @@ export default function Builder() {
           {message}
         </p>
 
-        {tab === 'builder' && (
+        {tab === 'builder' && buildOpen && (
           <>
             {equipConfirm?.buildId === activeBuildId && (
               <aside className="workbench-confirm" role="alert" aria-label="Confirmar cambio de equipo">
@@ -1289,6 +1321,7 @@ export default function Builder() {
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               inventory={workspace.inventory} onPin={toggleForgePin} equipmentTypes={equipmentIndex?.equipment_types}
+              onCraft={itemId => { setCraftHandoff({ title: name(itemId), items: [{ itemId, quantity: 1 }] }); setTab('professions'); }}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
               view={forgeView} onView={setForgeView}
               characteristicsBadge={`${pointsSummary.spent}/${pointsSummary.total}`}

@@ -10,7 +10,7 @@ import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSumma
 import { enchantmentSummaryBonus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
-import { BREED_NAMES, WakfuElementIcon } from './wakfu-icons';
+import { BREED_NAMES, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import {
   applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
   missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
@@ -39,6 +39,10 @@ export function savedForgeElements(): number[] {
 const pricesKey = 'elioscope-forge-prices';
 const elementColors = ['#e9672f', '#3cb4f6', '#7fb72a', '#b07cff'];
 const elementKeys = ['fire', 'water', 'earth', 'air'] as const;
+// Wakfu's own characteristic icons (same as Características and the sheet).
+const extraIcons: Record<DamageExtra, string> = { mastery_rear: 'BACKSTAB_BONUS', mastery_critical: 'CRITICAL_BONUS', mastery_berserk: 'BERSERK_DMG', mastery_heal: 'HEAL_IN_PERCENT' };
+const priorityIcons: Partial<Record<Priority, string>> = { mastery: 'DMG_IN_PERCENT', resistance: 'RES_IN_PERCENT', hp: 'HP', critical: 'FEROCITY',
+  range: 'RANGE', dodge: 'DODGE', tackle: 'TACKLE', initiative: 'INIT', wp: 'WP' };
 
 function forgeInWorker(request: ReturnType<typeof buildForgeRequest>): Promise<ForgeResult> {
   return new Promise((resolve, reject) => {
@@ -157,6 +161,8 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   const shown = result?.form ?? form;
   const clampedPoints = useMemo(() => clampPoints(points, level), [points, level]);
   const charBonus = useMemo(() => characteristicBonus(clampedPoints), [clampedPoints]);
+  const [shardMode, setShardMode] = useState<'none' | 'mine' | 'manual'>(() =>
+    form.bonus.mastery || form.bonus.resistance || form.bonus.hp || form.bonus.critical ? 'manual' : 'none');
   const aptitudes = useMemo(() => aptitudesFromPoints(clampedPoints), [clampedPoints]);
   const pointsSummary = useMemo(() => totalPointsSummary(clampedPoints, level), [clampedPoints, level]);
   const equippedShardBonus = useMemo(() => enchantmentSummaryBonus(extraCharacteristics), [extraCharacteristics]);
@@ -251,6 +257,10 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
 
   const unused = (Object.keys(priorityNames) as Priority[]).filter(p => !form.priorities.includes(p));
+  const goalFields: [keyof ForgeForm['targets'], string, string, number][] = [
+    ['ap', 'PA', 'AP', 30], ['mp', 'PM', 'MP', 20], ['range', 'Alcance', 'RANGE', 10],
+    ['wp', 'PW', 'WP', 30], ['critical', 'Crítico %', 'FEROCITY', 100], ['resistance', 'Resistencia %', 'RES_IN_PERCENT', 90],
+  ];
 
   return (
     <section className="panel set-forge" aria-label="Armar set desde cero">
@@ -258,12 +268,9 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         <h2>Armador automático</h2>
         <p>{index ? `${fmt(index.items.length)} piezas en el catálogo` : 'Cargando catálogo…'} · {Object.keys(pins).length} fijadas</p>
       </div>
-      <div className="workbench-quick-goals" role="group" aria-label="Objetivos rápidos">
-        <NumberField label="PA objetivo" value={form.targets.ap} max={30} change={v => target('ap', v)} />
-        <NumberField label="PM objetivo" value={form.targets.mp} max={20} change={v => target('mp', v)} />
-        <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
-      </div>
-
+      <div className="forge-cards">
+      <section className="forge-card" aria-label="Qué buscas">
+        <h3>Qué buscas</h3>
       <div className="forge-quick">
         <label className="field compact-field"><span>Clase</span>
           <select value={job} onChange={event => {
@@ -292,9 +299,25 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
             })}
           </div>
         </div>
-        <button type="button" className="button primary" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
-          {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
-        </button>
+        <div className="field compact-field"><span>Golpes</span>
+          <div className="chip-row" role="group" aria-label="Distancia">
+            {(['melee', 'distance'] as const).map(reach => (
+              <button key={reach} type="button" className="chip icon-chip" aria-pressed={form.reach === reach} onClick={() => patch({ reach })}
+                title={reach === 'melee' ? 'Busca Dominio de melé: golpes a 1 o 2 casillas' : 'Busca Dominio distancia: golpes a 3 casillas o más'}>
+                <WakfuCharacteristicIcon code={reach === 'melee' ? 'MELEE_DMG' : 'RANGED_DMG'} size={16} />{reach === 'melee' ? 'Melé' : 'Distancia'}</button>
+            ))}
+          </div>
+        </div>
+        <div className="field compact-field"><span>Dominios extra</span>
+          <div className="chip-row" role="group" aria-label="Dominios extra">
+            {(Object.keys(damageExtraNames) as DamageExtra[]).map(extra => {
+              const on = form.extras.includes(extra);
+              return <button key={extra} type="button" className="chip icon-chip" aria-pressed={on} title={`Dominio ${damageExtraNames[extra].toLowerCase()}`}
+                onClick={() => patch({ extras: on ? form.extras.filter(e => e !== extra) : [...form.extras, extra] })}>
+                <WakfuCharacteristicIcon code={extraIcons[extra]} size={16} />{damageExtraNames[extra]}</button>;
+            })}
+          </div>
+        </div>
       </div>
       {roleTemplate && (
         <small className="hint">
@@ -314,67 +337,61 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         </small>
       )}
 
+      </section>
+
+      <section className="forge-card" aria-label="Objetivos de la ficha">
+        <h3>Objetivos de la ficha</h3>
+        <div className="goal-grid">
+          {goalFields.map(([key, label, icon, max]) => (
+            <div className="goal-field" key={key}>
+              <WakfuCharacteristicIcon code={icon} size={18} />
+              <NumberField label={label} value={form.targets[key]} max={max} change={v => target(key, v)} />
+            </div>
+          ))}
+        </div>
+        <small className="hint">Totales como en la ficha del juego: base + características + equipo{shardMode !== 'none' ? ' + engarces' : ''}. 0 = sin mínimo.</small>
+      </section>
+
+      <section className="forge-card" aria-label="Contar con">
+        <h3>Contar con</h3>
+        <p className="forge-count-line"><b>Características</b> {fmt(pointsSummary.spent)}/{fmt(pointsSummary.total)} pts
+          {charBonus.ap ? ` · +${charBonus.ap} PA` : ''}{charBonus.mp ? ` · +${charBonus.mp} PM` : ''}{charBonus.range ? ` · +${charBonus.range} Alc.` : ''}
+          {charBonus.res_elemental ? ` · +${charBonus.res_elemental} res.` : ''}
+          {onOpenCharacteristics && <> · <button type="button" className="dj-link" onClick={onOpenCharacteristics}>Editar</button></>}
+        </p>
+        <div className="field compact-field"><span>Engarces</span>
+          <div className="chip-row" role="group" aria-label="Engarces">
+            <button type="button" className="chip" aria-pressed={shardMode === 'none'} onClick={() => { setShardMode('none'); patch({ bonus: { mastery: 0, resistance: 0, hp: 0, critical: 0 } }); }}>Sin engarces</button>
+            <button type="button" className="chip" aria-pressed={shardMode === 'mine'} disabled={!hasEquippedShards}
+              title={hasEquippedShards ? 'Suma los engarces que pusiste en Encantamientos' : 'Aún no hay engarces en Encantamientos'}
+              onClick={() => { setShardMode('mine'); patch({ bonus: { ...form.bonus, ...equippedShardBonus } }); }}>Mis engarces actuales</button>
+            <button type="button" className="chip" aria-pressed={shardMode === 'manual'} onClick={() => setShardMode('manual')}>Estimarlos</button>
+          </div>
+        </div>
+        {shardMode === 'manual' && <div className="mini-grid">
+          <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
+          <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
+          <NumberField label="+PdV" value={form.bonus.hp} max={20000} change={v => patch({ bonus: { ...form.bonus, hp: v ?? 0 } })} />
+          <NumberField label="+Crít. %" value={form.bonus.critical} max={100} change={v => patch({ bonus: { ...form.bonus, critical: v ?? 0 } })} />
+        </div>}
+        <small className="hint">Sublimaciones: el armador aún no las recomienda; las que pongas en Encantamientos se suman a la ficha.</small>
+        <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
+      </section>
+      </div>
+
+      <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
+        {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
+      </button>
+
       <details className="forge-advanced">
         <summary>Ajustes avanzados</summary>
       <div className="set-forge-form">
-        <fieldset>
-          <legend>Alcance y dominios extra</legend>
-          <div className="chip-row" role="group" aria-label="Distancia">
-            {(['melee', 'distance'] as const).map(reach => (
-              <button key={reach} type="button" className="chip" aria-pressed={form.reach === reach} onClick={() => patch({ reach })}>
-                {reach === 'melee' ? 'Melé' : 'Distancia'}</button>
-            ))}
-          </div>
-          <div className="chip-row" role="group" aria-label="Dominios extra">
-            {(Object.keys(damageExtraNames) as DamageExtra[]).map(extra => {
-              const on = form.extras.includes(extra);
-              return <button key={extra} type="button" className="chip" aria-pressed={on}
-                onClick={() => patch({ extras: on ? form.extras.filter(e => e !== extra) : [...form.extras, extra] })}>{damageExtraNames[extra]}</button>;
-            })}
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Mínimos en la ficha</legend>
-          <div className="mini-grid">
-            <NumberField label="Alcance" value={form.targets.range} max={10} change={v => target('range', v)} />
-            <NumberField label="PW" value={form.targets.wp} max={30} change={v => target('wp', v)} />
-            <NumberField label="Crít. %" value={form.targets.critical} max={100} change={v => target('critical', v)} />
-            <NumberField label="Res. %" value={form.targets.resistance} max={90} change={v => target('resistance', v)} />
-          </div>
-          <small className="hint">
-            0 = sin mínimo. Características ({fmt(pointsSummary.spent)}/{fmt(pointsSummary.total)} pts):
-            {charBonus.ap ? ` +${charBonus.ap} PA` : ''}
-            {charBonus.mp ? ` · +${charBonus.mp} PM` : ''}
-            {charBonus.range ? ` · +${charBonus.range} Alc.` : ''}
-            {charBonus.res_elemental ? ` · +${charBonus.res_elemental} res.` : ''}
-            {charBonus.hp_percent ? ` · +${charBonus.hp_percent} % PdV` : ''}
-          </small>
-          {onOpenCharacteristics && (
-            <button type="button" className="button ghost compact" onClick={onOpenCharacteristics}>
-              <SlidersHorizontal size={14} /> Editar características
-            </button>
-          )}
-          <small className="hint">
-            Engarces y sublimaciones (estimados para las propuestas):
-            {hasEquippedShards && (
-              <> · <button type="button" className="dj-link" onClick={() => patch({ bonus: { ...form.bonus, ...equippedShardBonus } })}>Usar suma de mis engarces actuales</button></>
-            )}
-          </small>
-          <div className="mini-grid">
-            <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
-            <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
-            <NumberField label="+PdV" value={form.bonus.hp} max={20000} change={v => patch({ bonus: { ...form.bonus, hp: v ?? 0 } })} />
-            <NumberField label="+Crít. %" value={form.bonus.critical} max={100} change={v => patch({ bonus: { ...form.bonus, critical: v ?? 0 } })} />
-          </div>
-        </fieldset>
-
         <fieldset>
           <legend>Prioridad</legend>
           <ol className="priority-list">
             {form.priorities.map((priority, position) => (
               <li key={priority}>
-                <span>{position + 1}. {priorityNames[priority]}</span>
+                <span>{position + 1}. {priorityIcons[priority] && <WakfuCharacteristicIcon code={priorityIcons[priority]!} size={15} />} {priorityNames[priority]}</span>
                 <button type="button" className="icon-button" aria-label={`Subir ${priorityNames[priority]}`} disabled={position === 0}
                   onClick={() => { const next = [...form.priorities]; [next[position - 1], next[position]] = [next[position], next[position - 1]]; patch({ priorities: next }); }}><ArrowUp size={14} /></button>
                 <button type="button" className="icon-button" aria-label={`Bajar ${priorityNames[priority]}`} disabled={position === form.priorities.length - 1}

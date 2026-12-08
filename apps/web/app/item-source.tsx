@@ -1,0 +1,45 @@
+'use client';
+
+import { Hammer, Skull } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
+import { fmt } from './builder-logic';
+import { professionName } from './professions-logic';
+
+/**
+ * «Cómo se obtiene» in the piece card: the game's recipes (profession, level and materials)
+ * with a hand-off to Oficios. Pieces without a recipe come from drops, quests or shops; Elioscope
+ * has no monster drop table yet, so it says so instead of guessing.
+ */
+export function ItemSource({ itemId, owned, onCraft }: { itemId: number; owned: number; onCraft?: (itemId: number) => void }) {
+  const [index, setIndex] = useState<ProfessionsIndex | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadProfessionsIndex().then(value => { if (live) setIndex(value); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  if (failed) return null;
+  if (!index) return <p className="sheet-note">Buscando cómo se obtiene…</p>;
+  const recipes = index.recipes.filter(recipe => recipe.result_id === itemId);
+  const itemName = (id: number) => index.items.find(item => item.id === id)?.name ?? `Objeto ${id}`;
+  return (
+    <section className="item-source" aria-label="Cómo se obtiene">
+      <h3>Cómo se obtiene</h3>
+      {owned > 0 && <p className="item-source-owned">Ya tienes {fmt(owned)} {owned === 1 ? 'copia' : 'copias'}.</p>}
+      {recipes.length > 0 ? <>
+        {recipes.slice(0, 2).map(recipe => (
+          <div key={recipe.id} className="item-source-recipe">
+            <p><Hammer size={13} /> Se fabrica: <b>{professionName(recipe.job_id)}</b> nv. {recipe.level}</p>
+            <ul>
+              {recipe.ingredients.map(([id, quantity]) => <li key={id}><span>{itemName(id)}</span><b>×{fmt(quantity)}</b></li>)}
+            </ul>
+          </div>
+        ))}
+        {onCraft && <button type="button" className="button secondary compact" onClick={() => onCraft(itemId)}>Planificar en Oficios</button>}
+      </> : (
+        <p className="sheet-note"><Skull size={13} /> No se fabrica: se consigue como botín, en misiones o en tiendas. Si te cae en combate, Elioscope lo suma solo a tus copias al leer el log.</p>
+      )}
+    </section>
+  );
+}

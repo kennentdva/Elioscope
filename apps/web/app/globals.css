@@ -1649,3 +1649,19 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .sub-name small { font-size: .68rem; color: var(--muted); }
 .sub-special-row { display: flex; align-items: center; gap: 8px; }
 .sub-special-row select { flex: 1; min-height: 30px; padding: 4px 8px; font-size: .78rem; }
+
+/* Constructor entry: list of builds as in the game's «Builds» column. */
+.builds-home { display: grid; gap: 12px; max-width: 980px; margin: 10px auto; padding: 16px; }
+.builds-home-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.builds-home-head h2 { margin: 0; font-family: var(--title); font-size: 1.35rem; }
+.builds-home-head h2 small { color: var(--muted); font-size: .9rem; }
+.builds-search { min-width: min(260px, 100%); }
+.builds-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.build-card { width: 100%; display: grid; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 6px; border: 1px solid var(--value-line, var(--line)); background: var(--tab, var(--deep)); color: var(--text); cursor: pointer; }
+.build-card strong { font-family: var(--title); font-size: 1.02rem; color: var(--tab-text, var(--text)); }
+.build-card small { color: var(--muted); }
+.build-card:hover, .build-card:focus-visible { background: var(--tab-on, var(--raised)); }
+.build-card[data-active="true"] { border-color: var(--value, var(--accent)); }
+.build-card-active { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; color: var(--value, var(--accent)); }
+.builds-new { justify-self: center; min-width: 200px; }
+.builds-back { align-self: center; }

@@ -121,7 +121,7 @@
 .workbench-content > .forge-list, .workbench-inspector { height: max(310px, calc(100dvh - 316px)); }
 .workbench-content[data-inspected='true'] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(172px, .52fr);
+  grid-template-columns: minmax(0, 1fr) minmax(250px, .78fr);
   gap: 8px;
   scrollbar-gutter: auto;
 }
@@ -130,15 +130,19 @@
 .workbench .forge-filters input[type='checkbox'] { min-width: 0; width: auto; }
 .workbench .forge-filters .check { display: inline-flex; flex-direction: row; gap: 4px; }
 .workbench .forge-filters .chip { min-height: 26px; }
-.workbench .forge-items { grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); padding: 5px 6px 8px; }
-.workbench .forge-item { min-width: 0; min-height: 50px; border-radius: 6px; }
-.workbench .forge-item-main { grid-template-columns: 34px minmax(0, 1fr); gap: 3px 6px; }
-.workbench .forge-item .item-frame { width: 33px; height: 33px; grid-row: span 2; }
-.workbench .forge-item .gear-glyph { width: 28px; height: 28px; }
+.workbench .forge-items { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 5px; padding: 6px 8px 10px; }
+.workbench .forge-item { min-width: 0; min-height: 62px; border-radius: 6px; align-items: center; padding-right: 6px; }
+.workbench .forge-item-main { grid-template-columns: 46px minmax(0, 1fr); gap: 3px 10px; padding: 6px 6px 6px 10px; }
+.workbench .forge-item .item-frame { width: 44px; height: 44px; grid-row: span 2; }
+.workbench .forge-item .gear-glyph { width: 36px; height: 36px; }
+.workbench .forge-item-text strong { font-size: .9rem; white-space: normal; }
+.workbench .forge-item-text small { font-size: .74rem; }
+.workbench .forge-deltas { flex-wrap: wrap; gap: 3px 8px; }
+.workbench .inspector-empty { display: grid; align-content: center; justify-items: center; text-align: center; padding: 24px 18px; color: var(--muted); }
 .workbench .forge-deltas { grid-column: 2; justify-content: flex-start; max-width: none; }
 .workbench .forge-deltas:empty { display: none; }
 .workbench .forge-empty { grid-column: 1 / -1; }
-.workbench .equip-button { min-height: 29px; min-width: 56px; padding-inline: 5px; }
+.workbench .equip-button { min-height: 32px; min-width: 74px; padding-inline: 10px; }
 .workbench .workbench-inspector {
   position: relative;
   align-content: start;
@@ -194,19 +198,7 @@
 .workbench-spells { display: grid; gap: 9px; padding: 10px; min-width: 0; }
 .workbench-spell-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: end; }
 .workbench-spell-head h2 { display: inline-flex; align-items: center; gap: 7px; font-size: 1.05rem; margin: 0; }
-.workbench-deck-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 6px; }
-.workbench-deck-lane { display: grid; gap: 6px; align-content: start; padding: 5px; background: var(--deep); border: 1px solid var(--bench-edge); border-radius: 6px; }
-.workbench-deck-lane .button[aria-pressed='true'] { color: var(--text); border-color: var(--wakfu); }
-.workbench-deck-icons { display: flex; flex-wrap: wrap; gap: 3px; min-height: 23px; align-items: center; }
-.workbench-deck-icons button { position: relative; padding: 2px; border-radius: 4px; border: 1px solid var(--line); }
-.workbench-deck-icons button[aria-pressed='true'] { border-color: var(--wakfu); }
 .workbench-spell-icon { object-fit: contain; background: var(--raised); border-radius: 3px; }
-.workbench-spell-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr)); gap: 4px; max-height: 204px; overflow: auto; scrollbar-width: thin; }
-.workbench-spell-library button { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 37px; padding: 3px; text-align: left; background: var(--deep); border: 1px solid var(--line); border-radius: 5px; color: var(--text); font-size: .73rem; }
-.workbench-spell-library button:is(:hover, [aria-pressed='true']) { border-color: var(--wakfu); }
-.workbench-spell-library span, .workbench-spell-detail strong { text-transform: capitalize; }
-.workbench-spell-detail { display: grid; justify-items: start; gap: 5px; padding: 8px; border: 1px solid var(--bench-edge); border-radius: 6px; }
-.workbench-spell-detail p { margin: 0; font-size: .77rem; }
 .workbench-damage summary { display: flex; align-items: center; gap: 5px; }
 .workbench-damage form { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
 .workbench-damage input[type='number'] { width: 100px; }
@@ -232,3 +224,91 @@
 .element-chip { display: inline-flex; align-items: center; gap: 5px; }
 .element-chip[aria-pressed='false'] img { filter: grayscale(.7) opacity(.7); }
 .forge-sheet-res span { display: inline-flex; align-items: center; gap: 3px; }
+
+/* Hechizos as in the game's build window: slots on the left, library on the right, code below. */
+.deck-window { display: grid; gap: 10px; }
+.deck-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(250px, .9fr); gap: 10px; align-items: start; }
+.deck-board, .deck-library { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--value-line, var(--line)); border-radius: 6px; background: var(--deep); }
+.deck-board h3, .deck-library h3 { margin: 0; text-align: center; font-family: var(--body); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--tab-text, var(--muted)); }
+.deck-board h3 small { color: var(--muted); letter-spacing: 0; }
+.deck-slots { display: grid; grid-template-columns: repeat(6, 52px); gap: 6px; justify-content: center; }
+.deck-slot { position: relative; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 4px; border: 1px solid var(--value-line, var(--line)); background: #1b1d20; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
+.deck-slot .workbench-spell-icon { width: 48px; height: 48px; border-radius: 3px; }
+.deck-slot[data-empty='true'] { border-style: dashed; }
+.deck-slot[aria-pressed='true'] { outline: 2px solid var(--value, var(--accent)); outline-offset: 1px; }
+.deck-slot[data-owned='true'] .workbench-spell-icon { opacity: .45; }
+.deck-owned { position: absolute; left: 3px; bottom: 3px; color: #7fd36b; filter: drop-shadow(0 0 2px #000); }
+.deck-detail { min-height: 96px; padding: 8px; border-radius: 4px; background: var(--row-alt, var(--raised)); }
+.deck-detail strong { font-family: var(--title); font-size: 1rem; }
+.deck-detail p { margin: 4px 0 8px; font-size: .8rem; color: var(--muted); }
+.deck-library { max-height: min(560px, calc(100dvh - 330px)); overflow: auto; scrollbar-width: thin; align-content: start; }
+.deck-library header { display: grid; gap: 6px; }
+.deck-library h3 { font-family: var(--title); font-size: 1.05rem; text-transform: none; letter-spacing: 0; text-align: left; color: var(--text); }
+.deck-library h4 { margin: 4px 0 0; padding-bottom: 3px; border-bottom: 1px solid var(--value-line, var(--line)); font-family: var(--title); font-size: .9rem; }
+.deck-library-target { margin: 0; font-size: .74rem; color: var(--muted); }
+.deck-library-grid { display: grid; grid-template-columns: repeat(auto-fill, 52px); gap: 6px; }
+.deck-code input { min-width: 0; width: min(100%, 360px); }
+@media (max-width: 900px) { .deck-body { grid-template-columns: minmax(0, 1fr); } .deck-slots { grid-template-columns: repeat(6, 44px); } .deck-slot { width: 44px; height: 44px; } .deck-slot .workbench-spell-icon { width: 40px; height: 40px; } }
+.spell-initials { display: grid; place-items: center; font-family: var(--title); font-size: 1rem; color: var(--value, var(--text)); }
+.icon-chip { display: inline-flex; align-items: center; gap: 5px; } .priority-list li span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Encantamientos like Zenith: «Mis runas» column with each piece's 4 sockets, editor beside it. */
+.enchant-panel:has(.enchant-runes) { display: grid; grid-template-columns: 236px minmax(0, 1fr); align-items: start; gap: 10px; }
+.enchant-runes { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--value-line, var(--line)); border-radius: 6px; background: var(--deep); position: sticky; top: 0; }
+.enchant-runes h3 { margin: 0 0 4px; font-family: var(--title); font-size: 1rem; }
+.rune-row { display: flex; align-items: center; gap: 5px; padding: 4px 6px; border-radius: 5px; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.rune-row:nth-of-type(even) { background: var(--row-alt, transparent); }
+.rune-row:hover, .rune-row[aria-selected='true'] { border-color: var(--value, var(--wakfu)); background: var(--raised); }
+.rune-socket { --sc: #6b5d43; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--sc); background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--sc) 35%, #2a2418), #17140e); }
+.rune-socket[data-color='0'] { border-style: dashed; opacity: .55; }
+.rune-socket[data-color='1'] { --sc: #ff6b5b; }
+.rune-socket[data-color='2'] { --sc: #4ade80; }
+.rune-socket[data-color='3'] { --sc: #4db8ff; }
+.rune-socket[data-color='4'] { --sc: #f1f5f9; }
+.rune-sub { width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); opacity: .45; }
+.rune-sub[data-on='true'] { opacity: 1; color: var(--value, var(--accent)); }
+.rune-row .enchant-chip-icon { width: 26px; height: 26px; margin-left: auto; }
+.enchant-editor { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.socket-color-btn, .socket-pip { border-radius: 50%; width: 20px; height: 20px; }
+@media (max-width: 900px) { .enchant-panel:has(.enchant-runes) { grid-template-columns: minmax(0, 1fr); } .enchant-runes { position: static; } }
+.filter-label { font-size: .74rem; color: var(--muted); }
+.exclude-chip[aria-pressed='true'] { text-decoration: line-through; border-color: #c2584b; color: #ff9b8f; }
+.item-source { display: grid; gap: 5px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--value-line, var(--line)); }
+.item-source h3 { margin: 0; font-family: var(--title); font-size: .95rem; }
+.item-source p { margin: 0; display: flex; align-items: center; gap: 5px; font-size: .8rem; }
+.item-source-owned { color: #7fd36b; }
+.item-source ul { list-style: none; margin: 2px 0 4px; padding: 0; display: grid; gap: 2px; }
+.item-source li { display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; padding: 2px 6px; border-radius: 3px; }
+.item-source li:nth-child(odd) { background: var(--row-alt, transparent); }
+.item-source li b { color: var(--value, var(--text)); }
+.socket-shape { position: relative; display: inline-grid; place-items: center; flex: none; }
+.socket-shape svg { position: absolute; inset: 0; }
+.socket-shape-icon { position: relative; display: grid; place-items: center; filter: drop-shadow(0 0 1px #000); }
+.socket-shape[data-color='3'] .socket-shape-icon { margin-top: 5px; }
+.socket-pip-shape { display: inline-grid; }
+.socket-color-btn { width: 26px; height: 26px; border: 0; background: transparent; padding: 0; border-radius: 4px; opacity: .45; }
+.socket-color-btn[aria-pressed='true'] { opacity: 1; background: transparent; box-shadow: none; outline: 2px solid var(--value, var(--accent)); outline-offset: 1px; }
+.socket-add { display: inline-flex; align-items: center; gap: 4px; }
+.spell-hit { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--value-line, var(--line)); }
+.spell-hit > strong { display: inline-flex; align-items: center; gap: 5px; font-size: .84rem; }
+.spell-hit-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.spell-hit-inputs input[type='number'] { width: 120px; }
+.spell-hit-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.spell-hit-table th, .spell-hit-table td { padding: 3px 6px; text-align: right; }
+.spell-hit-table th:first-child { text-align: left; color: var(--muted); font-weight: 600; }
+.spell-hit-table thead th { font-size: .72rem; color: var(--muted); border-bottom: 1px solid var(--value-line, var(--line)); }
+.spell-hit-table tbody tr:nth-child(even) { background: var(--row-alt, transparent); }
+.spell-hit-table td { color: var(--value, var(--text)); font-weight: 700; }
+
+/* Armador in cards, like Equipo: what you want, sheet goals, what to count on. */
+.forge-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
+.forge-card { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--value-line, var(--line)); border-radius: 6px; background: var(--deep); min-width: 0; }
+.forge-card h3 { margin: 0; font-family: var(--title); font-size: 1rem; }
+.forge-card .forge-quick { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.goal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; }
+.goal-field { display: flex; align-items: end; gap: 6px; }
+.goal-field .wakfu-icon { margin-bottom: 9px; flex: none; }
+.goal-field .field { flex: 1; min-width: 0; }
+.goal-field input { width: 100%; }
+.forge-count-line { margin: 0; font-size: .82rem; }
+.forge-run-button { justify-self: start; min-width: 200px; margin: 4px 0; }
