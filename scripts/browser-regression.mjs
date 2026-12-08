@@ -236,9 +236,9 @@ test('Community previews a set before opt-in and cancelling leaves outbound shar
   page.on('request', request => { if (request.method() === 'POST' && request.url().includes('/shared_lines')) posts.push(request.url()); });
   await seedLegacy(page, { ...oldWorkspace, equipped: pieces, job: 11, roles: ['tank'] });
   await tab(page, 'Constructor');
-  await tab(page, 'Armador');
+  await tab(page, 'Comunidad');
   const community = page.locator('.community-share');
-  await community.getByText('Comunidad', { exact: true }).click();
+  await community.getByText('Compartir mis datos', { exact: true }).click();
   await text(community, 'Envío de datos desactivado.');
   await community.getByText('Ver datos antes de compartir (1)', { exact: true }).click();
   await community.getByText(/^s1\|/).waitFor();

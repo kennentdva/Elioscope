@@ -83,7 +83,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
       </div>
 
       <details className="community-share">
-        <summary><Users size={14} /> Comunidad {communityReady() ? '' : <small>(servidor sin configurar)</small>}</summary>
+        <summary><Users size={14} /> <span>Compartir mis datos</span> {communityReady() ? '' : <small>(servidor sin configurar)</small>}</summary>
         <p className="hint">
           {on ? 'Envío automático activado.' : 'Envío de datos desactivado.'} Puedes consultar estadísticas de la comunidad sin aportar datos.
         </p>

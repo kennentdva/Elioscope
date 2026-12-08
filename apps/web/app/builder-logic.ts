@@ -396,7 +396,7 @@ export function listSetEquipment(catalog: Catalog | null, index: CatalogIndex | 
 export const equipmentStatFilters = [
   ['any', 'Cualquier estadística'], ['ap', 'PA'], ['mp', 'PM'], ['wp', 'PW'], ['range', 'Alcance'],
   ['hp', 'PdV'], ['critical', 'Golpe crítico'], ['block', 'Anticipación'], ['resistance', 'Resistencia elemental'],
-  ['mastery_elemental', 'Dominio elemental'], ['mastery_melee', 'Dominio melé'], ['mastery_distance', 'Dominio distancia'],
+  ['mastery_elemental', 'Dominio elemental'], ['mastery_melee', 'Dominio de melé'], ['mastery_distance', 'Dominio distancia'],
   ['mastery_critical', 'Dominio crítico'], ['mastery_rear', 'Dominio espalda'], ['mastery_berserk', 'Dominio berserker'],
   ['mastery_heal', 'Dominio cura'], ['dodge', 'Esquiva'], ['tackle', 'Placaje'], ['willpower', 'Voluntad'],
 ] as const;

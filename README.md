@@ -70,6 +70,7 @@ El HUD es una ventana separada. Su zona informativa deja pasar los clics al jueg
 - **Contador:** daño del turno o del combate. Debajo: **Dir** (hechizos), **Ind** (sangrados, venenos, glifos, balizas, pasivas) y **Ant.** (turno anterior).
 - **Tarjeta del enemigo:** haz clic derecho sobre un enemigo en Wakfu y Elioscope la lee sola: nivel, PdV, PA/PM, resistencias, su elemento más débil y cuáles de tus hechizos son de ese elemento. La vida baja con el daño de tu equipo; los valores estimados llevan «≈».
 - **Estados y pasivas:** iconos con su nivel (Afiladura 140…). Si uno termina, sale tachado unos segundos.
+- **Características:** reparte los puntos como en la ventana del juego. Pasa el ratón por una línea para ver qué hace. El **Código de características** es el mismo de Wakfu: cópialo desde el juego y pégalo aquí, o al revés. Si el código es de otro nivel, se aplica lo que cabe y se avisa del resto.
 - **Hechizos:** los últimos lanzados. Al pasar el ratón aparece su ficha.
 - **Lista:** daño de aliados, enemigos o todos.
 
@@ -95,8 +96,8 @@ Si juegas en un solo monitor, usa **Combate → HUD compacto · 1 pantalla**. El
 - **Equipo:** pulsa una ranura, busca una pieza y abre su ficha para comparar. **Equipar** aplica el cambio. Si afecta otra ranura, puedes confirmar o cancelar antes de guardar. La chincheta conserva una pieza para el armador automático.
 - **Ficha:** PdV, PA, PM y PW, dominios, resistencias y vida efectiva estimada para el elemento más débil. Pasa el ratón por una estadística para ver su origen o por una pieza para comparar el cambio.
 - **Filtros:** nivel, «Mi franja», tipo del catálogo, rareza, estadística y existencias. Puedes ordenar por nombre o nivel.
-- **Hechizos:** busca en el índice local y guarda activos y pasivas con el conjunto. La estimación de daño toma el dominio y los daños infligidos de la ficha. Tú indicas el daño base y la resistencia del objetivo. Los desbloqueos y los efectos particulares de la baraja se comprueban en el juego.
-- **Resumen:** compara dos conjuntos guardados y copia o importa el código `e1.`. Comparte clase, roles, nivel, equipo, características, elementos, fijaciones, baraja, engarces y sublimaciones. El código omite precios y datos personales.
+- **Hechizos:** busca en el índice local y guarda activos y pasivas con el conjunto. La estimación de daño toma el dominio y los daños infligidos de la ficha. Tú indicas el daño base y la resistencia del objetivo. Los desbloqueos y los efectos particulares del mazo se comprueban en el juego.
+- **Resumen:** compara dos conjuntos guardados y copia o importa el código `e1.`. Comparte clase, roles, nivel, equipo, características, elementos, fijaciones, mazo de hechizos, engarces y sublimaciones. El código omite precios y datos personales.
 - **Enviar faltantes a Oficios:** desde tu set o una propuesta, abre la lista de piezas que faltan según tu inventario. Elige una con receta para calcular sus materiales.
 
 ### Armar set desde cero

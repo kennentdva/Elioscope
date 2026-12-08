@@ -1285,7 +1285,7 @@ export function CombatAnalyzer({
             </span>
             {desktop && <div className="rc-actions">
               {!showManualDrawer && <button type="button" className="button secondary compact" onClick={() => setShowManualDrawer(true)}>Abrir un registro</button>}
-              {settings && !showHudDrawer && <button type="button" className="button ghost compact" onClick={() => setShowHudDrawer(true)}>Configurar capturas y HUD</button>}
+              {settings && !showHudDrawer && <button type="button" className="button ghost compact" onClick={() => setShowHudDrawer(true)}><SlidersHorizontal size={14} /> HUD / OBS / Iconos</button>}
             </div>}
             {!desktop && !showCalculator && <button type="button" className="button secondary compact" onClick={() => setShowCalculator(true)}>Abrir calculadora</button>}
           </div>

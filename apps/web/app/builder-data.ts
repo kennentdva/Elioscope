@@ -248,7 +248,7 @@ export const playRoleNames: Record<PlayRole, string> = {
 export const legacyBuildId = 'current-build';
 
 export const slotNames: Record<number, string> = {
-  1: 'Arma principal', 2: 'Mano secundaria', 3: 'Anillo izquierdo', 4: 'Anillo derecho',
+  1: 'Arma principal', 2: 'Segunda mano', 3: 'Anillo izquierdo', 4: 'Anillo derecho',
   5: 'Botas', 6: 'Amuleto', 7: 'Capa', 8: 'Cinturón', 9: 'Casco', 10: 'Coraza',
   11: 'Hombreras', 12: 'Accesorio', 13: 'Mascota', 14: 'Montura', 15: 'Traje',
 };

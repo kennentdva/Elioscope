@@ -9,7 +9,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; color: var(--text); background: var(--bg); font-family: system-ui, "Segoe UI", sans-serif; }
+body { margin: 0; min-height: 100vh; color: var(--text); background: var(--bg); font-family: var(--body, system-ui, "Segoe UI", sans-serif); }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
@@ -1181,8 +1181,17 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
   src: url("/fonts/PoetsenOne-Regular.ttf") format("truetype");
   font-display: swap;
 }
+/* Wakfu's window titles use Bagnard and its text IBM Plex Sans (both OFL, shipped in the game's
+   gui.jar and matched against a 2026-12-08 screenshot). Files come from the OFL upstream via
+   Fontsource, never from the game. Poetsen One stays for the big page titles, as in the game. */
+@font-face { font-family: "Bagnard"; src: url("/fonts/Bagnard-Regular.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url("/fonts/IBMPlexSans-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; src: url("/fonts/IBMPlexSans-600.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 700 900; src: url("/fonts/IBMPlexSans-700.woff2") format("woff2"); font-display: swap; }
 :root {
-  --title: "Poetsen One", "Segoe UI", system-ui, sans-serif;
+  --display: "Poetsen One", "Segoe UI", system-ui, sans-serif;
+  --title: "Bagnard", Georgia, "Times New Roman", serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   /* Wakfu rarity families: común … épico. */
   --q0: #a4a8b0; --q1: #e9e9ea; --q2: #3ee59d; --q3: #f08c26; --q4: #e5e339; --q5: #b07cff; --q6: #3cb4f6; --q7: #ff6cc6;
   --gem-ap: #1d9be3; --gem-mp: #7fb72a; --gem-crit: #e9672f; --gem-res: #b5a07a;
@@ -1192,8 +1201,15 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
   --bg: #111318; --surface: #1c1e25; --deep: #121318; --raised: #282b33;
   --line: #383b45; --muted: #a8adb9; --text: #eef0f4; --accent: #eadcb0;
   --gold: #e2c070; --wakfu: #2fbab1; --ink: #17181d; --fog: #1f2c33;
-  --head-a: #1d7d8c; --head-b: #105e6c; --sand: #a39463; --sand-deep: #6e6650; --cream: #f7efdc; --outline: #0a0b0e;
+  --head-a: #208497; --head-b: #106070; --sand: #a39463; --sand-deep: #6e6650; --cream: #f7efdc; --outline: #0a0b0e;
+  /* Characteristics window: gold tab text, brown tabs, boxed gold values, alternating rows. */
+  --tab: #3c3c3a; --tab-on: #665d49; --tab-text: #d8bf8c; --value: #bca77d; --value-line: #595140; --row-alt: #27292c;
 }
+.app-shell[data-theme="panel"] .workbench .forge-tab { color: var(--tab-text); background: var(--tab); }
+.app-shell[data-theme="panel"] .workbench .forge-tab:hover { color: var(--cream); background: color-mix(in srgb, var(--tab) 60%, var(--tab-on)); }
+.app-shell[data-theme="panel"] .workbench .forge-tab[aria-selected='true'] { color: #fff; background: var(--tab-on); border-color: var(--value-line); box-shadow: inset 0 -2px var(--tab-text); }
+.app-shell[data-theme="panel"] .charac-branch-head h3, .app-shell[data-theme="panel"] .enchant-section-head h3 { color: #fff; font-size: 1rem; }
+.app-shell[data-theme="panel"] .charac-line:nth-child(even) { background: var(--row-alt); }
 .app-shell[data-theme="panel"] {
   background-image:
     radial-gradient(ellipse at 50% -12%, color-mix(in srgb, var(--wakfu) 13%, transparent), transparent 42rem),
@@ -1215,7 +1231,8 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .app-shell[data-theme="panel"] .secondary { color: var(--cream); border: 2px solid var(--outline); background: linear-gradient(180deg, var(--sand), var(--sand-deep)); }
 .app-shell[data-theme="panel"] .secondary:hover:not(:disabled) { background: linear-gradient(180deg, #b5a671, var(--sand)); }
 .app-shell[data-theme="panel"] .section-heading h2 svg, .app-shell[data-theme="panel"] .stat-label svg { color: var(--wakfu); }
-.app-shell h1, .app-shell h2, .forge-head h2, .app-shell .brand { font-family: var(--title); font-weight: 400; letter-spacing: .01em; }
+.app-shell h1, .app-shell .brand { font-family: var(--display); font-weight: 400; letter-spacing: .01em; }
+.app-shell h2, .app-shell h3, .forge-head h2 { font-family: var(--title); font-weight: 400; letter-spacing: 0; }
 
 /* ── Constructor: one screen for slot, search, comparison and equip ───────── */
 .forge-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-bottom: 10px; }
@@ -1444,6 +1461,11 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .community-share { padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .community-share summary { cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .community-share summary small { font-weight: 400; color: var(--muted); }
+.community-share summary { list-style: none; }
+.community-share summary::-webkit-details-marker { display: none; }
+.community-share summary::before { content: '›' / ''; display: inline-block; width: 1ch; font-size: 1.1em; color: var(--muted); transition: transform .15s; }
+.community-share[open] > summary::before, .community-share details[open] > summary::before { transform: rotate(90deg); }
+.community-share details > summary { font-weight: 500; color: var(--accent, inherit); }
 .community-lines { max-height: 160px; overflow: auto; font-size: .7rem; white-space: pre-wrap; word-break: break-all; }
 .community-sets, .community-comps { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .community-sets p, .community-comps p { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
@@ -1500,30 +1522,36 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .charac-summary { display: grid; gap: 1px; }
 .charac-summary strong { font: 700 .84rem var(--mono); color: var(--text); }
 .charac-summary small { font-size: .68rem; color: var(--muted); }
-.charac-branches { display: grid; gap: 8px; }
-.charac-branch { border-radius: 8px; border: 1px solid var(--line); background: var(--deep); overflow: hidden; }
-.charac-branch-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 9px; background: var(--raised); border-bottom: 1px solid var(--line);
-}
-.charac-branch-head h3 { margin: 0; font-family: var(--title); font-size: .86rem; font-weight: 400; color: var(--accent); }
-.charac-branch-count { display: inline-flex; align-items: center; gap: 6px; font: 700 .72rem var(--mono); }
+.charac-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; padding: 4px 6px; }
+.charac-columns > div { display: grid; gap: 12px; align-content: start; }
+.charac-branch { min-width: 0; }
+.charac-branch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 5px; }
+.charac-branch-head h3 { margin: 0; font-family: var(--title); font-size: 1rem; font-weight: 400; color: var(--text); }
+.charac-branch-count { display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--text); }
+.charac-branch-count b { min-width: 2.4em; padding: 1px 8px; text-align: center; border-radius: 999px; background: var(--raised); font: 600 .78rem var(--body); }
 .charac-left { color: var(--wakfu); }
 .charac-full { color: var(--muted); }
-.charac-reset.icon-button { width: 22px; height: 22px; }
-.charac-lines { list-style: none; margin: 0; padding: 3px 5px; display: grid; gap: 2px; }
-.charac-line {
-  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: center; gap: 7px;
-  padding: 3px 5px; border-radius: 6px; font-size: .76rem;
-}
-.charac-line[data-active="true"] { background: rgba(255, 255, 255, .045); }
-.charac-line-text { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
-.charac-line-text strong { font-weight: 600; color: var(--text); }
-.charac-line-text small { font-size: .68rem; color: var(--muted); }
-.charac-line-value { font: 700 .78rem var(--mono); color: var(--text); text-align: right; white-space: nowrap; }
-.charac-line-value small { font-weight: 500; font-size: .68rem; color: var(--muted); }
-.charac-stepper { display: inline-flex; gap: 3px; }
-.charac-stepper .icon-button { width: 25px; height: 25px; border-radius: 6px; }
+.charac-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.charac-line { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; padding: 1px 6px; border-radius: 3px; font-size: .84rem; cursor: help; }
+.charac-line-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.charac-line[data-active="false"] .charac-line-name { color: color-mix(in srgb, var(--text) 78%, transparent); }
+.charac-stepper { display: inline-flex; align-items: center; gap: 2px; }
+.charac-value { display: inline-block; min-width: 2.4em; padding: 1px 5px; text-align: center; font: 600 .8rem var(--body); color: var(--value, var(--gold)); border: 1px solid var(--value-line, var(--line)); border-radius: 3px; background: var(--deep); }
+.charac-step { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; color: var(--muted); background: transparent; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.charac-line:hover .charac-step, .charac-line:focus-within .charac-step { opacity: 1; }
+.charac-step:hover:not(:disabled) { color: var(--text); background: var(--raised); }
+.charac-step:disabled { cursor: default; opacity: 0 !important; }
+.charac-step:focus-visible { opacity: 1; outline: 2px solid var(--wakfu); }
+.charac-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 4px 6px 2px; }
+.charac-foot .charac-code { display: flex; align-items: center; gap: 6px; flex: 1 1 360px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.charac-foot .charac-code label { white-space: nowrap; font-size: .84rem; color: var(--text); }
+.charac-foot .charac-code input { flex: 1; min-width: 0; padding: 4px 8px; font: 500 .82rem var(--body); color: var(--cream, var(--text)); background: var(--deep); border: 1px solid var(--value-line, var(--line)); border-radius: 3px; }
+.charac-icon-btn { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.charac-icon-btn:hover:not(:disabled) { color: #fff; border-color: var(--tab-text, var(--accent)); }
+.charac-icon-btn:disabled { opacity: .45; cursor: default; }
+.charac-reset-all { display: inline-flex; align-items: center; gap: 5px; color: var(--tab-text, var(--accent)); font-size: .86rem; }
+.charac-note { flex-basis: 100%; }
+@media (max-width: 760px) { .charac-columns { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Constructor: Enchantments & Sublimations per piece ─────────────────── */
 .enchant-empty {

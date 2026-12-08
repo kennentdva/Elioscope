@@ -69,7 +69,7 @@
 .workbench .workbench-tabs {
   grid-area: tabs;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 4px;
   gap: 3px;
   background: var(--bench-ink);
@@ -88,6 +88,8 @@
   font-size: .79rem;
 }
 .workbench .forge-tab svg { flex: none; }
+.workbench .forge-tab { min-width: 0; padding-inline: 4px; }
+@media (max-width: 1100px) { .workbench .forge-tab { gap: 4px; font-size: .74rem; } .workbench .forge-tab svg { display: none; } }
 .workbench .forge-tab:hover { background: var(--raised); color: var(--text); }
 .workbench .forge-tab[aria-selected='true'] {
   background: color-mix(in srgb, var(--raised) 74%, var(--wakfu));
@@ -216,7 +218,7 @@
   .workbench-page { width: calc(100% - 20px); }
   .forge.workbench { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gear' 'tabs' 'content' 'sheet'; }
   .workbench .slot-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-  .workbench .workbench-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workbench .workbench-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .workbench-content { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .workbench > .forge-sheet { max-height: none; }
 }
@@ -226,3 +228,7 @@
   .workbench .workbench-inspector { height: auto; max-height: 50dvh; }
   .workbench .forge-tab { gap: 3px; font-size: .71rem; }
 }
+
+.element-chip { display: inline-flex; align-items: center; gap: 5px; }
+.element-chip[aria-pressed='false'] img { filter: grayscale(.7) opacity(.7); }
+.forge-sheet-res span { display: inline-flex; align-items: center; gap: 3px; }

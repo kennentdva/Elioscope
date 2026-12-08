@@ -84,10 +84,10 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
   }
 
   return (
-    <section className="panel workbench-spells" aria-label="Baraja de hechizos">
+    <section className="panel workbench-spells" aria-label="Mazo de hechizos">
       <header className="workbench-spell-head">
-        <h2><BookOpen size={18} /> Baraja de hechizos</h2>
-        <label className="field compact-field"><span>Clase de la baraja</span>
+        <h2><BookOpen size={18} /> Mazo de hechizos</h2>
+        <label className="field compact-field"><span>Clase del mazo</span>
           <select disabled={!ready} value={job ?? ''} onChange={event => {
             const id = Number(event.target.value) || undefined;
             if (selectedIds.size) setJobChange({ id });
@@ -99,7 +99,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
         </label>
       </header>
       {jobChange && <div className="workbench-confirm" role="alert">
-        <span>Cambiar la clase vacía la baraja de este set.</span>
+        <span>Cambiar la clase vacía el mazo de este set.</span>
         <button type="button" className="button ghost compact" onClick={() => setJobChange(undefined)}>Cancelar</button>
         <button type="button" className="button secondary compact" onClick={() => { onJob(jobChange.id); setJobChange(undefined); }}>Cambiar clase</button>
       </div>}
@@ -113,7 +113,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
               </button>
               <div className="workbench-deck-icons">
                 {deck[kind].map(id => <button type="button" key={id} title={label(spells.get(id), id)}
-                  aria-label={`Ver ${label(spells.get(id), id)} en la baraja`} aria-pressed={active?.id === id} onClick={() => setSelected({ job, id })}>
+                  aria-label={`Ver ${label(spells.get(id), id)} en el mazo`} aria-pressed={active?.id === id} onClick={() => setSelected({ job, id })}>
                   <SpellIcon id={id} />
                 </button>)}
                 {!deck[kind].length && <small>Vacío</small>}
@@ -122,7 +122,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
           ))}
         </div>
         <label className="field compact-field"><span>Buscar hechizo o pasiva</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <small className="hint">Elige si añades un activo o una pasiva. El índice local aporta nombres e iconos. Los desbloqueos y los efectos de la baraja se revisan en el juego.</small>
+        <small className="hint">Elige si añades un activo o una pasiva. El índice local aporta nombres e iconos. Los desbloqueos y los efectos del mazo se revisan en el juego.</small>
         <div className="workbench-spell-library">
           {visible.map(spell => <button type="button" key={spell.id} title={spell.aliases.join(' · ')} aria-pressed={active?.id === spell.id}
             onClick={() => setSelected({ job, id: spell.id })}><SpellIcon id={spell.id} /><span>{label(spell)}{selectedIds.has(spell.id) ? ' ✓' : ''}</span></button>)}
@@ -135,7 +135,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
             <button type="button" className="icon-button" aria-label="Mover hechizo a la izquierda" disabled={!ready || activeIndex <= 0} onClick={() => moveSpell(-1)}><ArrowLeft size={14} /></button>
             <button type="button" className="icon-button" aria-label="Mover hechizo a la derecha" disabled={!ready || activeIndex >= deck[lane].length - 1} onClick={() => moveSpell(1)}><ArrowRight size={14} /></button>
             <button type="button" className="button ghost compact" disabled={!ready}
-              onClick={() => onDeck({ ...deck, [lane]: deck[lane].filter(id => id !== active.id) })}><X size={14} /> Quitar de la baraja</button>
+              onClick={() => onDeck({ ...deck, [lane]: deck[lane].filter(id => id !== active.id) })}><X size={14} /> Quitar del mazo</button>
           </div> : <button type="button" className="button secondary compact" disabled={!ready || deck[destination].length >= limit}
             onClick={() => onDeck({ ...deck, [destination]: [...deck[destination], active.id] })}><Plus size={15} /> {destination === 'spells' ? 'Añadir como activo' : 'Añadir como pasiva'}</button>}
         </div>}

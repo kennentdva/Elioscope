@@ -106,6 +106,7 @@ import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 import { decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
 import { ForgeSpells } from './forge-spells';
+import { CommunityBox } from './community-box';
 import { normalizeBuildDeck } from './build-deck';
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -165,6 +166,7 @@ export default function Builder() {
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
+  const [forgedSets, setForgedSets] = useState<Record<number, number>[]>([]);
   const [equipConfirm, setEquipConfirm] = useState<{ buildId: string; itemId: number; slot: number; conflicts: { slot: number; item_id: number }[] } | null>(null);
   const [forgeElements, setForgeElements] = useState<number[]>([]);
   useEffect(() => setForgeElements(savedForgeElements()), []);
@@ -1359,7 +1361,7 @@ export default function Builder() {
             })}
             inventory={workspace.inventory} prices={forgePrices}
             onSendMissing={sendMissingToProfessions}
-            identity={{ job: workspace.job, roles: workspace.roles }} journal={workspace.journal}
+            identity={{ job: workspace.job, roles: workspace.roles }} onProposals={setForgedSets}
             onIdentity={setBuildIdentity}
             onInventory={ids => {
               update(value => {
@@ -1387,6 +1389,17 @@ export default function Builder() {
               spellsView={forgeView === 'spells' && <ForgeSpells key={activeBuildId} ready={ready} job={workspace.job} deck={workspace.deck}
                 onJob={job => setBuildIdentity(job, [])} onDeck={deck => update(value => ({ ...value, deck: normalizeBuildDeck(deck, value.job) }))}
                 sheet={sheetForEquipment(equipped)} />}
+              communityView={<section className="panel workbench-community" aria-label="Comunidad">
+                <h2>Comunidad</h2>
+                <CommunityBox level={workspace.level} job={workspace.job} roles={workspace.roles} onIdentity={setBuildIdentity}
+                  equipped={equipped} forged={forgedSets} journal={workspace.journal} name={name} graphics={graphics}
+                  onEquipSet={next => void updateAsync(value => {
+                    if (Object.entries(value.pins).some(([slot, id]) => next[Number(slot)] !== id)) {
+                      throw new Error('Lo más usado no respeta tus piezas fijadas. Desfíjalas para equiparlo.');
+                    }
+                    return { ...value, equipped: next, enchantments: equipmentEnchantmentsAfterChange(value.equipped ?? {}, next, value.enchantments) };
+                  }).then(() => setMessage('Equipado lo más usado por la comunidad.')).catch(error => setMessage(errorText(error)))} />
+              </section>}
               summaryView={<div className="workbench-summary">
               <section className="panel workbench-share" aria-label="Compartir conjunto y planificar faltantes">
                 <h2>Compartir y fabricar</h2>

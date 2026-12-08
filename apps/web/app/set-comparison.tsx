@@ -28,7 +28,7 @@ export function SetComparison({
       <div className="section-heading">
         <div>
           <h2><ArrowLeftRight size={18} /> Comparar equipo</h2>
-          {(current || proposal) && <p>Base, aptitudes y piezas registradas</p>}
+          {(current || proposal) && <p>Base, características y piezas registradas</p>}
         </div>
       </div>
       {!equippedCount && <p className="callout">Pulsa Equipar en el catálogo para registrar las piezas que ya llevas.</p>}
@@ -37,7 +37,7 @@ export function SetComparison({
       )}
       {proposal && !compatible && <p className="callout">La propuesta se guardó con otro catálogo o nivel. Vuelve a calcular para comparar las estadísticas.</p>}
       {(current || proposal) && (
-        <table className="set-stats" aria-label="Estadísticas base, de equipo y aptitudes">
+        <table className="set-stats" aria-label="Estadísticas base, de equipo y características">
           <thead><tr><th scope="col">Estadística</th><th scope="col">Actual</th><th scope="col">Propuesta</th><th scope="col">Cambio</th></tr></thead>
           <tbody>
             {statsRows.map(row => {

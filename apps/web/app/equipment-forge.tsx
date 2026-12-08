@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Pin, Search, Shirt, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Pin, Search, Shirt, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
@@ -81,10 +81,11 @@ const signed = (value: number, unit = '') => `${value > 0 ? '+' : ''}${fmt(value
 const forgeViews = [
   { id: 'gear', label: 'Equipo', icon: Shirt },
   { id: 'optimizer', label: 'Armador', icon: Hammer },
-  { id: 'characteristics', label: 'Aptitudes', icon: Gauge },
+  { id: 'characteristics', label: 'Características', icon: Gauge },
   { id: 'spells', label: 'Hechizos', icon: BookOpen },
   { id: 'enchantments', label: 'Encantamientos', icon: Sparkles },
   { id: 'summary', label: 'Resumen', icon: SlidersHorizontal },
+  { id: 'community', label: 'Comunidad', icon: Users },
 ] as const;
 export type ForgeView = typeof forgeViews[number]['id'];
 
@@ -92,7 +93,7 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, onPin, inventory, equipmentTypes,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes,
 }: {
   /** Rows already narrowed by slot and search. */
   rows: SetEquipmentRow[];
@@ -126,6 +127,7 @@ export function EquipmentForge({
   optimizerView: ReactNode;
   spellsView: ReactNode;
   summaryView: ReactNode;
+  communityView: ReactNode;
   onPin: (slot: number, item: number) => void;
   inventory: Record<number, number>;
   equipmentTypes?: Record<number, string>;
@@ -254,10 +256,11 @@ export function EquipmentForge({
       <div className="workbench-content" data-inspected={Boolean(itemDetail)} id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${view}`}>
         <div hidden={view !== 'optimizer'}>{optimizerView}</div>
         {view === 'summary' && summaryView}
+        {view === 'community' && communityView}
         {view === 'spells' && spellsView}
         {(view === 'gear' || view === 'characteristics' || view === 'enchantments') && <section className="forge-panel forge-list" aria-label={view === 'characteristics' ? 'Características del personaje' : view === 'enchantments' ? 'Engarces y sublimaciones' : 'Piezas para la ranura'}>
         <header className="forge-head">
-          <h2>{view === 'gear' ? slot ? slotNames[slot] : 'Catálogo de equipo' : view === 'characteristics' ? 'Aptitudes' : 'Engarces y sublimaciones'}</h2>
+          <h2>{view === 'gear' ? slot ? slotNames[slot] : 'Catálogo de equipo' : view === 'characteristics' ? 'Características' : 'Engarces y sublimaciones'}</h2>
           {view === 'gear' && <span className="forge-count">{fmt(filtered.length)} resultados</span>}
         </header>
         {view === 'characteristics' && characteristicsView ? characteristicsView

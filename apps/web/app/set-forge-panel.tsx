@@ -4,14 +4,13 @@ import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, SlidersHoriz
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
-import { slotNames, type CatalogIndex, type Characteristics, type DungeonEntry, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
+import { slotNames, type CatalogIndex, type Characteristics, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSummary, typicalPoints, type Points } from './characteristics-logic';
 import { enchantmentSummaryBonus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
-import { CommunityBox } from './community-box';
-import { BREED_NAMES } from './wakfu-icons';
+import { BREED_NAMES, WakfuElementIcon } from './wakfu-icons';
 import {
   applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
   missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
@@ -39,6 +38,7 @@ export function savedForgeElements(): number[] {
 }
 const pricesKey = 'elioscope-forge-prices';
 const elementColors = ['#e9672f', '#3cb4f6', '#7fb72a', '#b07cff'];
+const elementKeys = ['fire', 'water', 'earth', 'air'] as const;
 
 function forgeInWorker(request: ReturnType<typeof buildForgeRequest>): Promise<ForgeResult> {
   return new Promise((resolve, reject) => {
@@ -79,8 +79,8 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
       </div>
       <div className="forge-sheet-res" aria-label="Resistencia por elemento">
         {sheet.resistancePercent.map((percent, element) => (
-          <span key={element} style={{ ['--el' as string]: elementColors[element] }} title={`${elementNames[element]}: ${fmt(sheet.resistance[element])} puntos`}>
-            {percent} %{current && <Delta value={percent - current.resistancePercent[element]} />}
+          <span key={element} style={{ ['--el' as string]: elementColors[element] }} title={`Resistencia de ${elementNames[element]}: ${fmt(sheet.resistance[element])} puntos`}>
+            <WakfuElementIcon element={elementKeys[element]} size={13} title={elementNames[element]} /> {percent} %{current && <Delta value={percent - current.resistancePercent[element]} />}
           </span>
         ))}
       </div>
@@ -88,7 +88,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, journal, elements, onElements }: {
+export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
   buildId: string;
   index: CatalogIndex | null;
   level: number;
@@ -113,7 +113,8 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   onSendMissing: (equipped: Record<number, number>, title: string) => void;
   identity: { job?: number; roles?: PlayRole[] };
   onIdentity: (job: number | undefined, roles: PlayRole[]) => void;
-  journal: DungeonEntry[];
+  /** Current proposals, so Comunidad can tell a forged set from a chosen one. */
+  onProposals?: (sets: Record<number, number>[]) => void;
   elements?: number[];
   onElements: (elements: number[]) => void;
 }) {
@@ -233,6 +234,9 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
 
   const piecesOf = (proposal: ForgeProposal) => Object.fromEntries(proposal.items.map(item => [item.slot, item.item_id]));
+  useEffect(() => {
+    onProposals?.((stale ? [] : result?.proposals ?? []).map(piecesOf));
+  }, [result, stale]); // eslint-disable-line react-hooks/exhaustive-deps
   async function applySet(pieces: Record<number, number>, restore = false) {
     setApplying(true);
     setError('');
@@ -281,8 +285,10 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           <div className="chip-row" role="group" aria-label="Elementos">
             {elementNames.map((label, element) => {
               const on = form.elements.includes(element);
-              return <button key={label} type="button" className="chip" aria-pressed={on} style={{ ['--el' as string]: elementColors[element] }}
-                onClick={() => patch({ elements: on ? form.elements.filter(e => e !== element) : [...form.elements, element].sort() })}>{label}</button>;
+              return <button key={label} type="button" className="chip element-chip" aria-pressed={on} style={{ ['--el' as string]: elementColors[element] }}
+                title={`${on ? 'Quitar' : 'Buscar'} piezas con dominio de ${label}. Con varios, el armador sube el dominio más bajo de los elegidos para que todos queden parejos.`}
+                onClick={() => patch({ elements: on ? form.elements.filter(e => e !== element) : [...form.elements, element].sort() })}>
+                <WakfuElementIcon element={elementKeys[element]} size={16} />{label}</button>;
             })}
           </div>
         </div>
@@ -465,9 +471,6 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           })}
         </div>
       )}
-      <CommunityBox level={level} job={identity.job} roles={identity.roles} onIdentity={onIdentity} equipped={equipped}
-        forged={(stale ? [] : result?.proposals ?? []).map(piecesOf)} journal={journal} name={name} graphics={graphics}
-        onEquipSet={next => { if (!applying) void applySet(next); }} />
 
       <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
         onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />
