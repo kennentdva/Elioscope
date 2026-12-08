@@ -92,21 +92,24 @@ Si juegas en un solo monitor, usa **Combate → HUD compacto · 1 pantalla**. El
 
 ![Constructor: equipamiento, lista de piezas y la ficha del personaje con la vista previa de una pieza](docs/img/constructor.png)
 
-- **Equipamiento:** pulsa una ranura, busca la pieza y pulsa **Equipar**. Lo que no puede ir junto (un arma a dos manos y un escudo, dos épicas, el mismo anillo dos veces) sale solo, como en el juego. **Desequipar** la quita.
-- **Ficha:** PdV, PA, PM y PW, dominio y resistencia de cada elemento con su %, combate y dominios secundarios. Pasa el ratón por una pieza y cada valor muestra cuánto cambia.
-- **Filtros:** nivel, «Mi franja», rareza y qué estadística aporta.
+- **Equipo:** pulsa una ranura, busca una pieza y abre su ficha para comparar. **Equipar** aplica el cambio. Si afecta otra ranura, puedes confirmar o cancelar antes de guardar. La chincheta conserva una pieza para el armador automático.
+- **Ficha:** PdV, PA, PM y PW, dominios, resistencias y vida efectiva estimada para el elemento más débil. Pasa el ratón por una estadística para ver su origen o por una pieza para comparar el cambio.
+- **Filtros:** nivel, «Mi franja», tipo del catálogo, rareza, estadística y existencias. Puedes ordenar por nombre o nivel.
+- **Hechizos:** busca en el índice local y guarda activos y pasivas con el conjunto. La estimación de daño toma el dominio y los daños infligidos de la ficha. Tú indicas el daño base y la resistencia del objetivo. Los desbloqueos y los efectos particulares de la baraja se comprueban en el juego.
+- **Resumen:** compara dos conjuntos guardados y copia o importa el código `e1.`. Comparte clase, roles, nivel, equipo, características, elementos, fijaciones, baraja, engarces y sublimaciones. El código omite precios y datos personales.
+- **Enviar faltantes a Oficios:** desde tu set o una propuesta, abre la lista de piezas que faltan según tu inventario. Elige una con receta para calcular sus materiales.
 
 ### Armar set desde cero
 
 ![Armar set: clase, rol y elementos, y tres propuestas con sus estadísticas](docs/img/armar-set.png)
 
-Elige **clase, rol y elementos** y pulsa **Armar set**. La plantilla usa la media de builds reales de tu clase a ese nivel. Salen tres propuestas:
+Elige **clase, rol y elementos** y pulsa **Armar set**. Si hay builds de la clase, la plantilla usa sus valores de referencia. Belíade parte de una plantilla genérica ajustable. Salen tres propuestas:
 
 - **Prioridad:** lo máximo en tu primer objetivo.
 - **Equilibrado:** reparte entre objetivos.
 - **Alternativa:** otro set parecido con otras piezas.
 
-Cada propuesta dice qué tienes que comprar y cuánto cuesta, si conoces el precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. En **Ajustes avanzados** están los mínimos (PA, PM, crítico, resistencia), tus características, engarces y sublimaciones, el orden de prioridades, el presupuesto y «Solo piezas que tengo».
+Cada propuesta indica las piezas que faltan y el coste de las que tienen precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. Los PA, PM y el presupuesto están al principio. En **Ajustes avanzados** puedes ajustar alcance, crítico, resistencia, rareza, orden de prioridades y limitar la búsqueda a tu inventario. Si cambias una condición, vuelve a armar el set para aplicar una propuesta actualizada.
 
 **Leer mis piezas desde Wakfu:** con el equipamiento (**O**) abierto en el juego, Elioscope reconoce las piezas de tu lista «Equipables» por su icono y las apunta como tuyas.
 
@@ -156,6 +159,17 @@ pnpm test                      # tests de la web y del motor
 cargo test --workspace         # tests de Rust
 pnpm --filter @elioscope/web dev
 ```
+
+Las pruebas de navegador usan la exportación estática y un perfil aislado. Ejecuta estos comandos desde la raíz con el WASM ya compilado.
+
+```powershell
+npm install --prefix .elioscope/browser-tools --no-save --ignore-scripts playwright-core@1.60.0
+node .elioscope/browser-tools/node_modules/playwright-core/cli.js install chromium
+pnpm --filter @elioscope/web build
+pnpm test:browser
+```
+
+La suite admite `ELIOSCOPE_PLAYWRIGHT_MODULE` y `ELIOSCOPE_CHROMIUM` para reutilizar herramientas instaladas localmente.
 
 La arquitectura, los formatos del registro y cómo publicar una versión están en la [documentación técnica](CORE.md).
 

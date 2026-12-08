@@ -37,17 +37,18 @@ El set se guardará por IDs de objeto y versión del catálogo para poder abrirl
 
 ## Estructura del Constructor
 
-Las cinco vistas trabajan sobre el mismo set. El set activo, sus ranuras y un resumen de estadísticas siguen a la vista al cambiar de tarea. La distribución se adapta al tamaño de la ventana. Los filtros se pueden plegar y las acciones de uso ocasional quedan en el detalle de la pieza o de la propuesta. Usar símbolos reconocibles junto a las abreviaturas, empezando por la estrella azul de PA. Incluir los recursos originales de Wakfu cuando se haya comprobado el permiso de distribución.
+Las seis vistas trabajan sobre el mismo set. El conjunto activo, sus ranuras y la ficha se mantienen visibles al cambiar de tarea en escritorio. La distribución se adapta al tamaño de la ventana. Los filtros se pueden plegar y las acciones de uso ocasional quedan en el detalle de la pieza o de la propuesta. Las estadísticas combinan abreviaturas e iconos.
 
 | Vista | Acciones |
 | --- | --- |
 | **Equipo** | Elegir una ranura, buscar por nombre o ID, filtrar por rango de nivel, tipo, rareza y estadísticas disponibles, limpiar filtros, abrir una ficha y equipar desde el resultado. Mostrar cuánto cambia cada estadística frente a la pieza actual y qué otra ranura afecta. |
+| **Armador** | Generar hasta tres propuestas con el catálogo local y el motor WASM. Ajustar PA, PM, rol, elementos, mínimos, prioridades, rareza, inventario y presupuesto. Conservar las fijaciones al aplicar una propuesta. |
 | **Aptitudes** | Repartir puntos con controles de suma y resta, ver el saldo por categoría y actualizar las estadísticas del set. Aplicar límites comprobados para el nivel y el parche elegidos. |
 | **Hechizos** | Elegir la clase, montar su baraja y sus pasivas, y reabrir ambas con el set. Incorporar la calculadora contra una resistencia elegida una vez verificados los efectos del hechizo. |
 | **Encantamientos** | Seleccionar una pieza, editar sus engarces y comprobar color, orden y nivel. Mostrar las sublimaciones compatibles y el efecto que se ha podido calcular. |
 | **Resumen** | Revisar equipo, aptitudes, baraja y encantamientos. Comparar variantes, abrir faltantes en Oficios, consultar gasto confirmado y estimación, y exportar el conjunto. |
 
-Los filtros, la ranura activa y la pieza inspeccionada son estado de pantalla. La vista previa se calcula sobre una copia del equipo actual. Al equipar se guarda el cambio por ranura en IndexedDB. Las variantes futuras tendrán su propio estado dentro del set. El lector de catálogo seguirá siendo local y el solver conservará su entrada de candidatos revisados. La ficha distinguirá las estadísticas registradas de los efectos o condiciones que todavía requieren verificación.
+Los filtros, la ranura activa y la pieza inspeccionada son estado de pantalla. La vista previa se calcula sobre una copia del equipo actual. El equipo, las aptitudes, las fijaciones, los elementos, la baraja y los encantamientos se guardan por conjunto en IndexedDB. El armador conserva los ajustes de búsqueda por conjunto y señala las piezas con condiciones pendientes de revisión. Las variantes se guardan como conjuntos independientes y se comparan desde Resumen.
 
 ## Orden de implementación
 
@@ -60,13 +61,8 @@ Los filtros, la ranura activa y la pieza inspeccionada son estado de pantalla. L
 | 5 | **Baraja y hechizos.** Guardar la selección por clase y nivel. Conectar después la calculadora al set activo. | Al reabrir se mantienen las selecciones y se señalan los hechizos incompatibles. La calculadora indica qué reglas y efectos se incluyeron. |
 | 6 | **Engarces, sublimaciones y exportación.** Ampliar efectos comprobados, guardar la configuración por pieza y exportar en un formato local versionado. | Los casos de color, orden y límites están cubiertos por pruebas. El exportado se reabre con los mismos IDs y señala objetos ausentes o cambios de parche. |
 
-### Alcance de la próxima sesión
+### Implementación y verificación
 
-**Estudio visual pendiente para el 8 de diciembre.** Revisar la paleta, la iconografía de estadísticas, la tipografía, los marcos y las texturas de Wakfu. Proponer una dirección visual para Elioscope y probarla primero en el Constructor, con especial atención a la legibilidad y al espacio disponible en 960 × 660.
+La nueva interfaz usa una barra de equipo compacta, una ficha lateral y una zona de trabajo que cambia por pestaña. Los pasos probados con el catálogo local cubren elegir un arma de dos manos, cancelar y confirmar el reemplazo, fijar un casco y comprobar que se conserva en las propuestas del motor.
 
-1. Usar un set real de nivel 170 o un caso reproducible del índice local para medir el recorrido actual.
-2. Implementar la etapa 1 y probarla con teclado y ratón en una ventana de 960 × 660.
-3. Probar el reemplazo con un arma de dos manos y una segunda mano ocupada. Si el dato de bloqueo está verificado, completar esa parte de la etapa 2.
-4. Ejecutar pruebas de Node, TypeScript y exportación web. Si se solicita comprobar escritorio, compilar en debug y abrir entre combates. El commit y el push requieren autorización.
-
-Las primeras comprobaciones cubrirán crecimiento del catálogo sin pérdida de búsquedas por ID, cambios de set sin mezclar equipo y persistencia tras recargar. La prueba con un personaje real confirmará qué estadísticas coinciden y qué reglas necesitan más evidencia.
+Los códigos `e1` incluyen elementos, fijaciones, baraja y encantamientos. El importador conserva la compatibilidad con códigos anteriores y crea otro conjunto. La ficha separa datos comprobados y valores estimados. La baraja reutiliza nombres e iconos ya indexados para Combate y permite clasificar la selección. Validar de forma automática los desbloqueos, pasivos y efectos particulares de cada clase requiere un catálogo de hechizos con esos datos.
