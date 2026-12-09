@@ -38,6 +38,8 @@ import {
   initialWorkspace,
   loadEngine,
   loadCatalogIndex,
+  loadProfessionsIndex,
+  type ProfessionsIndex,
   loadMarketItems,
   legacyBuildId,
   readWorkspace,
@@ -57,6 +59,8 @@ import {
   type Workspace,
   type Characteristics,
 } from './builder-data';
+import { applyJobLevelUps, mergePrices, professionName, recipesForHarvest } from './professions-logic';
+import type { HarvestCraft } from './farm-session';
 import {
   aptitudeLimitWarnings,
   buildLedgerExport,
@@ -621,6 +625,47 @@ export default function Builder() {
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
   // Pieces whose equip conditions a person checked (the reviewed catalog).
   const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog), [workspace.records, workspace.catalog]);
+
+  // Job level ups the game announced ("+1 nivel") raise the saved job levels, once each.
+  const jobLevelUps = nativeCombat?.session?.jobLevelUps;
+  useEffect(() => {
+    if (!ready || !jobLevelUps?.length) return;
+    const applied = applyJobLevelUps(workspace.jobLevels ?? {}, workspace.jobLevelUpsSeen ?? [], jobLevelUps);
+    if (!applied) return;
+    void persist(current => {
+      const next = applyJobLevelUps(current.jobLevels ?? {}, current.jobLevelUpsSeen ?? [], jobLevelUps);
+      return next ? { ...current, jobLevels: next.jobLevels, jobLevelUpsSeen: next.seen } : current;
+    }, true).catch(() => undefined);
+    if (applied.raised.length) {
+      setMessage(applied.raised.map(up => `${professionName(up.jobId)} sube a nivel ${up.level}`).join(' · ') + '. Oficios actualizado.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, jobLevelUps]);
+
+  // «¿Qué fabrico con lo farmeado?» needs the recipes; load them once something was gathered.
+  const [professionsIndex, setProfessionsIndex] = useState<ProfessionsIndex | null>(null);
+  const harvested = nativeCombat?.session?.items;
+  const jobsKnown = Object.values(workspace.jobLevels ?? {}).some(level => level > 0);
+  useEffect(() => {
+    if (professionsIndex || !harvested?.length || !jobsKnown) return;
+    let active = true;
+    loadProfessionsIndex().then(index => { if (active) setProfessionsIndex(index); }).catch(() => {});
+    return () => { active = false; };
+  }, [professionsIndex, harvested?.length, jobsKnown]);
+  const harvestCrafts = useMemo<HarvestCraft[] | undefined>(() => {
+    if (!professionsIndex || !harvested?.length) return undefined;
+    const prices = mergePrices(forgePrices, workspace.craftPrices);
+    return recipesForHarvest(professionsIndex, workspace.jobLevels ?? {}, workspace.inventory, harvested, { prices, limit: 2 })
+      .map(entry => ({
+        name: entry.name,
+        quantity: entry.quantity,
+        recipes: entry.recipes.map(found => ({
+          name: found.resultName,
+          batches: found.craftableBatches,
+          profit: found.profit?.profit && found.profit.profit > 0 ? found.profit.profit * found.craftableBatches : undefined,
+        })),
+      }));
+  }, [professionsIndex, harvested, forgePrices, workspace.craftPrices, workspace.jobLevels, workspace.inventory]);
   const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
   const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
@@ -1866,6 +1911,8 @@ export default function Builder() {
             onStatus={setMessage}
             study={journalStudy}
             onExitStudy={() => setJournalStudy(null)}
+            harvestCrafts={harvestCrafts}
+            onOpenRecipes={() => setTab('professions')}
           />
         )}
 

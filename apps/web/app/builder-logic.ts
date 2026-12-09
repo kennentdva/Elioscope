@@ -249,6 +249,9 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       ? Object.fromEntries(Object.entries(data.inventoryTrades).filter(([, affectsInventory]) => typeof affectsInventory === 'boolean'))
       : undefined,
     jobLevels,
+    jobLevelUpsSeen: Array.isArray(data.jobLevelUpsSeen)
+      ? data.jobLevelUpsSeen.filter((key): key is string => typeof key === 'string').slice(-50)
+      : undefined,
     craftPrices: data.craftPrices && typeof data.craftPrices === 'object'
       ? Object.fromEntries(Object.entries(data.craftPrices)
         .filter(([id, kamas]) => Number.isSafeInteger(Number(id)) && Number.isFinite(kamas) && (kamas as number) > 0)

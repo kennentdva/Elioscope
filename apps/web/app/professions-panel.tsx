@@ -40,6 +40,7 @@ import {
   type RecipeOpportunity,
   type RecipeProfit,
 } from './professions-logic';
+import { WakfuJobIcon } from './wakfu-icons';
 
 /** Kamas per unit the player types in; saved on blur or Enter, 0 clears it. */
 function PriceInput({ label, value, onChange }: { label: string; value?: number; onChange: (kamas: number) => void }) {
@@ -76,13 +77,48 @@ function ProfitLine({ profit }: { profit?: RecipeProfit }) {
 
 type SubView = 'opportunities' | 'route' | 'plan';
 
+/** Job choice with the game's badges, gathering first, then crafting. */
+function JobPicker({ value, onChange, jobLevels, allLabel }: {
+  value: number;
+  onChange: (jobId: number) => void;
+  jobLevels: Record<number, number>;
+  /** Adds a first choice with id 0 ("all jobs"). */
+  allLabel?: string;
+}) {
+  return (
+    <div className="job-picker" role="radiogroup" aria-label="Oficio">
+      {allLabel && (
+        <button type="button" role="radio" aria-checked={value === 0} className={value === 0 ? 'job-pick all active' : 'job-pick all'} onClick={() => onChange(0)}>
+          {allLabel}
+        </button>
+      )}
+      {(['harvest', 'craft'] as const).map(kind => (
+        <span key={kind} className="job-picker-group">
+          {PROFESSIONS.filter(job => job.kind === kind).map(job => {
+            const label = `${job.name}${jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}`;
+            return (
+              <button key={job.id} type="button" role="radio" aria-checked={value === job.id} aria-label={label} title={label}
+                className={value === job.id ? 'job-pick active' : 'job-pick'} onClick={() => onChange(job.id)}>
+                <WakfuJobIcon jobId={job.id} size={28} />
+                {jobLevels[job.id] ? <small>{jobLevels[job.id]}</small> : null}
+              </button>
+            );
+          })}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function JobLevelInput({
+  jobId,
   name,
   level,
   active,
   onChange,
   onSelect,
 }: {
+  jobId: number;
   name: string;
   level: number;
   active: boolean;
@@ -99,7 +135,7 @@ function JobLevelInput({
   return (
     <div className={active ? 'job-level-row active' : 'job-level-row'}>
       <button type="button" className="job-name-btn" onClick={onSelect} title={`Ver ruta para ${name}`}>
-        {name}
+        <WakfuJobIcon jobId={jobId} size={22} /><span className="job-name-text">{name}</span>
       </button>
       <input
         type="number"
@@ -443,18 +479,24 @@ export function ProfessionsPanel({
                 </button>
               )}
             </div>
-            <div className="job-levels-grid">
-              {PROFESSIONS.map(job => (
-                <JobLevelInput
-                  key={job.id}
-                  name={job.name}
-                  level={jobLevels[job.id] ?? 0}
-                  active={view === 'route' && routeJobId === job.id}
-                  onChange={level => onSetJobLevel(job.id, level)}
-                  onSelect={() => focusJobRoute(job.id)}
-                />
-              ))}
-            </div>
+            {([['harvest', 'Recolección'], ['craft', 'Fabricación']] as const).map(([kind, label]) => (
+              <div key={kind} className="job-levels-group">
+                <h3>{label}</h3>
+                <div className="job-levels-grid">
+                  {PROFESSIONS.filter(job => job.kind === kind).map(job => (
+                    <JobLevelInput
+                      key={job.id}
+                      jobId={job.id}
+                      name={job.name}
+                      level={jobLevels[job.id] ?? 0}
+                      active={view === 'route' && routeJobId === job.id}
+                      onChange={level => onSetJobLevel(job.id, level)}
+                      onSelect={() => focusJobRoute(job.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </section>
 
           <section className="panel">
@@ -658,17 +700,10 @@ export function ProfessionsPanel({
           {view === 'opportunities' && (
             <div className="section-stack">
               <div className="prof-filters">
-                <label className="field">
-                  <span>Oficio</span>
-                  <select value={oppJobId} onChange={event => setOppJobId(Number(event.target.value))}>
-                    <option value={0}>Todos los oficios</option>
-                    {PROFESSIONS.map(job => (
-                      <option key={job.id} value={job.id}>
-                        {job.name}{jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="field">
+                  <span>Oficio{oppJobId ? `: ${professionName(oppJobId)}` : ''}</span>
+                  <JobPicker value={oppJobId} onChange={setOppJobId} jobLevels={jobLevels} allLabel="Todos" />
+                </div>
                 <label className="check-row">
                   <input type="checkbox" checked={onlyOptimalXp} onChange={event => setOnlyOptimalXp(event.target.checked)} />
                   <span>Solo XP óptima (Δ ≤ 10 nv.)</span>
@@ -724,7 +759,7 @@ export function ProfessionsPanel({
                           <div>
                             <strong>{entry.resultName}</strong>
                             <small>
-                              {entry.jobName} Nv. {entry.recipe.level} · Usa {fmt(entry.usedQuantity)} ud. · {fmt(entry.recipe.xp)} XP base
+                              <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} Nv. {entry.recipe.level} · Usa {fmt(entry.usedQuantity)} ud. · {fmt(entry.recipe.xp)} XP base
                               {' · '}{Math.round(entry.coverage * 100)}% stock
                             </small>
                           </div>
@@ -764,7 +799,7 @@ export function ProfessionsPanel({
                         <div>
                           <strong>{entry.resultName}</strong>
                           <small>
-                            {entry.jobName} · Nv. {entry.recipe.level} · {formatCount(entry.craftableBatches, 'tanda lista', 'tandas listas')} ·{' '}
+                            <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} · Nv. {entry.recipe.level} · {formatCount(entry.craftableBatches, 'tanda lista', 'tandas listas')} ·{' '}
                             +{fmt(entry.potentialXpNow)} XP base ({fmt(entry.recipe.xp)}/craft) · {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')}
                           </small>
                           <ProfitLine profit={entry.profit} />
@@ -805,7 +840,7 @@ export function ProfessionsPanel({
                         <div>
                           <strong>{entry.resultName}</strong>
                           <small>
-                            {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(entry.recipe.xp)} XP base
+                            <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(entry.recipe.xp)} XP base
                           </small>
                           <small className="missing-line">
                             Falta: {entry.missing.map(m => `${fmt(m.missing)} ${m.name}${m.harvest ? ` (${formatHarvestSource(m.harvest)})` : ''}`).join(' · ')}
@@ -835,25 +870,19 @@ export function ProfessionsPanel({
           {view === 'route' && (
             <div className="section-stack">
               <div className="route-controls">
-                <label className="field">
-                  <span>Oficio</span>
-                  <select
+                <div className="field">
+                  <span>Oficio: {professionName(routeJobId)}</span>
+                  <JobPicker
                     value={routeJobId}
-                    onChange={event => {
-                      const id = Number(event.target.value);
+                    jobLevels={jobLevels}
+                    onChange={id => {
                       setRouteJobId(id);
                       const lvl = Math.max(1, jobLevels[id] ?? 1);
                       setRouteFrom(lvl);
                       setRouteTo(Math.min(245, lvl + 30));
                     }}
-                  >
-                    {PROFESSIONS.map(job => (
-                      <option key={job.id} value={job.id}>
-                        {job.name}{jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  />
+                </div>
                 <label className="field">
                   <span>Desde nivel</span>
                   <input
@@ -901,7 +930,7 @@ export function ProfessionsPanel({
               {levelingRoute.length > 0 ? (
                 levelingRoute.map(bracket => (
                   <div className="combat-subsection" key={`${bracket.fromLevel}-${bracket.toLevel}`}>
-                    <h3>Tramo Nv. {bracket.fromLevel} → {bracket.toLevel} · {professionName(routeJobId)}</h3>
+                    <h3><WakfuJobIcon jobId={routeJobId} size={20} /> Tramo Nv. {bracket.fromLevel} → {bracket.toLevel} · {professionName(routeJobId)}</h3>
                     <div className="item-list">
                       {bracket.recipes.map(entry => (
                         <div className="result-item" key={entry.recipe.id}>
@@ -1018,7 +1047,7 @@ export function ProfessionsPanel({
                         <option value="">Automática (base más baja)</option>
                         {planVariants.map(variant => (
                           <option key={variant.id} value={variant.id}>
-                            {professionName(variant.job_id)} Nv. {variant.level}{variant.upgrade ? ' (mejora)' : ''} · #{variant.id}
+                            <WakfuJobIcon jobId={variant.job_id} size={16} /> {professionName(variant.job_id)} Nv. {variant.level}{variant.upgrade ? ' (mejora)' : ''} · #{variant.id}
                           </option>
                         ))}
                       </select>

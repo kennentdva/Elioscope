@@ -1,6 +1,7 @@
 'use client';
 
-import { Hammer, Skull } from 'lucide-react';
+import { WakfuJobIcon } from './wakfu-icons';
+import { Skull } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
 import { fmt } from './builder-logic';
@@ -30,7 +31,7 @@ export function ItemSource({ itemId, owned, onCraft }: { itemId: number; owned: 
       {recipes.length > 0 ? <>
         {recipes.slice(0, 2).map(recipe => (
           <div key={recipe.id} className="item-source-recipe">
-            <p><Hammer size={13} /> Se fabrica: <b>{professionName(recipe.job_id)}</b> nv. {recipe.level}</p>
+            <p><WakfuJobIcon jobId={recipe.job_id} size={18} /> Se fabrica: <b>{professionName(recipe.job_id)}</b> nv. {recipe.level}</p>
             <ul>
               {recipe.ingredients.map(([id, quantity]) => <li key={id}><span>{itemName(id)}</span><b>×{fmt(quantity)}</b></li>)}
             </ul>

@@ -506,6 +506,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .farm-top .farm-k b { color: #f1d88f; }
   .farm-top small, .farm-line small { color: #a9bcc4; }
   .farm-line { display: flex; gap: 6px; align-items: baseline; }
+  .farm-line .farm-name { display: inline-flex; align-items: center; gap: 4px; }
+  .farm-line .farm-name img { width: 16px; height: 16px; align-self: center; }
   .farm-line span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
@@ -733,6 +735,15 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const h = Math.floor(min / 60);
     return h >= 48 ? Math.round(h / 24) + ' días' : h + ' h ' + String(min % 60).padStart(2, '0');
   }
+  // Job badges from the same public icon CDN the app uses (log names, ES/EN/FR).
+  const JOB_IDS = { campesino: 64, farmer: 64, paysan: 64, 'leñador': 71, lumberjack: 71, 'bûcheron': 71,
+    herbolario: 72, herbalist: 72, herboriste: 72, minero: 73, miner: 73, mineur: 73,
+    peletero: 74, trapper: 74, trappeur: 74, pescador: 75, fisherman: 75, 'pêcheur': 75,
+    panadero: 40, baker: 40, boulanger: 40, cocinero: 76, chef: 76, cuisinier: 76,
+    armero: 77, armorer: 77, armurier: 77, joyero: 78, jeweler: 78, bijoutier: 78,
+    sastre: 79, tailor: 79, tailleur: 79, marroquinero: 80, maroquinier: 80,
+    ebanista: 81, handyman: 81, 'ébéniste': 81, 'maestro de armas': 83, "maître d'armes": 83 };
+
   function renderFarm(farm) {
     const top = el('div', 'farm-top');
     const add = (parent, cls, label, value) => {
@@ -747,7 +758,18 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const rows = [top];
     for (const line of farm.lines || []) {
       const row = el('div', 'farm-line');
-      row.append(el('span', '', line.name + (line.levels ? ' (+' + line.levels + ' niv.)' : '')));
+      const jobId = line.job ? JOB_IDS[String(line.name).trim().toLowerCase()] : undefined;
+      const name = el('span', 'farm-name', line.name + (line.levels ? ' (+' + line.levels + ' niv.)' : ''));
+      if (jobId) {
+        const img = document.createElement('img');
+        img.src = 'https://vertylo.github.io/wakassets/jobs/' + jobId + '.png';
+        img.alt = '';
+        img.width = 16; img.height = 16;
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => img.remove();
+        name.prepend(img);
+      }
+      row.append(name);
       const rate = el('span');
       rate.append(el('b', '', line.xpPerHour == null ? '—' : farmNum(line.xpPerHour)), el('small', '', ' XP/h'));
       row.append(rate);

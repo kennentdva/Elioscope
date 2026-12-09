@@ -4,6 +4,9 @@ import test from 'node:test';
 import type { ProfessionsIndex } from './builder-data.ts';
 import {
   applyCraftPlanToInventory,
+  applyJobLevelUps,
+  jobIdByName,
+  recipesForHarvest,
   classifyXpBand,
   findInventoryOpportunities,
   findRecipesUsingItem,
@@ -179,4 +182,28 @@ test('sorting by profit puts the biggest total earning first', async () => {
   const byProfit = findInventoryOpportunities(index, { 40: 10 }, { 1: 10 }, { prices, sortBy: 'profit' });
   assert.equal(byProfit.readyNow[0].resultName, 'Bollo'); // 80 × 5 batches beats 5 × 10
   assert.equal(byProfit.readyNow[0].profit?.profit, 80);
+});
+
+test('job level ups from the log raise saved levels once, only for jobs the player entered', () => {
+  assert.equal(jobIdByName(' Peletero '), 74);
+  assert.equal(jobIdByName('Leñador'), 71);
+  const ups = [{ job: 'Peletero', clock: 1000, levels: 1 }, { job: 'Minero', clock: 2000, levels: 1 }];
+  const first = applyJobLevelUps({ 74: 41 }, [], ups);
+  assert.deepEqual(first?.jobLevels, { 74: 42 }, 'Minero is unknown: the log never says the level itself');
+  assert.deepEqual(first?.raised, [{ jobId: 74, level: 42 }]);
+  assert.equal(applyJobLevelUps(first!.jobLevels, first!.seen, ups), null, 'the same level up does not count twice');
+  const later = applyJobLevelUps(first!.jobLevels, first!.seen, [...ups, { job: 'Peletero', clock: 9000, levels: 2 }]);
+  assert.deepEqual(later?.jobLevels, { 74: 44 });
+  assert.equal(applyJobLevelUps({ 74: 245 }, [], ups)?.jobLevels[74], 245, 'capped');
+});
+
+test('recipesForHarvest links what was gathered to recipes ready with the stock', () => {
+  const found = recipesForHarvest(fixtureIndex, { 71: 30, 78: 30, 40: 10 }, { 10: 20, 12: 4 }, [
+    { name: 'madera de fresno', quantity: 20 },
+    { name: 'Recurso inventado', quantity: 5 },
+    { name: 'Flor de cardo', quantity: 3 },
+  ]);
+  assert.deepEqual(found.map(entry => entry.name), ['madera de fresno', 'Flor de cardo']);
+  assert.ok(found[0].recipes.some(entry => entry.recipe.id === 101));
+  assert.deepEqual(found[1].recipes.map(entry => entry.recipe.id), [104]);
 });

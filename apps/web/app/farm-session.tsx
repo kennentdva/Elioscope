@@ -1,19 +1,24 @@
 'use client';
 
-import { Layers, RotateCcw, Sprout } from 'lucide-react';
+import { Hammer, Layers, RotateCcw, Sprout } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { clockOf, formatDuration, perHour, sessionActive, timeToLevel, type FarmProgress, type FarmSession } from './farm-session-logic';
-import { LootFallbackIcon } from './wakfu-icons';
+import { LootFallbackIcon, WakfuJobIcon } from './wakfu-icons';
+import { jobIdByName } from './professions-logic';
 
 const whole = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
 const fmt = (n: number) => whole.format(n);
 const rate = (n: number | null) => (n === null ? '—' : `${fmt(n)}/h`);
 
 /** Kamas, XP and gathering of this play session, with per-hour rates and time to the next level. */
-export function FarmSessionCard({ session, onReset, busy, hud, onHud }: {
+export type HarvestCraft = { name: string; quantity: number; recipes: { name: string; batches: number; profit?: number }[] };
+
+export function FarmSessionCard({ session, onReset, busy, hud, onHud, crafts, onOpenRecipes }: {
   session: FarmSession; onReset: () => void; busy?: boolean;
   /** Farming view in the HUD over Wakfu (outside fights). */
   hud?: boolean; onHud?: (on: boolean) => void;
+  /** «¿Qué fabrico con lo farmeado?»: recipes ready with what was gathered. */
+  crafts?: HarvestCraft[]; onOpenRecipes?: () => void;
 }) {
   // Re-render every minute so "active / paused" follows the clock.
   const [now, setNow] = useState(() => clockOf(new Date()));
@@ -25,9 +30,10 @@ export function FarmSessionCard({ session, onReset, busy, hud, onHud }: {
   const net = session.kamasWon - session.kamasLost;
   const rows = (list: FarmProgress[], kind: string) => list.map(entry => {
     const left = timeToLevel(entry, session.elapsedMs);
+    const jobId = kind === 'oficio' ? jobIdByName(entry.name) : undefined;
     return (
       <li key={`${kind}:${entry.name}`} className="farm-row">
-        <span className="farm-name">{entry.name}<small>{kind}</small></span>
+        <span className="farm-name">{jobId !== undefined && <WakfuJobIcon jobId={jobId} size={18} />}{entry.name}<small>{kind}</small></span>
         <span>+{fmt(entry.xp)} XP</span>
         <span className="farm-rate">{rate(perHour(entry.xp, session.elapsedMs))}</span>
         <span className="farm-left">
@@ -74,6 +80,22 @@ export function FarmSessionCard({ session, onReset, busy, hud, onHud }: {
             </li>
           ))}
         </ul>
+      )}
+      {crafts && crafts.length > 0 && (
+        <div className="farm-crafts">
+          <div className="farm-crafts-head">
+            <strong><Hammer size={13} aria-hidden="true" /> ¿Qué fabrico con lo farmeado?</strong>
+            {onOpenRecipes && <button type="button" className="rc-btn" onClick={onOpenRecipes}>Ver en Oficios</button>}
+          </div>
+          <ul>
+            {crafts.slice(0, 4).map(entry => (
+              <li key={entry.name}>
+                <span>{entry.name} <small>×{fmt(entry.quantity)}</small></span>
+                <span>{entry.recipes.map(recipe => `${recipe.name} (×${fmt(recipe.batches)}${recipe.profit ? `, +${fmt(recipe.profit)} ₭` : ''})`).join(' · ')}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <p className="sheet-note">Las tasas salen del tiempo jugado según el registro de Wakfu, y aparecen a partir de 5 minutos.</p>
     </section>

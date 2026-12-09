@@ -46,7 +46,7 @@ import {
 } from './combat-native';
 import { BREED_NAMES, LootFallbackIcon, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
 import { shareRecapImage } from './recap-image';
-import { FarmSessionCard } from './farm-session';
+import { FarmSessionCard, type HarvestCraft } from './farm-session';
 import { spellTurnMatrix } from './combat-history-logic';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
@@ -92,6 +92,8 @@ export function CombatAnalyzer({
   onStatus,
   study = null,
   onExitStudy,
+  harvestCrafts,
+  onOpenRecipes,
 }: {
   desktop: boolean;
   nativeState: NativeCombatState | null;
@@ -101,6 +103,8 @@ export function CombatAnalyzer({
   /** Fights opened from the Diario: shown instead of the live ones. */
   study?: { label: string; fights: NativeFight[]; focus: string | null } | null;
   onExitStudy?: () => void;
+  harvestCrafts?: HarvestCraft[];
+  onOpenRecipes?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
@@ -763,6 +767,7 @@ export function CombatAnalyzer({
 
         {desktop && nativeState?.session && nativeState.session.lastClock !== null && (
           <FarmSessionCard session={nativeState.session} busy={farmBusy} onReset={() => void resetFarm()}
+            crafts={harvestCrafts} onOpenRecipes={onOpenRecipes}
             hud={Boolean(settings?.farmHud)} onHud={settings ? on => void updateSettings(on ? { farmHud: true, hudEnabled: true } : { farmHud: false }) : undefined} />
         )}
         {desktop && nativeState && (

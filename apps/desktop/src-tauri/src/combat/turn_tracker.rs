@@ -369,7 +369,8 @@ impl TurnTracker {
             if let Some(xp_cap) = XP_GAINED.captures(body) {
                 if let Some(job) = XP_EARNER.captures(body) {
                     let next = XP_NEXT.captures(body).map(|c| parse_amount(&c[1]));
-                    self.recorder.job_xp(job[1].trim(), parse_amount(&xp_cap[1]), next);
+                    let levels = XP_LEVELS.captures(body).and_then(|c| c[1].parse::<u32>().ok());
+                    self.recorder.job_xp(job[1].trim(), parse_amount(&xp_cap[1]), levels, next);
                 }
                 return None;
             }
@@ -1379,18 +1380,24 @@ mod tests {
             " INFO 16:20:00,000 - [Información (juego)] Has perdido 2.000 kamas.",
             " INFO 16:20:01,000 - [Información (juego)] Has perdido 2x Kamas de chocolate de Nawidad .",
             " INFO 16:30:00,000 - [Información (juego)] Peletero: +80 puntos de XP.  Próximo nivel en: 1.420.",
+            // The game says "+1 nivel" itself; the next "missing" value is smaller, so only that word tells.
+            " INFO 16:31:00,000 - [Información (juego)] Peletero: +1.400 puntos de XP.  +1 nivel. Próximo nivel en: 900.",
         ];
         for line in lines {
             tracker.process_raw_line(line);
         }
         let icons = IconCatalog::load(PathBuf::from("."));
         let session = &tracker.recorder.to_json(&icons, false, None)["session"];
-        assert_eq!(session["elapsedMs"], 30 * 60 * 1000);
+        assert_eq!(session["elapsedMs"], 31 * 60 * 1000);
         assert_eq!(session["kamasWon"], 7);
         assert_eq!(session["kamasLost"], 2000, "lost chocolate kamas are an item, not kamas");
         assert_eq!(session["jobs"][0]["name"], "Peletero");
-        assert_eq!(session["jobs"][0]["xp"], 200);
-        assert_eq!(session["jobs"][0]["toNext"], 1420);
+        assert_eq!(session["jobs"][0]["xp"], 1600);
+        assert_eq!(session["jobs"][0]["toNext"], 900);
+        assert_eq!(session["jobs"][0]["levels"], 1);
+        assert_eq!(session["jobLevelUps"][0]["job"], "Peletero");
+        assert_eq!(session["jobLevelUps"][0]["levels"], 1);
+        assert_eq!(session["jobLevelUps"].as_array().map(Vec::len), Some(1));
         assert_eq!(session["items"][0]["name"], "Piel de gerbilinda");
         assert_eq!(session["items"][0]["quantity"], 4);
         assert!(tracker.recorder.current_fight_id().is_none(), "job XP does not open a fight");

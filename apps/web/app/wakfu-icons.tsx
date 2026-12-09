@@ -255,3 +255,21 @@ export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
     />
   );
 }
+
+/** The job's own badge from the game, by job id (Campesino 64, Panadero 40…). Hidden if it fails. */
+export function WakfuJobIcon({ jobId, size = 20, title }: { jobId: number; size?: number; title?: string }) {
+  return (
+    <img
+      src={`${WAKASSETS}/jobs/${jobId}.png`}
+      alt={title ?? ''}
+      title={title}
+      width={size}
+      height={size}
+      className="wakfu-icon job-icon"
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={event => { event.currentTarget.style.display = 'none'; }}
+    />
+  );
+}

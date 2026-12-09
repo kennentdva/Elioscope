@@ -2,6 +2,12 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## Sin publicar
+
+### Oficios
+- **Niveles de oficio al día solos:** cuando Wakfu escribe «Peletero: … +1 nivel», Elioscope sube ese oficio en Oficios (una vez por subida). Solo mueve los oficios que ya apuntaste, porque el registro dice cuánto subes, no tu nivel.
+- **¿Qué fabrico con lo farmeado?** La sesión de farmeo muestra qué recetas puedes hacer ya con lo que recogiste (y cuántas kamas dejan si tienes precios), con un botón a Oficios.
+
 ## 0.1.16
 
 ### Guía

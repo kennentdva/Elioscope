@@ -854,8 +854,8 @@ impl FightRecorder {
         self.changed = true;
     }
 
-    pub fn job_xp(&mut self, job: &str, xp: u64, to_next: Option<u64>) {
-        self.session.job_xp(self.clock, job, xp, to_next);
+    pub fn job_xp(&mut self, job: &str, xp: u64, levels: Option<u32>, to_next: Option<u64>) {
+        self.session.job_xp(self.clock, job, xp, levels, to_next);
         self.changed = true;
     }
 

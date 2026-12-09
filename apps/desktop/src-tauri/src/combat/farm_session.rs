@@ -38,7 +38,12 @@ pub struct FarmSession {
     items: Vec<(String, u64)>,
     /// Wall clock of the last event, to know if the player is still farming.
     last_event_ms: Option<i64>,
+    /// Job level ups (job, log clock, levels) so the web raises the saved job levels once each.
+    job_level_ups: Vec<(String, i64, u32)>,
 }
+
+/// Enough for a long session; the web reads them every few seconds.
+const MAX_LEVEL_UPS: usize = 20;
 
 impl FarmSession {
     /// Moves the session clock to a new event. A long pause starts over.
@@ -123,17 +128,25 @@ impl FarmSession {
         add_progress(&mut self.characters, name, xp, levels, to_next);
     }
 
-    pub fn job_xp(&mut self, clock: Option<i64>, job: &str, xp: u64, to_next: Option<u64>) {
+    /// `levels` is the "+1 nivel" of the line when the game wrote it.
+    pub fn job_xp(&mut self, clock: Option<i64>, job: &str, xp: u64, levels: Option<u32>, to_next: Option<u64>) {
         self.tick(clock);
-        // A job level up is not announced on the same line; a bigger "missing" value means one.
-        let levelled = self
+        // Without "+N nivel", a bigger "missing" value than last time also means a level up.
+        let guessed = self
             .jobs
             .iter()
             .find(|p| p.name == job)
             .and_then(|p| p.to_next)
             .zip(to_next)
             .is_some_and(|(before, now)| now > before);
-        add_progress(&mut self.jobs, job, xp, u32::from(levelled), to_next);
+        let levels = levels.unwrap_or(u32::from(guessed));
+        add_progress(&mut self.jobs, job, xp, levels, to_next);
+        if let (Some(at), true) = (clock, levels > 0) {
+            if self.job_level_ups.len() >= MAX_LEVEL_UPS {
+                self.job_level_ups.remove(0);
+            }
+            self.job_level_ups.push((job.to_string(), at, levels));
+        }
     }
 
     pub fn item(&mut self, clock: Option<i64>, name: &str, quantity: u64) {
@@ -165,6 +178,9 @@ impl FarmSession {
             "characters": progress(&self.characters),
             "jobs": progress(&self.jobs),
             "items": items.iter().map(|(name, quantity)| json!({ "name": name, "quantity": quantity })).collect::<Vec<_>>(),
+            "jobLevelUps": self.job_level_ups.iter()
+                .map(|(job, clock, levels)| json!({ "job": job, "clock": clock, "levels": levels }))
+                .collect::<Vec<_>>(),
         })
     }
 }
@@ -208,10 +224,10 @@ mod tests {
     #[test]
     fn the_hud_line_gives_rates_and_time_to_level_after_five_minutes() {
         let mut s = FarmSession::default();
-        s.job_xp(Some(0), "Peletero", 100, Some(1000));
+        s.job_xp(Some(0), "Peletero", 100, None, Some(1000));
         assert_eq!(s.hud_json()["lines"][0]["xpPerHour"], Value::Null, "too early for a rate");
         s.kamas_won(Some(30 * 60_000), 500);
-        s.job_xp(Some(30 * 60_000), "Peletero", 100, Some(900));
+        s.job_xp(Some(30 * 60_000), "Peletero", 100, None, Some(900));
         let hud = s.hud_json();
         assert_eq!(hud["minutes"], 30);
         assert_eq!(hud["kamasPerHour"], 1000);
@@ -224,9 +240,9 @@ mod tests {
     #[test]
     fn job_level_up_is_seen_when_the_missing_xp_grows() {
         let mut s = FarmSession::default();
-        s.job_xp(Some(0), "Peletero", 40, Some(100));
-        s.job_xp(Some(1000), "Peletero", 40, Some(60));
-        s.job_xp(Some(2000), "Peletero", 80, Some(900));
+        s.job_xp(Some(0), "Peletero", 40, None, Some(100));
+        s.job_xp(Some(1000), "Peletero", 40, None, Some(60));
+        s.job_xp(Some(2000), "Peletero", 80, None, Some(900));
         let v = s.to_json();
         assert_eq!(v["jobs"][0]["xp"], 160);
         assert_eq!(v["jobs"][0]["levels"], 1);

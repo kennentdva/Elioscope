@@ -10,6 +10,8 @@ export type FarmSession = {
   characters: FarmProgress[];
   jobs: FarmProgress[];
   items: { name: string; quantity: number; icon?: string | null }[];
+  /** Job level ups the game announced ("+1 nivel"), with the log clock of each. */
+  jobLevelUps?: { job: string; clock: number; levels: number }[];
 };
 
 const DAY_MS = 86_400_000;

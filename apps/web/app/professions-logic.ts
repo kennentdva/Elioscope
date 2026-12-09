@@ -728,3 +728,86 @@ export function applyCraftPlanToInventory(
 export function formatMissingShoppingList(plan: CraftPlanOutput): string {
   return plan.missing.map(item => `${item.quantity} ${item.item_name}`).join('\n');
 }
+
+/** Job names as the game writes them in the log, in the languages Elioscope reads. */
+const JOB_ALIASES: Record<string, number> = {
+  campesino: 64, farmer: 64, paysan: 64,
+  'leñador': 71, lumberjack: 71, 'bûcheron': 71,
+  herbolario: 72, herbalist: 72, herboriste: 72,
+  minero: 73, miner: 73, mineur: 73,
+  peletero: 74, trapper: 74, trappeur: 74,
+  pescador: 75, fisherman: 75, 'pêcheur': 75,
+  panadero: 40, baker: 40, boulanger: 40,
+  cocinero: 76, chef: 76, cuisinier: 76,
+  armero: 77, armorer: 77, armurier: 77,
+  joyero: 78, jeweler: 78, bijoutier: 78,
+  sastre: 79, tailor: 79, tailleur: 79,
+  marroquinero: 80, leatherdealer: 80, maroquinier: 80,
+  ebanista: 81, handyman: 81, 'ébéniste': 81,
+  'maestro de armas': 83, 'weapons master': 83, "maître d'armes": 83,
+};
+
+export function jobIdByName(name: string): number | undefined {
+  return JOB_ALIASES[name.trim().toLocaleLowerCase('es')];
+}
+
+/**
+ * Adds the job level ups read from the log to the saved levels, once each.
+ * Only jobs the player already entered move: the log says "+1 nivel", never the level itself.
+ */
+export function applyJobLevelUps(
+  jobLevels: Record<number, number>,
+  seen: readonly string[],
+  ups: readonly { job: string; clock: number; levels: number }[],
+): { jobLevels: Record<number, number>; seen: string[]; raised: { jobId: number; level: number }[] } | null {
+  const known = new Set(seen);
+  const next = { ...jobLevels };
+  const added: string[] = [];
+  const raised: { jobId: number; level: number }[] = [];
+  for (const up of ups) {
+    const key = `${up.job}|${up.clock}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    added.push(key);
+    const jobId = jobIdByName(up.job);
+    if (jobId === undefined || !(next[jobId] > 0) || !(up.levels > 0)) continue;
+    next[jobId] = Math.min(245, next[jobId] + up.levels);
+    raised.push({ jobId, level: next[jobId] });
+  }
+  if (!added.length) return null;
+  return { jobLevels: next, seen: [...seen, ...added].slice(-50), raised };
+}
+
+/**
+ * «¿Qué fabrico con lo farmeado?»: recipes the session's harvest takes part in that the
+ * player can craft now. Items are matched by name (the log gives names). What was gathered
+ * is in the bag even if the saved stock is older, so each harvested item counts at least that much.
+ */
+export function recipesForHarvest(
+  index: ProfessionsIndex,
+  jobLevels: Record<number, number>,
+  inventory: Record<number, number>,
+  harvested: readonly { name: string; quantity: number }[],
+  options: { prices?: ReadonlyMap<number, number>; limit?: number } = {},
+): { name: string; quantity: number; recipes: RecipeOpportunity[] }[] {
+  const idsByName = new Map<string, number>();
+  for (const item of index.items) {
+    const name = item.name?.trim().toLocaleLowerCase('es');
+    if (name && !idsByName.has(name)) idsByName.set(name, item.id);
+  }
+  const stock = { ...inventory };
+  const harvestedIds: (number | undefined)[] = harvested.map(harvest => {
+    const id = idsByName.get(harvest.name.trim().toLocaleLowerCase('es'));
+    if (id !== undefined) stock[id] = Math.max(stock[id] ?? 0, harvest.quantity);
+    return id;
+  });
+  const ready = findInventoryOpportunities(index, jobLevels, stock, { prices: options.prices, sortBy: 'profit', limit: 500 }).readyNow;
+  const out: { name: string; quantity: number; recipes: RecipeOpportunity[] }[] = [];
+  for (const [position, harvest] of harvested.entries()) {
+    const id = harvestedIds[position];
+    if (id === undefined) continue;
+    const recipes = ready.filter(found => found.recipe.ingredients.some(([itemId]) => itemId === id)).slice(0, options.limit ?? 3);
+    if (recipes.length) out.push({ name: harvest.name, quantity: harvest.quantity, recipes });
+  }
+  return out;
+}

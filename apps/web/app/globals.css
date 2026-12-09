@@ -1852,3 +1852,30 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .guide-step[data-priority="1"] .guide-priority { color: var(--gold, #e8c36a); }
 .guide-done { display: flex; gap: 8px; align-items: center; color: var(--good, #7fd18b); }
 @media (max-width: 640px) { .guide-step { grid-template-columns: 1fr; } }
+/* Sesión de farmeo › ¿Qué fabrico con lo farmeado? */
+.farm-crafts { display: grid; gap: 6px; margin-top: 8px; }
+.farm-crafts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.farm-crafts-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: .86rem; }
+.farm-crafts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.farm-crafts li { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: 10px; font-size: .82rem; }
+.farm-crafts li small { color: var(--muted); }
+.farm-crafts li span:last-child { color: var(--muted); }
+/* Oficios: emblemas del juego y lista dividida en recolección / fabricación */
+.job-icon { flex: none; vertical-align: middle; }
+.job-levels-group { display: grid; gap: 6px; }
+.job-levels-group + .job-levels-group { margin-top: 12px; }
+.job-levels-group h3 { margin: 0; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.job-name-btn { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.job-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-levels-panel .job-level-row, .job-levels-group .job-level-row { grid-template-columns: minmax(0, 1fr) 50px; }
+/* The game's badges are dark bronze; lift them a little so they read on the dark panel. */
+.job-icon { filter: brightness(1.45) saturate(1.15); }
+.job-picker { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.job-picker-group { display: inline-flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; border-left: 1px solid var(--line, rgba(255,255,255,.12)); }
+.job-pick { position: relative; display: inline-grid; place-items: center; min-width: 38px; height: 38px; padding: 3px; border-radius: 9px; border: 1px solid transparent; background: var(--surface); cursor: pointer; color: inherit; }
+.job-pick.all { padding: 0 10px; font-size: .8rem; font-weight: 600; }
+.job-pick:hover { border-color: var(--line, rgba(255,255,255,.2)); }
+.job-pick.active { border-color: var(--gold, #e8c36a); box-shadow: 0 0 0 1px var(--gold, #e8c36a) inset; }
+.job-pick small { position: absolute; right: 1px; bottom: 0; font-size: .62rem; font-weight: 700; line-height: 1; padding: 1px 3px; border-radius: 4px; background: rgba(0,0,0,.7); }
+.farm-name { display: inline-flex; align-items: center; gap: 6px; }
+.item-source-recipe p { display: flex; align-items: center; gap: 6px; }
