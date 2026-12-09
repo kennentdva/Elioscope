@@ -112,7 +112,7 @@ import { CommunityBox } from './community-box';
 import { communityReady, setSharing, sharingAsked } from './community';
 import { normalizeBuildDeck } from './build-deck';
 import { deckPassiveCharacteristics } from './passive-stats';
-import { findItemBox, findSpellBox, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
+import { findItemBox, findSpellBox, readBoxBounds, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
 import { ReaderToggle } from './reader-toggle';
 import { usualClasses } from './team-comp';
 import { breedOfClassKey } from './wakfu-icons';
@@ -197,10 +197,11 @@ export default function Builder() {
   // What the reader just read, shown for a moment on the orb (the player is looking at Wakfu).
   const [readFlash, setReadFlash] = useState<{ label: string; ok: boolean } | null>(null);
   const readFlashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const flashRead = (label: string, ok = true, notice?: string) => {
+  const flashRead = (label: string, ok = true, notice?: string, lines?: ReadLine[]) => {
     setReadFlash({ label, ok });
-    // The player is looking at Wakfu: say it there too, in the HUD window (if it is on).
-    void getTauriBridge()?.core.invoke('combat_reader_toast', { text: notice ?? (ok ? `Leído: ${label}` : label), ok }).catch(() => {});
+    // The player is looking at Wakfu: say it there too (HUD notice and a glow around the box).
+    const rect = lines ? readBoxBounds(lines) : null;
+    void getTauriBridge()?.core.invoke('combat_reader_toast', { text: notice ?? (ok ? `Leído: ${label}` : label), ok, rect }).catch(() => {});
     clearTimeout(readFlashTimer.current);
     readFlashTimer.current = setTimeout(() => setReadFlash(null), 2500);
   };
@@ -217,12 +218,14 @@ export default function Builder() {
     if (!bridge?.event) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
+    // With the reader on, have the item catalog ready before the first hover (it took seconds).
+    void bridge.core.invoke<boolean>('reader_enabled').then(on => { if (on) void loadCatalogIndex().catch(() => {}); }).catch(() => {});
     bridge.event.listen<{ lines: ReadLine[]; sockets?: number[] }>('reader:read', async event => {
       const lines = event.payload.lines ?? [];
       const read = findSpellBox(lines, knownSpells);
       if (read) {
         storeSpellRead(read);
-        flashRead(read.name, true, `Hechizo leído: ${read.name}`);
+        flashRead(read.name, true, `Hechizo leído: ${read.name}`, lines);
         setMessage(`Modo lector: leído «${read.name}» del juego.`);
         return;
       }
@@ -234,14 +237,14 @@ export default function Builder() {
       const item = items && findItemBox(lines, sockets, items, shardDefinitions, shardValue);
       if (!item) {
         setReaderMisses(storeReaderMiss(lines, sockets));
-        flashRead('un objeto que no reconocí', false, 'No reconocí este objeto · queda en Leído del juego');
+        flashRead('un objeto que no reconocí', false, 'No reconocí este objeto · queda en Leído del juego', lines);
         setMessage('Modo lector: vi un recuadro de objeto pero no reconocí la pieza. Lo que leí está en Equipo › Leído del juego.');
         return;
       }
       {
         setReadItems(storeItemRead(item));
         const shards = item.sockets.filter(socket => socket.shard).length;
-        flashRead(item.name, true, `Leído: ${item.name}${shards ? ` · ${shards} engarce${shards === 1 ? '' : 's'}` : ''}`);
+        flashRead(item.name, true, `Leído: ${item.name}${shards ? ` · ${shards} engarce${shards === 1 ? '' : 's'}` : ''}`, lines);
         setMessage(`Modo lector: leída «${item.name}»${shards ? ` con ${shards} engarce${shards === 1 ? '' : 's'}` : ''}. Está en Equipo › Leído del juego.`);
       }
     }).then(fn => { if (cancelled) fn(); else stop = fn; }).catch(() => {});
@@ -1312,6 +1315,7 @@ export default function Builder() {
           </label>
           {desktop && (
             <>
+              <ReaderToggle compact />
               <button
                 type="button"
                 className="icon-button"

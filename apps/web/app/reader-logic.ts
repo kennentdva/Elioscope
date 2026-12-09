@@ -4,6 +4,28 @@
  * is the column of lines right under it.
  */
 export type ReadLine = { text: string; x: number; y: number; w: number; h: number; tint?: string };
+/**
+ * Where the game's box is on screen, from the lines read: the biggest group of lines
+ * stacked close together (other text in the read area — chat, names — stays out).
+ */
+export function readBoxBounds(lines: ReadLine[]): { x: number; y: number; w: number; h: number } | null {
+  const sorted = lines.filter(line => line.w > 0 && line.h > 0).sort((a, b) => a.y - b.y);
+  const groups: ReadLine[][] = [];
+  for (const line of sorted) {
+    const group = groups.find(candidate => {
+      const last = candidate.at(-1)!;
+      const gap = line.y - (last.y + last.h);
+      const left = Math.min(...candidate.map(entry => entry.x)), right = Math.max(...candidate.map(entry => entry.x + entry.w));
+      return gap <= Math.max(28, last.h * 2.2) && line.x < right + 40 && line.x + line.w > left - 40;
+    });
+    if (group) group.push(line); else groups.push([line]);
+  }
+  const best = groups.sort((a, b) => b.length - a.length)[0];
+  if (!best || best.length < 2) return null;
+  const x = Math.min(...best.map(line => line.x)), y = Math.min(...best.map(line => line.y));
+  return { x, y, w: Math.max(...best.map(line => line.x + line.w)) - x, h: Math.max(...best.map(line => line.y + line.h)) - y };
+}
+
 export type KnownSpell = { spell: number; name: string };
 export type ReadSpell = { spell: number; name: string; kind?: 'Pasivo' | 'Activo'; lines: string[] };
 

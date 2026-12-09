@@ -17,7 +17,9 @@ Las notas de cada versión anterior están en [Publicaciones](https://github.com
 - **Guardar precios:** las ofertas leídas pasan a ser tus precios en Oficios.
 
 ### Modo lector
-- Aviso grande sobre Wakfu, en la ventana del HUD, de lo que se acaba de leer («✓ Leído: La zarpa · 4 engarces» o «? No reconocí este objeto»).
+- Botón propio en la barra superior, siempre a la vista; se ilumina mientras está encendido.
+- Un recuadro brillante rodea en el juego lo que se acaba de leer (verde si lo reconoce, ámbar si no), y un aviso en el HUD dice qué fue («✓ Leído: La zarpa · 4 engarces»).
+- Más rápido: lee tras 250 ms quieto, reintenta si el recuadro del juego aún no se había abierto, y la primera lectura ya no sale vacía.
 
 ## 0.1.15
 

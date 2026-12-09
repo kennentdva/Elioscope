@@ -11,8 +11,15 @@ use tauri::{AppHandle, Emitter, Manager};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-/// How long the mouse must stay still before reading (the game's box needs a moment).
-const REST: Duration = Duration::from_millis(450);
+/// How long the mouse must stay still before reading. Short on purpose: if the game's
+/// box was not up yet, the same spot is read again (see `MAX_TRIES`).
+const REST: Duration = Duration::from_millis(250);
+/// How often the cursor is checked.
+const POLL: Duration = Duration::from_millis(50);
+/// Reads of one resting place while it shows no box (the box takes a moment to open).
+const MAX_TRIES: u8 = 3;
+/// A game box has at least this many text lines; fewer is the ground, a name or a button.
+const BOX_LINES: usize = 3;
 /// Region read around the cursor: the game opens its box to either side.
 const HALF_WIDTH: i32 = 560;
 const ABOVE: i32 = 260;
@@ -133,12 +140,21 @@ fn watch(app: AppHandle) {
     let mut last_pos: Option<(i32, i32)> = None;
     let mut still_since = Instant::now();
     let mut read_at: Option<(i32, i32)> = None;
+    let mut tries: u8 = 0;
     loop {
-        std::thread::sleep(Duration::from_millis(120));
+        std::thread::sleep(POLL);
         if !ENABLED.load(Ordering::SeqCst) {
             // Free the OCR process while the reader is off.
             worker = None;
             continue;
+        }
+        // Start the OCR process as soon as the reader is on, with one throwaway read:
+        // the very first read of a fresh process always came back empty.
+        if worker.is_none() {
+            worker = Worker::start();
+            if let Some(w) = worker.as_mut() {
+                let _ = w.read((0, 0, 64, 64));
+            }
         }
         let Some(pos) = foreground::cursor_position() else { continue };
         if last_pos.is_none_or(|p| (p.0 - pos.0).abs() + (p.1 - pos.1).abs() > 3) {
@@ -149,24 +165,30 @@ fn watch(app: AppHandle) {
         if still_since.elapsed() < REST {
             continue;
         }
-        // One read per resting place.
-        if read_at.is_some_and(|p| (p.0 - pos.0).abs() + (p.1 - pos.1).abs() <= 12) {
+        let same_spot = read_at.is_some_and(|p| (p.0 - pos.0).abs() + (p.1 - pos.1).abs() <= 12);
+        if !same_spot {
+            tries = 0;
+        }
+        // One box read per resting place; a spot with no box yet is tried a few times.
+        if tries >= MAX_TRIES {
             continue;
         }
         if !wakfu_in_front() {
             continue;
         }
         read_at = Some(pos);
-        if worker.is_none() {
-            worker = Worker::start();
-        }
         let Some(w) = worker.as_mut() else { continue };
         let region = (pos.0 - HALF_WIDTH, pos.1 - ABOVE, HALF_WIDTH * 2, ABOVE + BELOW);
         match w.read(region) {
-            Some(read) if !read.lines.is_empty() => {
+            Some(read) if read.lines.len() >= BOX_LINES => {
+                tries = MAX_TRIES;
                 let _ = app.emit("reader:read", ReadEvent { cursor: pos, lines: read.lines, sockets: read.sockets });
             }
-            Some(_) => {}
+            Some(_) => {
+                tries += 1;
+                // Wait another rest before trying the same spot again.
+                still_since = Instant::now();
+            }
             None => worker = None,
         }
     }
@@ -198,6 +220,63 @@ fn wakfu_in_front() -> bool {
         *cache = Some((hwnd as isize, answer));
         answer
     }
+}
+
+/// Window that draws a glow around the box just read, over Wakfu. It never takes the
+/// mouse or the focus, and is left out of screen captures (so the next read ignores it).
+pub const FRAME_WINDOW: &str = "reader-frame";
+static FRAME_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Space between the text and the glow, in physical pixels.
+const FRAME_PAD: i32 = 14;
+
+#[derive(Clone, Copy, Deserialize)]
+pub struct FrameRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub fn show_frame(app: &AppHandle, rect: FrameRect, ok: bool) {
+    use crate::combat::ingame_window::foreground;
+    use tauri::{PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+    if rect.w < 8 || rect.h < 8 || rect.w > 4000 || rect.h > 4000 {
+        return;
+    }
+    let window = match app.get_webview_window(FRAME_WINDOW) {
+        Some(window) => window,
+        None => {
+            let Ok(window) = WebviewWindowBuilder::new(app, FRAME_WINDOW, WebviewUrl::App("reader-frame.html".into()))
+                .title("Elioscope lector")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focused(false)
+                .focusable(false)
+                .visible(false)
+                .build()
+            else {
+                return;
+            };
+            let _ = window.set_ignore_cursor_events(true);
+            foreground::set_capturable(&window, false);
+            window
+        }
+    };
+    let _ = window.set_position(PhysicalPosition::new(rect.x - FRAME_PAD, rect.y - FRAME_PAD));
+    let _ = window.set_size(PhysicalSize::new((rect.w + FRAME_PAD * 2) as u32, (rect.h + FRAME_PAD * 2) as u32));
+    foreground::set_shown(&window, true);
+    let _ = window.eval(if ok { "window.elioscopeFrame && window.elioscopeFrame(true)" } else { "window.elioscopeFrame && window.elioscopeFrame(false)" });
+    let generation = FRAME_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if FRAME_GENERATION.load(Ordering::SeqCst) == generation {
+            foreground::set_shown(&window, false);
+        }
+    });
 }
 
 #[cfg(windows)]

@@ -123,7 +123,7 @@ Cada propuesta indica las piezas que faltan y el coste de las que tienen precio.
 
 ### Modo lector
 
-Actívalo con el interruptor de **Hechizos** o de **Equipo › Leído del juego**. Viene apagado. En Wakfu, deja el ratón quieto sobre un hechizo o una pieza:
+Actívalo con el botón del lector en la barra superior (también está en **Hechizos** y en **Equipo › Leído del juego**). Viene apagado. En Wakfu, deja el ratón quieto sobre un hechizo o una pieza:
 
 - Elioscope lee el recuadro que muestra el juego con el OCR de Windows. Las piezas se guardan con sus engarces y su nivel de esquirla.
 - El orbe muestra **✓** si reconoció lo leído y **?** si vio un recuadro de objeto que no reconoce. Lo que no reconoce queda en **Leído del juego** para revisarlo.

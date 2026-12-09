@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Elioscope lector</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  /* Glow around the box the reader just read: green when recognized, amber when not. */
+  #frame {
+    position: absolute; inset: 6px; border-radius: 10px;
+    border: 3px solid var(--c, #7fd18b);
+    box-shadow: 0 0 14px 3px var(--c, #7fd18b), inset 0 0 14px 1px var(--c, #7fd18b);
+    opacity: 0;
+  }
+  #frame.miss { --c: #f0a040; }
+  #frame.on { animation: glow 1.4s ease-out forwards; }
+  @keyframes glow {
+    0% { opacity: 0; transform: scale(1.03); }
+    12% { opacity: 1; transform: scale(1); }
+    70% { opacity: .85; }
+    100% { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { #frame.on { animation: none; opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="frame"></div>
+<script src="reader-frame.js"></script>
+</body>
+</html>

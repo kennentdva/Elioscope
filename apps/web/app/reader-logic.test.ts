@@ -80,3 +80,18 @@ test('an item box is told apart from the mouse resting on the map, even when not
   assert.equal(looksLikeItemBox([line('Mítico', 600, 300), line('La zarpq', 600, 320)]), true);
   assert.equal(looksLikeItemBox([line('Riktus Enmascarado', 600, 300), line('Nivel 200', 600, 320)]), false);
 });
+
+test('the glow goes around the game box, not around stray text in the read area', async () => {
+  const { readBoxBounds } = await import('./reader-logic.ts');
+  const line = (text: string, x: number, y: number, w = 200, h = 16) => ({ text, x, y, w, h });
+  const lines = [
+    line('Canal general: hola', 20, 900, 300), // chat far below
+    line('La zarpa', 600, 300, 120, 20),
+    line('Nivel 200', 600, 326),
+    line('[Arma]', 600, 350, 60),
+    line('+120 Dominio berserker', 600, 380, 220),
+    line('Mítico', 760, 404, 60),
+  ];
+  assert.deepEqual(readBoxBounds(lines), { x: 600, y: 300, w: 220, h: 120 });
+  assert.equal(readBoxBounds([line('solo', 0, 0)]), null);
+});

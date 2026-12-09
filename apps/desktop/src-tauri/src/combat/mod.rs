@@ -1306,10 +1306,15 @@ pub async fn combat_reset_session(
 /// Shows what reader mode just read over Wakfu, in the HUD window, for a few seconds.
 #[tauri::command]
 pub async fn combat_reader_toast(
+    app: AppHandle,
     state: State<'_, CombatState>,
     text: String,
     ok: bool,
+    rect: Option<crate::reader::FrameRect>,
 ) -> Result<(), String> {
+    if let Some(rect) = rect {
+        crate::reader::show_frame(&app, rect, ok);
+    }
     let text: String = text.chars().take(80).collect();
     *state.toast.lock().unwrap_or_else(PoisonError::into_inner) = Some((text, ok, Instant::now()));
     state.push_overlay_snapshot();

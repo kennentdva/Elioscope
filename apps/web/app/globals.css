@@ -1834,3 +1834,7 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .craft-profit[data-sign="1"] { color: var(--good, #7fd18b); }
 .craft-profit[data-sign="-1"] { color: var(--bad, #f07565); }
 .craft-profit.unknown { color: var(--muted); font-family: inherit; }
+/* Reader mode in the top bar: lit while on. */
+.reader-button { position: relative; }
+.reader-button.on { color: var(--gold, #e8c36a); border-color: var(--gold, #e8c36a); }
+.reader-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #7fd18b; box-shadow: 0 0 6px #7fd18b; }
