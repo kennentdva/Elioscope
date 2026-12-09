@@ -12,6 +12,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+/// File times on Windows follow the coarse system tick (~16 ms) and can read a little earlier
+/// than `SystemTime::now()`: a log written right after Elioscope started must still count as new.
+const START_SLACK: Duration = Duration::from_secs(2);
+
 use super::log_reader::{Candidate, FileState, LogTail, SourceKind, latest_log_write};
 
 /// The active folder keeps priority while it has written within this window.
@@ -187,7 +191,7 @@ impl SourceWatcher {
             // A folder found after startup is new unless its logs predate Elioscope.
             let from_start = self.initialized
                 && !is_manual
-                && latest_log_write(&dir).is_none_or(|mtime| mtime >= self.started);
+                && latest_log_write(&dir).is_none_or(|mtime| mtime + START_SLACK >= self.started);
             self.sources.push(WatchedSource::new(dir, kind, is_manual, from_start));
         }
         self.active = active_dir.and_then(|dir| self.sources.iter().position(|s| same_dir(&s.dir, &dir)));
