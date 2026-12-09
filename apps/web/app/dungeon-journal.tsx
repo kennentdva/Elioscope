@@ -9,7 +9,7 @@ import { LootFallbackIcon } from './wakfu-icons';
 
 /** Breaking done up to this long after a salida counts as "after this salida". */
 const BREAK_AFTER_MS = 20 * 60 * 1000;
-import { EliaCube } from './orb-shell';
+import { MobBuddy } from './wakfu-skin';
 import { CombatHistory } from './combat-history';
 
 const num = new Intl.NumberFormat('es-CO');
@@ -167,7 +167,7 @@ export function DungeonJournal({
         <CombatHistory entries={entries} />
       ) : salidas.length === 0 ? (
         <div className="dj-empty">
-          <EliaCube size={54} />
+          <MobBuddy seed={7} size={70} count={3} />
           <strong>Tu diario se llena solo</strong>
           <p>Los combates terminados aparecen aquí, agrupados por salida. Al nombrar una mazmorra, las siguientes salidas se reconocen solas.</p>
         </div>

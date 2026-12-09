@@ -4,9 +4,20 @@ Las notas de cada versión anterior están en [Publicaciones](https://github.com
 
 ## Sin publicar
 
+### Aspecto de Wakfu
+- **Tema del juego:** si tienes un tema de interfaz instalado en Wakfu (por ejemplo Nightflow), Elioscope puede usar sus colores. Se elige en la barra superior; solo se leen los colores de tu instalación, no se copia nada.
+- **Guía como libro del juego:** pergamino a dos páginas con marco metálico; las tareas son «misiones» principales y secundarias con su objetivo y un botón para ir.
+- **Mobs que pasean:** de vez en cuando un tofu, jalató, pío o larva cruza la parte de abajo, y los estados vacíos tienen mobs que saltan. Se apaga con el botón del tofu; con «reducir movimiento» no se mueven.
+- **Ventanas como las del juego** en toda la app: borde negro, cabecera con degradado y estados vacíos más pequeños.
+
+
 ### Oficios
 - **Niveles de oficio al día solos:** cuando Wakfu escribe «Peletero: … +1 nivel», Elioscope sube ese oficio en Oficios (una vez por subida). Solo mueve los oficios que ya apuntaste, porque el registro dice cuánto subes, no tu nivel.
 - **¿Qué fabrico con lo farmeado?** La sesión de farmeo muestra qué recetas puedes hacer ya con lo que recogiste (y cuántas kamas dejan si tienes precios), con un botón a Oficios.
+- **Regla de XP de la 1.94:** una receta da XP completa hasta 20 niveles por encima de ella, menos hasta 29 y nada desde 30. Antes Elioscope usaba la regla vieja (10 niveles), así que la ruta y las etiquetas de XP eran demasiado estrictas.
+- **Bonos de XP** (gremio, Booster/VIP ×1,5, Turbo Craft ×2 y otro %): la XP de cada receta se muestra con tus bonos.
+- **Iconos de objeto** en recetas, ingredientes, stock y plan; **lista de compra con casillas** para ir marcando lo que ya tienes.
+- **Oficios más compacto y con el aspecto del Constructor:** las cifras van en una sola franja, los paneles llevan cabecera de Wakfu, y Recolección y Fabricación están separadas y con sus emblemas. El Libro usa la misma franja de cifras.
 
 ## 0.1.16
 

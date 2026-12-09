@@ -5,6 +5,8 @@ import type { ProfessionsIndex } from './builder-data.ts';
 import {
   applyCraftPlanToInventory,
   applyJobLevelUps,
+  craftXpMultiplier,
+  normalizeCraftBonuses,
   jobIdByName,
   recipesForHarvest,
   classifyXpBand,
@@ -78,9 +80,12 @@ test('searchProfessionItems and parseResourcePaste handle accents, text formats 
 });
 
 test('findInventoryOpportunities surfaces ready-now and almost-ready crafts using owned stock', () => {
+  // 1.94: full XP up to 20 levels above the recipe, less until 29, none from 30.
   assert.equal(classifyXpBand(30, 25), 'optimal');
-  assert.equal(classifyXpBand(42, 25), 'reduced');
-  assert.equal(classifyXpBand(60, 25), 'low');
+  assert.equal(classifyXpBand(45, 25), 'optimal');
+  assert.equal(classifyXpBand(46, 25), 'reduced');
+  assert.equal(classifyXpBand(54, 25), 'reduced');
+  assert.equal(classifyXpBand(55, 25), 'low');
   assert.equal(classifyXpBand(20, 25), 'locked');
 
   const result = findInventoryOpportunities(
@@ -206,4 +211,14 @@ test('recipesForHarvest links what was gathered to recipes ready with the stock'
   assert.deepEqual(found.map(entry => entry.name), ['madera de fresno', 'Flor de cardo']);
   assert.ok(found[0].recipes.some(entry => entry.recipe.id === 101));
   assert.deepEqual(found[1].recipes.map(entry => entry.recipe.id), [104]);
+});
+
+test('craft XP bonuses multiply each other like the game tools measure them', () => {
+  assert.equal(craftXpMultiplier(undefined), 1);
+  assert.equal(300 * craftXpMultiplier({ guild: 20, booster: false, potion: false, extra: 0 }), 360);
+  assert.equal(300 * craftXpMultiplier({ guild: 0, booster: true, potion: false, extra: 0 }), 450);
+  assert.equal(300 * craftXpMultiplier({ guild: 0, booster: false, potion: true, extra: 0 }), 600);
+  assert.equal(Math.round(300 * craftXpMultiplier({ guild: 20, booster: true, potion: false, extra: 0 })), 540);
+  assert.deepEqual(normalizeCraftBonuses({ guild: 99, booster: 'yes', potion: true, extra: -4 }), { guild: 20, booster: false, potion: true, extra: 0 });
+  assert.equal(normalizeCraftBonuses(null), undefined);
 });

@@ -36,11 +36,15 @@ import {
   recommendLevelingRoute,
   searchProfessionItems,
   xpBandLabels,
+  craftXpMultiplier,
+  NO_CRAFT_BONUSES,
+  type CraftBonuses,
   type CraftPlanOutput,
   type RecipeOpportunity,
   type RecipeProfit,
 } from './professions-logic';
 import { WakfuJobIcon } from './wakfu-icons';
+import { ItemPicture } from './armory';
 
 /** Kamas per unit the player types in; saved on blur or Enter, 0 clears it. */
 function PriceInput({ label, value, onChange }: { label: string; value?: number; onChange: (kamas: number) => void }) {
@@ -76,6 +80,30 @@ function ProfitLine({ profit }: { profit?: RecipeProfit }) {
 }
 
 type SubView = 'opportunities' | 'route' | 'plan';
+
+/** Craft XP bonuses, in one compact row. The total multiplier is shown at the end. */
+function CraftBonusBar({ value, onChange }: { value: CraftBonuses; onChange: (next: CraftBonuses) => void }) {
+  const total = craftXpMultiplier(value);
+  return (
+    <div className="craft-bonus-bar" aria-label="Bonos de XP de oficio">
+      <label className="craft-bonus">
+        <span>Gremio</span>
+        <select value={value.guild} onChange={event => onChange({ ...value, guild: Number(event.target.value) })}>
+          {[0, 5, 10, 15, 20].map(pct => <option key={pct} value={pct}>{pct} %</option>)}
+        </select>
+      </label>
+      <label className="craft-bonus check"><input type="checkbox" checked={value.booster} onChange={event => onChange({ ...value, booster: event.target.checked })} /> Booster/VIP <small>×1,5</small></label>
+      <label className="craft-bonus check"><input type="checkbox" checked={value.potion} onChange={event => onChange({ ...value, potion: event.target.checked })} /> Turbo Craft <small>×2</small></label>
+      <label className="craft-bonus">
+        <span>Otro</span>
+        <input type="number" min={0} max={500} value={value.extra || ''} placeholder="0"
+          onChange={event => onChange({ ...value, extra: Math.max(0, Math.min(500, Number(event.target.value) || 0)) })} />
+        <small>%</small>
+      </label>
+      <b className="craft-bonus-total" title="Multiplicador total de la XP por receta">×{total.toLocaleString('es-CO', { maximumFractionDigits: 2 })}</b>
+    </div>
+  );
+}
 
 /** Job choice with the game's badges, gathering first, then crafting. */
 function JobPicker({ value, onChange, jobLevels, allLabel }: {
@@ -179,7 +207,11 @@ export function ProfessionsPanel({
   knownPrices,
   craftPrices,
   onSetPrice,
+  craftBonuses,
+  onSetCraftBonuses,
 }: {
+  craftBonuses?: CraftBonuses;
+  onSetCraftBonuses?: (bonuses: CraftBonuses) => void;
   /** Prices from the Libro (trades) and the catalog, by item id. */
   knownPrices?: ReadonlyMap<number, number>;
   craftPrices?: Record<number, number>;
@@ -195,6 +227,9 @@ export function ProfessionsPanel({
   onStatus: (message: string) => void;
 }) {
   const [index, setIndex] = useState<ProfessionsIndex | null>(null);
+  const xpMultiplier = craftXpMultiplier(craftBonuses);
+  const xpOf = (xp: number) => Math.round(xp * xpMultiplier);
+  const xpUnit = xpMultiplier === 1 ? 'XP' : 'XP con bonos';
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<SubView>(craftHandoff ? 'plan' : 'opportunities');
 
@@ -228,6 +263,9 @@ export function ProfessionsPanel({
   const [planQuantity, setPlanQuantity] = useState('1');
   const [buyOverrides, setBuyOverrides] = useState<number[]>([]);
   const [planResult, setPlanResult] = useState<CraftPlanOutput | null>(null);
+  // Shopping list: what the player already bought or gathered (ticked), per plan.
+  const [gotten, setGotten] = useState<Set<number>>(() => new Set());
+  useEffect(() => setGotten(new Set()), [planResult]);
   const [planError, setPlanError] = useState('');
   const [planning, setPlanning] = useState(false);
   const [applyingCraft, setApplyingCraft] = useState(false);
@@ -423,8 +461,8 @@ export function ProfessionsPanel({
   }
 
   return (
-    <div className="section-stack">
-      <div className="stats-grid market-stats">
+    <div className="section-stack professions-view">
+      <div className="stat-strip">
         <Stat
           icon={<Hammer size={15} />}
           label="Oficios activos"
@@ -497,6 +535,12 @@ export function ProfessionsPanel({
                 </div>
               </div>
             ))}
+            {onSetCraftBonuses && (
+              <div className="job-levels-group">
+                <h3>Bonos de XP</h3>
+                <CraftBonusBar value={craftBonuses ?? NO_CRAFT_BONUSES} onChange={onSetCraftBonuses} />
+              </div>
+            )}
           </section>
 
           <section className="panel">
@@ -538,7 +582,7 @@ export function ProfessionsPanel({
                   return (
                     <div className="result-item" key={item.id}>
                       <div>
-                        <strong>{item.name}</strong>
+                        <strong className="with-icon"><ItemPicture gfxId={item.gfx_id} size={28} />{item.name}</strong>
                         <small>
                           ID {item.id}
                           {item.harvest ? ` · Recolectable: ${formatHarvestSource(item.harvest)}` : ''}
@@ -622,7 +666,7 @@ export function ProfessionsPanel({
                 {ownedResources.slice(0, 60).map(entry => (
                   <div className="result-item" key={entry.id}>
                     <div>
-                      <strong>{entry.name}</strong>
+                      <strong className="with-icon"><ItemPicture gfxId={itemMap.get(entry.id)?.gfx_id} size={28} />{entry.name}</strong>
                       <small>ID {entry.id}</small>
                     </div>
                     <div className="inline-actions">
@@ -706,7 +750,7 @@ export function ProfessionsPanel({
                 </div>
                 <label className="check-row">
                   <input type="checkbox" checked={onlyOptimalXp} onChange={event => setOnlyOptimalXp(event.target.checked)} />
-                  <span>Solo XP óptima (Δ ≤ 10 nv.)</span>
+                  <span>Solo XP completa (receta hasta 20 nv. por debajo)</span>
                 </label>
                 <label className="check-row">
                   <input type="checkbox" checked={includeUpgrades} onChange={event => setIncludeUpgrades(event.target.checked)} />
@@ -757,9 +801,9 @@ export function ProfessionsPanel({
                       {reverseUses.slice(0, 15).map(entry => (
                         <div className="result-item" key={entry.recipe.id}>
                           <div>
-                            <strong>{entry.resultName}</strong>
+                            <strong className="with-icon"><ItemPicture gfxId={entry.resultGfxId} size={28} />{entry.resultName}</strong>
                             <small>
-                              <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} Nv. {entry.recipe.level} · Usa {fmt(entry.usedQuantity)} ud. · {fmt(entry.recipe.xp)} XP base
+                              <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} Nv. {entry.recipe.level} · Usa {fmt(entry.usedQuantity)} ud. · {fmt(xpOf(entry.recipe.xp))} {xpUnit}
                               {' · '}{Math.round(entry.coverage * 100)}% stock
                             </small>
                           </div>
@@ -797,10 +841,10 @@ export function ProfessionsPanel({
                     {opportunities.readyNow.map(entry => (
                       <div className="result-item" key={entry.recipe.id}>
                         <div>
-                          <strong>{entry.resultName}</strong>
+                          <strong className="with-icon"><ItemPicture gfxId={entry.resultGfxId} size={28} />{entry.resultName}</strong>
                           <small>
                             <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} · Nv. {entry.recipe.level} · {formatCount(entry.craftableBatches, 'tanda lista', 'tandas listas')} ·{' '}
-                            +{fmt(entry.potentialXpNow)} XP base ({fmt(entry.recipe.xp)}/craft) · {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')}
+                            +{fmt(xpOf(entry.potentialXpNow))} {xpUnit} ({fmt(xpOf(entry.recipe.xp))}/craft) · {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')}
                           </small>
                           <ProfitLine profit={entry.profit} />
                         </div>
@@ -838,9 +882,9 @@ export function ProfessionsPanel({
                     {opportunities.almostReady.map(entry => (
                       <div className="result-item" key={entry.recipe.id}>
                         <div>
-                          <strong>{entry.resultName}</strong>
+                          <strong className="with-icon"><ItemPicture gfxId={entry.resultGfxId} size={28} />{entry.resultName}</strong>
                           <small>
-                            <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(entry.recipe.xp)} XP base
+                            <WakfuJobIcon jobId={entry.recipe.job_id} size={16} /> {entry.jobName} · Nv. {entry.recipe.level} · {Math.round(entry.coverage * 100)}% cubierto · {fmt(xpOf(entry.recipe.xp))} {xpUnit}
                           </small>
                           <small className="missing-line">
                             Falta: {entry.missing.map(m => `${fmt(m.missing)} ${m.name}${m.harvest ? ` (${formatHarvestSource(m.harvest)})` : ''}`).join(' · ')}
@@ -912,7 +956,7 @@ export function ProfessionsPanel({
                   <select value={routeSort} onChange={event => setRouteSort(event.target.value as typeof routeSort)}>
                     <option value="comfort">Más cómoda (stock + simple + XP)</option>
                     <option value="inventory">Aprovechar mi inventario</option>
-                    <option value="xp">Máxima XP base por craft</option>
+                    <option value="xp">Máxima XP por craft</option>
                   </select>
                 </label>
               </div>
@@ -935,9 +979,9 @@ export function ProfessionsPanel({
                       {bracket.recipes.map(entry => (
                         <div className="result-item" key={entry.recipe.id}>
                           <div>
-                            <strong>{entry.resultName}</strong>
+                            <strong className="with-icon"><ItemPicture gfxId={entry.resultGfxId} size={28} />{entry.resultName}</strong>
                             <small>
-                              Receta Nv. {entry.recipe.level} · {fmt(entry.recipe.xp)} XP base ·{' '}
+                              Receta Nv. {entry.recipe.level} · {fmt(xpOf(entry.recipe.xp))} {xpUnit} ·{' '}
                               {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')} ({fmt(entry.totalUnits)} uds.) ·{' '}
                               {entry.depth === 0 ? 'Directa (sin sub-crafts)' : `Cadena nivel ${entry.depth}`}
                               {entry.harvestableCount > 0 ? ` · ${entry.harvestableCount}/${entry.ingredientCount} recolectables` : ''}
@@ -1016,7 +1060,7 @@ export function ProfessionsPanel({
                   {planSearchHits.map(item => (
                     <div className="result-item" key={item.id}>
                       <div>
-                        <strong>{item.name}</strong>
+                        <strong className="with-icon"><ItemPicture gfxId={item.gfx_id} size={28} />{item.name}</strong>
                         <small>ID {item.id} · Nv. {item.level}</small>
                       </div>
                       <button
@@ -1034,7 +1078,7 @@ export function ProfessionsPanel({
               {planItemId !== null && (
                 <div className="plan-header-row">
                   <div>
-                    <strong>{itemMap.get(planItemId)?.name ?? `Objeto ${planItemId}`}</strong>
+                    <strong className="with-icon"><ItemPicture gfxId={itemMap.get(planItemId)?.gfx_id} size={32} />{itemMap.get(planItemId)?.name ?? `Objeto ${planItemId}`}</strong>
                     <small>Cálculo en vivo con el núcleo WASM usando tu stock actual (sin modificarlo).</small>
                   </div>
                   {planVariants.length > 1 && (
@@ -1070,7 +1114,7 @@ export function ProfessionsPanel({
                           return (
                             <li className="result-item" key={`${step.recipe_id}-${idx}`}>
                               <div>
-                                <strong>{idx + 1}. {step.item_name}</strong>
+                                <strong className="with-icon">{idx + 1}. <ItemPicture gfxId={itemMap.get(step.item_id)?.gfx_id} size={28} />{step.item_name}</strong>
                                 <small>
                                   {step.job_name} Nv. {step.level} · {formatCount(step.batches, 'tanda', 'tandas')} → {fmt(step.produced)} uds.
                                 </small>
@@ -1132,15 +1176,20 @@ export function ProfessionsPanel({
                     </div>
                     {planResult.missing.length > 0 ? (
                       <div className="item-list compact-list">
-                        {planResult.missing.map(item => (
-                          <div className="result-item" key={item.item_id}>
-                            <div>
-                              <strong>{item.item_name}</strong>
-                              {item.harvest && <small>Recolectable: {formatHarvestSource(item.harvest)}</small>}
-                            </div>
-                            <span className="tag quote">Faltan {fmt(item.quantity)}</span>
-                          </div>
-                        ))}
+                        {planResult.missing.map(item => {
+                          const got = gotten.has(item.item_id);
+                          return (
+                            <label className={got ? 'result-item shop-row got' : 'result-item shop-row'} key={item.item_id}>
+                              <input type="checkbox" checked={got} aria-label={`Ya tengo ${item.item_name}`}
+                                onChange={() => setGotten(prev => { const next = new Set(prev); if (next.has(item.item_id)) next.delete(item.item_id); else next.add(item.item_id); return next; })} />
+                              <div>
+                                <strong className="with-icon"><ItemPicture gfxId={itemMap.get(item.item_id)?.gfx_id} size={28} />{item.item_name}</strong>
+                                {item.harvest && <small>Recolectable: {formatHarvestSource(item.harvest)}</small>}
+                              </div>
+                              <span className="tag quote">Faltan {fmt(item.quantity)}</span>
+                            </label>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="callout">

@@ -47,6 +47,7 @@ import {
 import { BREED_NAMES, LootFallbackIcon, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
 import { shareRecapImage } from './recap-image';
 import { FarmSessionCard, type HarvestCraft } from './farm-session';
+import { MobBuddy } from './wakfu-skin';
 import { spellTurnMatrix } from './combat-history-logic';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
@@ -1303,6 +1304,7 @@ export function CombatAnalyzer({
         {/* Main Fight Recap Content */}
         {!activeFight ? (
           <div className="rc-empty">
+            <span className="empty-mobs"><MobBuddy seed={11} size={64} count={2} /></span>
             <strong>{desktop ? 'Esperando tu próximo combate' : 'Calcula daño y vida efectiva'}</strong>
             <span>
               {desktop ? 'Empieza un combate en Wakfu para comprobar la lectura.' : 'Introduce el daño base, tu dominio y la resistencia del objetivo.'}

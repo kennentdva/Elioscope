@@ -1,4 +1,5 @@
 import { aptitudesFromPoints, characteristicLines, clampPoints } from './characteristics-logic.ts';
+import { normalizeCraftBonuses } from './professions-logic.ts';
 import { normalizeEnchantments } from './enchantments-logic.ts';
 import {
   initialAptitudes,
@@ -249,6 +250,7 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       ? Object.fromEntries(Object.entries(data.inventoryTrades).filter(([, affectsInventory]) => typeof affectsInventory === 'boolean'))
       : undefined,
     jobLevels,
+    craftBonuses: normalizeCraftBonuses(data.craftBonuses),
     jobLevelUpsSeen: Array.isArray(data.jobLevelUpsSeen)
       ? data.jobLevelUpsSeen.filter((key): key is string => typeof key === 'string').slice(-50)
       : undefined,

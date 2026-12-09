@@ -212,6 +212,8 @@ export type OcrCapture = {
 export type Workspace = {
   inventoryTrades?: Record<string, boolean>;
   jobLevels?: Record<number, number>;
+  /** Craft XP bonuses (guild, Booster, Turbo Craft potion, other %). */
+  craftBonuses?: import('./professions-logic.ts').CraftBonuses;
   /** Job level ups from the log already added to `jobLevels` ("job|clock"), so none counts twice. */
   jobLevelUpsSeen?: string[];
   /** Unit prices the player set in Oficios (kamas), by item id. They win over Libro trades. */

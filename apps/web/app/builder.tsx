@@ -30,7 +30,7 @@ import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell'
 import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, learnRosters, nameSalida } from './journal-logic';
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import { RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
 import {
@@ -110,6 +110,7 @@ import { countEnchantedSlots, setEnchantmentCharacteristics, shardDefinitions, s
 import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
 import { GuidePanel } from './guide-panel';
+import { MobParade, SkinControls, useGameTheme, useMobsEnabled } from './wakfu-skin';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
@@ -279,6 +280,11 @@ export default function Builder() {
   const [price, setPrice] = useState('');
   const [recording, setRecording] = useState(false);
   const [palette, setPalette] = useState<Palette>('panel');
+  // The player's installed Wakfu theme (colours only) and the walking monsters.
+  const gameTheme = useGameTheme();
+  const [mobsOn, setMobsOn] = useMobsEnabled();
+  const shellTheme = gameTheme.chosen ? 'panel' : palette;
+  const shellStyle = gameTheme.chosen ? (gameTheme.vars as CSSProperties) : undefined;
   const [desktop, setDesktop] = useState(false);
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [nativeCombat, setNativeCombat] = useState<NativeCombatState | null>(null);
@@ -1296,7 +1302,7 @@ export default function Builder() {
 
   if (desktop && shellMode !== 'panel') {
     return (
-      <div className="shell-compact" data-theme={palette}>
+      <div className="shell-compact" data-theme={shellTheme} style={shellStyle}>
         {shellMode === 'orb' ? (
           <div className="orb-window">
             <Orb
@@ -1325,7 +1331,8 @@ export default function Builder() {
   const activeSection = shellSections.find(section => section.id === tab);
 
   return (
-    <div className={desktop ? 'app-shell framed' : 'app-shell'} data-theme={palette}>
+    <div className={desktop ? 'app-shell framed' : 'app-shell'} data-theme={shellTheme} data-game-theme={gameTheme.chosen ? 'on' : undefined} style={shellStyle}>
+      <MobParade enabled={mobsOn} />
       {!desktop && shellMode === 'menu' && (
         <RadialMenu
           floating
@@ -1367,8 +1374,9 @@ export default function Builder() {
               </button>
             ))}
           </nav>
-          <label className="theme-picker"><PaletteIcon size={17} /><span className="sr-only">Paleta</span>
-            <select aria-label="Paleta" value={palette} onChange={event => changePalette(event.target.value as Palette)}>
+          <SkinControls themes={gameTheme.themes} chosenId={gameTheme.chosen?.id ?? null} onTheme={gameTheme.choose} mobs={mobsOn} onMobs={setMobsOn} />
+          <label className="theme-picker" title={gameTheme.chosen ? 'Estás usando los colores de tu tema de Wakfu' : undefined}><PaletteIcon size={17} /><span className="sr-only">Paleta</span>
+            <select aria-label="Paleta" value={palette} disabled={Boolean(gameTheme.chosen)} onChange={event => changePalette(event.target.value as Palette)}>
               {Object.entries(palettes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
@@ -1856,6 +1864,8 @@ export default function Builder() {
             onStatus={setMessage}
             knownPrices={forgePrices}
             craftPrices={workspace.craftPrices}
+            craftBonuses={workspace.craftBonuses}
+            onSetCraftBonuses={bonuses => update(current => ({ ...current, craftBonuses: bonuses }))}
             onSetPrice={(itemId, kamas) => update(current => {
               const next = { ...current.craftPrices };
               if (kamas > 0) next[itemId] = kamas;
@@ -1919,6 +1929,7 @@ export default function Builder() {
         {tab === 'guide' && (
           <GuidePanel
             title={workspace.title}
+            sex={workspace.sex}
             inventory={workspace.inventory}
             knownPrices={forgePrices}
             craftPrices={workspace.craftPrices}

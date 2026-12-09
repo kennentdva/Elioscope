@@ -196,20 +196,47 @@ export function parseResourcePaste(
 
 export type XpBand = 'optimal' | 'reduced' | 'low' | 'locked';
 
+/**
+ * Since 1.94 a recipe gives full XP up to 20 levels above it, less after that and none from
+ * 30 levels above; recipes above the job level cannot be crafted. (Basic job recipes come every
+ * 15 levels: 1, 21, 36 … 231.)
+ */
+export const FULL_XP_SPAN = 20;
+export const NO_XP_SPAN = 30;
+
 export function classifyXpBand(jobLevel: number, recipeLevel: number): XpBand {
   const diff = jobLevel - recipeLevel;
   if (diff < 0) return 'locked';
-  if (diff <= 10) return 'optimal';
-  if (diff <= 20) return 'reduced';
+  if (diff <= FULL_XP_SPAN) return 'optimal';
+  if (diff < NO_XP_SPAN) return 'reduced';
   return 'low';
 }
 
 export const xpBandLabels: Record<XpBand, string> = {
-  optimal: 'XP óptima',
+  optimal: 'XP completa',
   reduced: 'XP reducida',
-  low: 'XP mínima',
+  low: 'Sin XP',
   locked: 'Bloqueada',
 };
+
+/** XP bonuses the player has (guild 0–20 %, Booster/VIP, Turbo Craft potion, any other %). */
+export type CraftBonuses = { guild: number; booster: boolean; potion: boolean; extra: number };
+export const NO_CRAFT_BONUSES: CraftBonuses = { guild: 0, booster: false, potion: false, extra: 0 };
+
+/** The bonuses multiply each other: guild ×(1+%), Booster ×1.5, Turbo Craft ×2, extra ×(1+%). */
+export function craftXpMultiplier(bonuses: CraftBonuses | undefined): number {
+  if (!bonuses) return 1;
+  const guild = Math.max(0, Math.min(20, bonuses.guild || 0));
+  const extra = Math.max(0, Math.min(500, bonuses.extra || 0));
+  return (1 + guild / 100) * (bonuses.booster ? 1.5 : 1) * (bonuses.potion ? 2 : 1) * (1 + extra / 100);
+}
+
+export function normalizeCraftBonuses(value: unknown): CraftBonuses | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const data = value as Record<string, unknown>;
+  const num = (raw: unknown, max: number) => (typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(max, raw)) : 0);
+  return { guild: num(data.guild, 20), booster: data.booster === true, potion: data.potion === true, extra: num(data.extra, 500) };
+}
 
 const xpBandRank: Record<XpBand, number> = {
   optimal: 3,
@@ -543,7 +570,7 @@ export function recommendLevelingRoute(
 
   const start = Math.max(1, Math.min(245, Math.floor(currentLevel)));
   const end = Math.max(start, Math.min(245, Math.floor(targetLevel)));
-  const minRecipeLevel = Math.max(1, start - 10);
+  const minRecipeLevel = Math.max(1, start - FULL_XP_SPAN);
 
   const itemMap = new Map(index.items.map(item => [item.id, item]));
   const depths = computeRecipeDepths(index.recipes);
@@ -580,7 +607,7 @@ export function recommendLevelingRoute(
   const brackets: LevelingBracket[] = [];
   for (let from = start; from <= end; from += bracketSize) {
     const to = Math.min(end, from + bracketSize - 1);
-    const windowLow = Math.max(1, from - 10);
+    const windowLow = Math.max(1, from - FULL_XP_SPAN);
     const inBracket = candidates
       .filter(entry => entry.recipe.level >= windowLow && entry.recipe.level <= to)
       .sort(comparator)

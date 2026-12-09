@@ -16,6 +16,7 @@ pub mod saved_fights;
 pub mod settings;
 pub mod source;
 pub mod turn_tracker;
+pub mod wakfu_theme;
 
 use serde::Serialize;
 use serde_json::{Value, json};

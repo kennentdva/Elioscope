@@ -184,7 +184,7 @@ export function MarketPanel({
 
   return (
     <div className="section-stack">
-      <div className="stats-grid market-stats">
+      <div className="stat-strip">
         <Stat icon={<Coins size={15} />} label="Compras totales" value={currency(totals.purchaseKamas)} detail="Libro local completo" />
         <Stat icon={<Receipt size={15} />} label="Gasto del conjunto" value={currency(totals.setSpent)} detail={buildTitle || 'Conjunto sin nombre'} />
         <Stat icon={<TrendingUp size={15} />} label="Ventas confirmadas" value={currency(totals.salesKamas)} detail={formatCount(totals.saleUnits, 'unidad vendida', 'unidades vendidas')} />

@@ -1879,3 +1879,198 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .job-pick small { position: absolute; right: 1px; bottom: 0; font-size: .62rem; font-weight: 700; line-height: 1; padding: 1px 3px; border-radius: 4px; background: rgba(0,0,0,.7); }
 .farm-name { display: inline-flex; align-items: center; gap: 6px; }
 .item-source-recipe p { display: flex; align-items: center; gap: 6px; }
+
+/* ── Franja de cifras compacta (Oficios, Libro): una línea por cifra en vez de tarjetas de 96 px ── */
+.stat-strip {
+  display: flex; flex-wrap: wrap; gap: 0; overflow: hidden;
+  background: var(--surface); border: 2px solid var(--outline, #000); border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 0 4px 12px rgba(0, 0, 0, .3);
+}
+.stat-strip .stat {
+  flex: 1 1 170px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 8px;
+  padding: 7px 12px; background: none; border: 0; border-radius: 0; border-right: 1px solid var(--line);
+}
+.stat-strip .stat:last-child { border-right: 0; }
+.stat-strip .stat-label { grid-column: 1 / -1; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.stat-strip .stat-label svg { width: 12px; height: 12px; }
+.stat-strip .stat strong { margin: 0; font-size: 1.05rem; line-height: 1.3; }
+.stat-strip .stat small { margin: 0; align-self: center; font-size: .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Oficios con el aspecto de panel del Constructor (borde negro, cabecera con degradado) ── */
+.professions-view { gap: 12px; }
+.professions-view .professions-columns { gap: 12px; }
+.professions-view .professions-sidebar { gap: 12px; }
+.professions-view > .columns .panel {
+  border: 2px solid var(--outline, #000); border-radius: 10px; overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 0 6px 18px rgba(0, 0, 0, .35);
+}
+.professions-view .panel > .section-heading {
+  padding: 6px 10px 7px; border-bottom: 2px solid var(--outline, #000);
+  background: linear-gradient(180deg, var(--head-a, var(--raised)), var(--head-b, var(--surface)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.professions-view .panel > .section-heading h2 {
+  font-size: 1rem; color: var(--cream, var(--text));
+  text-shadow: 0 1px 0 var(--outline, #000), 0 0 2px var(--outline, #000);
+}
+.professions-view .panel > .section-heading h2 svg { width: 16px; height: 16px; }
+.professions-view .panel > .section-heading p { margin-top: 1px; font-size: .72rem; }
+.professions-view .panel > .section-heading .button { padding: 3px 9px; font-size: .74rem; }
+.professions-view .job-levels-group { padding: 8px 10px 0; }
+.professions-view .job-levels-group:last-child { padding-bottom: 10px; }
+.professions-view .job-levels-group + .job-levels-group { margin-top: 0; }
+.professions-view .job-levels-group h3 { font-family: var(--title); font-size: .78rem; color: var(--gold, #e8c36a); }
+.professions-view .job-levels-grid { margin-top: 4px; gap: 4px; }
+.professions-view .job-level-row { padding: 2px 4px 2px 5px; grid-template-columns: minmax(0, 1fr) 46px; }
+.professions-view .job-level-row input { padding: 2px 5px; font-size: .78rem; }
+.professions-view .job-name-btn { font-size: .78rem; gap: 5px; }
+.professions-view .job-name-btn .job-icon { width: 20px; height: 20px; }
+.professions-view .subtabs { padding: 4px 6px 0; }
+.professions-view .prof-filters { padding: 8px 10px 0; gap: 6px 12px; }
+.professions-view .prof-filters .field { min-width: 0; flex: 1 1 100%; }
+.professions-view .check-row { font-size: .78rem; }
+.professions-view .section-stack { gap: 8px; }
+.professions-view .result-item { padding: 6px 10px; }
+.professions-view .result-item small { font-size: .72rem; }
+.professions-view .combat-subsection { padding: 8px 10px 4px; }
+.professions-view .resource-add-row { padding: 0 10px; }
+.professions-view .callout { margin: 0 10px 8px; }
+.professions-view p.empty { margin: 6px 10px 10px; padding: 0; font-size: .8rem; color: var(--muted); }
+.with-icon { display: inline-flex; align-items: center; gap: 7px; }
+.with-icon .item-picture { flex: none; border-radius: 6px; background: rgba(0, 0, 0, .3); }
+.professions-view .job-pick { min-width: 32px; height: 32px; padding: 2px; }
+.professions-view .job-pick .job-icon { width: 24px; height: 24px; }
+
+/* Bonos de XP */
+.craft-bonus-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; font-size: .78rem; }
+.craft-bonus { display: inline-flex; align-items: center; gap: 5px; }
+.craft-bonus span { color: var(--muted); }
+.craft-bonus select, .craft-bonus input[type=number] { padding: 2px 5px; font-size: .78rem; width: auto; }
+.craft-bonus input[type=number] { width: 52px; text-align: right; }
+.craft-bonus small { color: var(--muted); }
+.craft-bonus-total { margin-left: auto; font-family: var(--mono); color: var(--gold, #e8c36a); }
+
+/* Lista de compra con casillas */
+.shop-row { cursor: pointer; justify-content: flex-start; }
+.shop-row > div { flex: 1; min-width: 0; }
+.shop-row input[type=checkbox] { flex: none; width: 16px; height: 16px; }
+.shop-row.got { opacity: .5; }
+.shop-row.got strong { text-decoration: line-through; }
+.result-item strong.with-icon, .with-icon { display: flex; align-items: center; gap: 7px; }
+
+/* ── Guía como libro del juego: pergamino a dos páginas con marco metálico y engranajes ──
+   Dibujado con CSS/SVG propios; solo la idea viene del libro de Wakfu. */
+.wk-book {
+  --parch-a: #f3e7c4; --parch-b: #e7d6a6; --parch-edge: #cdb67e; --ink-strong: #3d2f1c; --ink-soft: #6a5638;
+  --metal-a: #a9e3f0; --metal-b: #3d8fae; --metal-c: #17485e;
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; max-width: 1080px; margin: 6px auto 0;
+  padding: 16px; border-radius: 14px;
+  background: linear-gradient(135deg, var(--metal-a), var(--metal-b) 38%, var(--metal-c) 70%, var(--metal-b));
+  box-shadow: 0 0 0 2px #0b2430, inset 0 0 0 2px rgba(255, 255, 255, .35), 0 14px 34px rgba(0, 0, 0, .5);
+}
+.wk-page {
+  position: relative; min-height: 460px; padding: 26px 30px 22px; color: var(--ink-strong); overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(122, 92, 40, .16)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke='%23b99a5c' stroke-opacity='.09' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M10 200c40-10 50-60 30-90s10-70 50-60 40 50 20 70-10 60 40 60'/%3E%3Cpath d='M150 20c-20 30 10 50 30 40s30 20 10 40'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(180deg, var(--parch-a), var(--parch-b));
+  box-shadow: inset 0 0 0 1px var(--parch-edge);
+  font-family: var(--title);
+}
+.wk-page-left { border-radius: 6px 0 0 6px; box-shadow: inset -18px 0 22px -16px rgba(90, 64, 24, .45), inset 0 0 0 1px var(--parch-edge); }
+.wk-page-right { border-radius: 0 6px 6px 0; box-shadow: inset 18px 0 22px -16px rgba(90, 64, 24, .45), inset 0 0 0 1px var(--parch-edge); display: flex; flex-direction: column; }
+.wk-book-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid rgba(106, 86, 56, .35); }
+.wk-book-head h2 { margin: 0; color: var(--ink-strong); font-size: 1.35rem; text-shadow: none; }
+.wk-book-head p { margin: 2px 0 0; color: var(--ink-soft); font: 500 .84rem var(--body); }
+.wk-book-head .breed-icon, .wk-book-head img { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
+.wk-quest-group { margin-top: 12px; }
+.wk-quest-group h3 { margin: 0 0 6px; font-size: .9rem; color: #8a5a1c; letter-spacing: .02em; }
+.wk-quest-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wk-quest {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-strong); text-align: left; font: 600 .92rem var(--body);
+}
+.wk-quest:hover { background: rgba(140, 108, 52, .12); }
+.wk-quest[aria-pressed='true'] { background: rgba(140, 108, 52, .22); box-shadow: inset 3px 0 0 #8a5a1c; }
+.wk-quest-mark {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font: 800 .8rem var(--display); color: #3a2506; background: radial-gradient(circle at 35% 30%, #ffe9a6, #e0a93a 70%, #9a6a1c);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .3);
+}
+.wk-quest-mark[data-priority='2'] { background: radial-gradient(circle at 35% 30%, #d9f5ff, #6cc3df 70%, #2b7290); color: #0c2f3d; }
+.wk-quest-mark[data-priority='3'] { background: radial-gradient(circle at 35% 30%, #f1ede2, #b9ae95 70%, #7c7058); }
+.wk-ink-note { color: var(--ink-soft); font: italic .9rem var(--title); }
+.wk-quest-detail { flex: 1; }
+.wk-quest-kind { margin: 0; color: #8a5a1c; font-size: .82rem; letter-spacing: .03em; }
+.wk-quest-detail h3 { margin: 4px 0 14px; font-size: 1.45rem; line-height: 1.2; color: var(--ink-strong); display: flex; align-items: center; gap: 8px; }
+.wk-objective { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; background: rgba(255, 250, 230, .45); box-shadow: inset 0 0 0 1px rgba(106, 86, 56, .25); }
+.wk-objective p { margin: 0; font: 500 .95rem/1.45 var(--body); color: #4a3b25; }
+.wk-check { flex: none; width: 16px; height: 16px; margin-top: 3px; border-radius: 3px; border: 2px solid #8a5a1c; background: rgba(255, 255, 255, .5); }
+.wk-book-button {
+  margin-top: 16px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 8px;
+  border: 1px solid #6e4a12; color: #2c1d06; font: 700 .9rem var(--body);
+  background: linear-gradient(180deg, #fff1c4, #e9c46e 55%, #c9973c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 2px 0 #6e4a12;
+}
+.wk-book-button:hover { filter: brightness(1.06); }
+.wk-book-button:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 0 #6e4a12; }
+.wk-page-foot { display: flex; align-items: flex-end; gap: 12px; margin-top: 18px; }
+.wk-page-foot p { margin: 0; color: var(--ink-soft); font: italic .78rem var(--title); }
+.wk-corner { position: absolute; width: 58px; height: 58px; z-index: 2; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+.wk-corner svg { width: 100%; height: 100%; }
+.wk-corner-tl { left: -6px; top: -6px; }
+.wk-corner-tr { right: -6px; top: -6px; transform: scaleX(-1); }
+.wk-corner-bl { left: -6px; bottom: -6px; transform: scaleY(-1); }
+.wk-corner-br { right: -6px; bottom: -6px; transform: scale(-1, -1); }
+.wk-corner-plate { fill: #cfeff7; stroke: #1c5a72; stroke-width: 2; }
+.wk-corner-cog { fill: #7fc8e0; stroke: #1c5a72; stroke-width: 1.5; }
+.wk-corner-cog .wk-corner-hole { fill: #1c5a72; }
+@media (max-width: 760px) { .wk-book { grid-template-columns: 1fr; } .wk-page-left, .wk-page-right { border-radius: 6px; } }
+
+/* ── Mobs: renders del juego (CDN comunitario) animados con CSS; solo decoración ── */
+.mob-parade { position: fixed; left: 0; right: 0; bottom: 4px; height: 70px; pointer-events: none; z-index: 30; overflow: hidden; }
+.mob-walker { position: absolute; bottom: 0; left: 0; animation: mob-walk 16s linear forwards; }
+.mob-walker.leftward { animation-name: mob-walk-left; }
+.mob-walker.leftward img { transform: scaleX(-1); }
+.mob-hop { display: block; animation: mob-hop .55s ease-in-out infinite alternate; filter: drop-shadow(0 4px 3px rgba(0, 0, 0, .45)); }
+.mob-buddies { display: inline-flex; align-items: flex-end; gap: 2px; flex: none; }
+.mob-bob { animation: mob-bob 1.6s ease-in-out infinite; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, .35)); transform-origin: 50% 100%; }
+.mob-bob-1 { animation-delay: -.5s; animation-duration: 1.9s; }
+.mob-bob-2 { animation-delay: -1s; animation-duration: 1.4s; }
+@keyframes mob-walk { from { transform: translateX(-80px); } to { transform: translateX(calc(100vw + 80px)); } }
+@keyframes mob-walk-left { from { transform: translateX(calc(100vw + 80px)); } to { transform: translateX(-80px); } }
+@keyframes mob-hop { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-10px) rotate(3deg); } }
+@keyframes mob-bob { 0%, 100% { transform: translateY(0) scale(1, 1); } 45% { transform: translateY(-8px) scale(.96, 1.04); } 55% { transform: translateY(-8px) scale(.96, 1.04); } 90% { transform: translateY(0) scale(1.06, .94); } }
+@media (prefers-reduced-motion: reduce) {
+  .mob-parade { display: none; }
+  .mob-bob, .mob-hop { animation: none; }
+}
+.mob-toggle img { display: block; opacity: .45; filter: grayscale(1); transition: opacity .15s, filter .15s; }
+.mob-toggle.on img { opacity: 1; filter: none; }
+.game-theme-picker select { max-width: 210px; }
+/* Con un tema del juego activo, las filas alternas usan sus colores. */
+.app-shell[data-game-theme='on'] .result-item:nth-child(even) { background: var(--row-alt); }
+.dj-empty .mob-buddies, .empty-mobs { display: flex; justify-content: center; margin-bottom: 6px; }
+
+/* ── Ventanas al estilo del juego en toda la app (paleta Panel o tema del juego):
+   borde negro de 2 px, brillo interior y cabecera con degradado, como el Constructor ── */
+.app-shell[data-theme='panel'] .panel {
+  border: 2px solid var(--outline, #000); border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 0 6px 18px rgba(0, 0, 0, .35);
+}
+.app-shell[data-theme='panel'] .panel > .section-heading:first-child {
+  padding: 6px 10px 7px; border-bottom: 2px solid var(--outline, #000); border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, var(--head-a, var(--raised)), var(--head-b, var(--surface)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.app-shell[data-theme='panel'] .panel > .section-heading:first-child h2 {
+  font-size: 1rem; color: var(--cream, var(--text)); text-shadow: 0 1px 0 var(--outline, #000), 0 0 2px var(--outline, #000);
+}
+.app-shell[data-theme='panel'] .panel > .section-heading:first-child p { margin-top: 1px; font-size: .72rem; color: color-mix(in srgb, var(--cream, #fff) 75%, transparent); }
+/* Estados vacíos: una línea con sus mobs, no un cuadro gigante. */
+.dj-empty { padding: 18px 16px; }
+.rc-empty { gap: 8px; }
+/* Retrato del personaje en el libro, como un medallón con borde dorado. */
+.wk-portrait { flex: none; display: grid; place-items: center; width: 70px; height: 70px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #5b4a2e, #2a2014); box-shadow: 0 0 0 3px #c9973c, 0 0 0 5px #5a3d10, 0 3px 6px rgba(0, 0, 0, .4); }
+.wk-portrait img { width: 64px; height: 64px; object-fit: cover; }

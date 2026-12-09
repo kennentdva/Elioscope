@@ -2,7 +2,7 @@
 
 Claude, Codex, Gemini y otras IA leen este archivo antes de trabajar. Si un cambio choca con algo de aquí, **para y pregunta al dueño**. No lo rodees.
 
-`CORE.md` describe la estructura y los comandos de datos. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
+`CORE.md` describe la estructura y los comandos de datos. **Trabajo pendiente acordado:** `docs/plan-personajes.md` (el personaje en el centro de la app); léelo antes de seguir. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
 
 ## 1. Reglas que no se negocian
 
@@ -75,6 +75,7 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | `combat-*.ts(x)` | Pestaña Combate y puente con Tauri (`getTauriBridge`). |
 | `guide-logic.ts`, `guide-panel.tsx` | Guía «¿Qué hago ahora?»: pasos siguientes a partir de la build, el inventario y el diario. Solo usa datos que la app ya tiene; no inventa mazmorras ni niveles del juego. |
 | `farm-session*.ts(x)`, `combat/farm_session.rs` | Sesión de farmeo (kamas, XP de personaje y oficio, recolección) y su vista en el HUD. |
+| `wakfu-skin*.ts(x)`, `combat/wakfu_theme.rs` | Aspecto de Wakfu: colores del tema de interfaz que el jugador tiene instalado (solo se leen sus colores) y los mobs animados con CSS. Las imágenes de mobs se cargan del CDN comunitario, nunca se empaquetan. |
 | `combat-history*.ts(x)` | Diario › Historial (gráfico por personaje) y la cuadrícula «Hechizo × turno» de Combate. |
 
 ## 4. Trampas conocidas (no las «arregles» sin entenderlas)
