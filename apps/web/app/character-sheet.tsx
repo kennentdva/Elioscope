@@ -1,6 +1,6 @@
 'use client';
 
-import { masteryScenarios, totalMastery, type CharacterSheet } from './character-sheet-logic';
+import { masteryScenarios, signedAmount, totalMastery, type CharacterSheet } from './character-sheet-logic';
 import { fmt } from './builder-logic';
 import { WakfuCharacteristicIcon, WakfuElementIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
 
@@ -103,7 +103,7 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
           {masteryScenarios(sheet).map(part => (
             <li key={part.key}>
               <WakfuCharacteristicIcon code={part.icon} size={13} /> <span>{part.label}</span>
-              <b>{part.add ? `+${fmt(part.add)}` : '0'}</b>
+              <b>{signedAmount(part.add, fmt)}</b>
               <small title="Dominio con el que pega un golpe en este caso">= {fmt(part.total)}</small>
             </li>
           ))}

@@ -5,6 +5,9 @@ import {
   appendBreaks,
   appendDevotion,
   appendFights,
+  learnRosters,
+  lootKind,
+  matchRoster,
   breakSessions,
   clearHistory,
   knownLevels,
@@ -366,4 +369,59 @@ test('Given a failed reto with the turn recorded, then the Diario says whose tur
   assert.match(challengeMoment({ name: 'Nómada', passed: false, turnOf: 'Belicron', spell: 'Aquilón', allyTurn: true }) ?? '', /turno de Belicron, tras lanzar Aquilón/);
   assert.equal(challengeMoment({ name: 'Arquero', passed: true }), null);
   assert.equal(challengeMoment({ name: 'Viejo', passed: false }), null, 'older fights without the turn');
+});
+
+test('Given the badge missed the dungeon, when the boss chest arrives after the fight, then the salida is that dungeon by name', () => {
+  // Real case (Riktus de Élite): the entry exists before the chest shows up in the loot.
+  const before = appendFights([], [fight(1, 0, 4, ['Elitespada'], outside), fight(2, 6, 30, ['Riktus Enmascarado'], outside)], undefined);
+  assert.equal(groupSalidas(before)[0].inDungeon, false);
+  const boss = fight(2, 6, 30, ['Riktus Enmascarado'], { dungeon: { inDungeon: true, stasis: null, name: 'Riktus de Élite' } });
+  const after = appendFights(before, [fight(1, 0, 4, ['Elitespada'], outside), boss], undefined);
+  const salidas = groupSalidas(after);
+  assert.equal(salidas.length, 1);
+  assert.equal(salidas[0].inDungeon, true);
+  assert.equal(salidas[0].name, 'Riktus de Élite');
+});
+
+test('Given a boss chest, then only close victories before it are claimed, and only once', () => {
+  const chest = { dungeon: { inDungeon: true, stasis: null, name: 'Riktus de Élite' } };
+  const fights = [
+    fight(1, 0, 4, ['Jalató'], outside), // farming 40 minutes earlier: stays outside
+    fight(2, 44, 4, ['Elitiro'], { ...outside, victory: false }), // a defeat ends the claim
+    fight(3, 52, 4, ['Elitespada'], outside),
+    fight(4, 62, 30, ['Riktus Enmascarado'], chest),
+  ];
+  const journal = appendFights([], fights, undefined);
+  const byEnemy = (name: string) => journal.find(entry => entry.enemies?.some(enemy => enemy.name === name));
+  assert.equal(byEnemy('Elitespada')?.in_dungeon, true);
+  assert.equal(byEnemy('Elitespada')?.dungeon, 'Riktus de Élite');
+  assert.equal(byEnemy('Elitiro')?.in_dungeon, false);
+  assert.equal(byEnemy('Jalató')?.in_dungeon, false);
+  // Nothing left to change: the Diario must not save in a loop.
+  assert.equal(appendFights(journal, fights, undefined), journal);
+});
+
+test('Given a dungeon learned from its chest, when a later run brings no chest (account limit), then its monsters still name it', () => {
+  const chest = { dungeon: { inDungeon: true, stasis: null, name: 'Riktus de Élite' } };
+  const first = appendFights([], [fight(1, 0, 30, ['Riktus Enmascarado', 'Elitespada', 'Elitiro'], chest)], undefined);
+  const learning = learnRosters(first, undefined);
+  assert.deepEqual(learning?.rosters?.['Riktus de Élite']?.sort(), ['Elitespada', 'Elitiro', 'Riktus Enmascarado']);
+  assert.equal(learnRosters(first, learning), learning, 'nothing new, same object');
+  // Next week: no chest and the badge read "outside" again.
+  const later = appendFights(first, [fight(1, 0, 30, ['Riktus Enmascarado', 'Elitespada', 'Elitiro'], chest),
+    fight(2, 2000, 6, ['Elitespada', 'Elitiro'], outside), fight(3, 2008, 30, ['Riktus Enmascarado', 'Elitespada'], outside)], learning);
+  const runs = groupSalidas(later).filter(salida => salida.start >= T0 + 2000 * MIN);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].inDungeon, true);
+  assert.equal(runs[0].name, 'Riktus de Élite');
+  // A field fight with one shared monster among others is not the dungeon.
+  assert.equal(matchRoster(['Elitiro', 'Jalató', 'Pío'], learning?.rosters), null);
+});
+
+test('loot without a published icon gets a kind for its generic icon', () => {
+  assert.equal(lootKind('Ficha exquisita'), 'token');
+  assert.equal(lootKind('Cofre de la Mazmorra Riktus de Élite'), 'chest');
+  assert.equal(lootKind('Esquirlas'), 'shard');
+  assert.equal(lootKind('Esquirla de sílex'), null, 'a named resource has its own icon');
+  assert.equal(lootKind('Aliento de bandolero'), null);
 });

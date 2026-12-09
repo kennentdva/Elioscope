@@ -198,6 +198,7 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     savedProposal: normalizeSetProposal(data.savedProposal),
     job,
     ...(Array.isArray(data.roles) ? { roles: playRoles.filter(role => (data.roles as unknown[]).includes(role)) } : {}),
+    ...(data.sex === 0 || data.sex === 1 ? { sex: data.sex } : {}),
     deck: normalizeBuildDeck(data.deck, job),
     elements: normalizeBuildElements(data.elements),
     points,
@@ -250,6 +251,9 @@ export function normalizeWorkspace(raw: unknown): Workspace {
     jobLevels,
     activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
     savedBuilds,
+    hiddenBuilds: Array.isArray(data.hiddenBuilds)
+      ? data.hiddenBuilds.filter((id): id is string => typeof id === 'string').slice(-500)
+      : undefined,
     ledgerScope: validLedgerScope(data.ledgerScope) ? data.ledgerScope : undefined,
     inventory,
     records,
@@ -283,17 +287,50 @@ function normalizeJournalLearning(raw: unknown): JournalLearning | undefined {
       return Number.isInteger(v?.level) && (v.level as number) >= 1 && (v.level as number) <= 300 && Number.isFinite(v?.at);
     }))
     : undefined;
-  return { enemies: enemies as Record<string, string>, stasis: stasis as Record<string, number>, ignored, ...(levels ? { levels: levels as JournalLearning['levels'] } : {}) };
+  // Dungeon monsters learned from boss chests; dropping them would forget every dungeon on reload.
+  const rosters = source.rosters && typeof source.rosters === 'object'
+    ? Object.fromEntries(Object.entries(source.rosters)
+      .filter(([dungeon, names]) => dungeon.trim() && Array.isArray(names))
+      .map(([dungeon, names]) => [dungeon, (names as unknown[]).filter((name): name is string => typeof name === 'string').slice(-40)]))
+    : undefined;
+  return {
+    enemies: enemies as Record<string, string>, stasis: stasis as Record<string, number>, ignored,
+    ...(levels ? { levels: levels as JournalLearning['levels'] } : {}),
+    ...(rosters ? { rosters } : {}),
+  };
 }
 
 export function listBuilds(workspace: Workspace) {
   const current = workspace.activeBuildId ?? legacyBuildId;
   const builds = new Map(Object.entries(workspace.savedBuilds ?? {}).map(([id, plan]) => [id, plan.title]));
   builds.set(current, workspace.title);
+  const hidden = new Set(workspace.hiddenBuilds ?? []);
   for (const record of workspace.records) {
-    if (record.kind === 'set_purchase' && !builds.has(record.set_id)) builds.set(record.set_id, record.set_id);
+    if (record.kind === 'set_purchase' && !builds.has(record.set_id) && !hidden.has(record.set_id)) builds.set(record.set_id, record.set_id);
   }
   return [...builds].map(([id, title]) => ({ id, title: title.trim() || 'Conjunto sin nombre' }));
+}
+
+/**
+ * Deletes a build. If it is the open one, the next build opens instead; the last build cannot
+ * go (there is always one to work on). Libro purchases keep their records; the build only
+ * stops being listed. Returns null when it cannot be deleted.
+ */
+export function deleteBuild(workspace: Workspace, id: string): Workspace | null {
+  const active = workspace.activeBuildId ?? legacyBuildId;
+  const hiddenBuilds = [...new Set([...(workspace.hiddenBuilds ?? []), id])].slice(-500);
+  if (id !== active) {
+    if (!workspace.savedBuilds || !Object.hasOwn(workspace.savedBuilds, id)) return null;
+    const savedBuilds = { ...workspace.savedBuilds };
+    delete savedBuilds[id];
+    return { ...workspace, savedBuilds, hiddenBuilds };
+  }
+  const next = Object.keys(workspace.savedBuilds ?? {})[0];
+  if (!next) return null;
+  const savedBuilds = { ...workspace.savedBuilds };
+  const plan = savedBuilds[next];
+  delete savedBuilds[next];
+  return { ...workspace, ...plan, roles: plan.roles, activeBuildId: next, savedBuilds, hiddenBuilds };
 }
 
 export function openBuild(workspace: Workspace, id: string, newTitle?: string): Workspace {

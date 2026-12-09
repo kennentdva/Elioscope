@@ -4,11 +4,13 @@ import { ArrowUp, BarChart3, BookOpen, Castle, Check, ChevronDown, Clock, Downlo
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { BreakEntry, DevotionEntry, DungeonEntry, JournalLearning } from './builder-data';
 import { createDungeonEntry } from './builder-logic';
-import { challengeMoment, breakSessions, dungeonStats, estimateSalidaNetKamas, formatTurnPace, groupSalidas, historyRanges, knownLevels, levelForecast, levelProgress, levelSizes, type BreakSession, type HistoryRange, type Salida, type SalidaAlly } from './journal-logic';
+import { challengeMoment, breakSessions, dungeonStats, estimateSalidaNetKamas, formatTurnPace, groupSalidas, historyRanges, knownLevels, levelForecast, levelProgress, levelSizes, lootKind, type BreakSession, type HistoryRange, type Salida, type SalidaAlly } from './journal-logic';
+import { LootFallbackIcon } from './wakfu-icons';
 
 /** Breaking done up to this long after a salida counts as "after this salida". */
 const BREAK_AFTER_MS = 20 * 60 * 1000;
 import { EliaCube } from './orb-shell';
+import { CombatHistory } from './combat-history';
 
 const num = new Intl.NumberFormat('es-CO');
 const compact = new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
@@ -18,7 +20,9 @@ const timeFormat = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '
 function Thumb({ src, name, size = 30 }: { src?: string | null; name: string; size?: number }) {
   const [broken, setBroken] = useState(false);
   if (!src || broken) {
-    return <span className="dj-thumb dj-thumb-ini" style={{ width: size, height: size }}>{name.slice(0, 1)}</span>;
+    return <span className="dj-thumb dj-thumb-ini" style={{ width: size, height: size }}>
+      {lootKind(name) ? <LootFallbackIcon name={name} size={size} /> : name.slice(0, 1)}
+    </span>;
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -77,7 +81,7 @@ export function DungeonJournal({
   rows?: () => Promise<{ startedAt: number; bytes: number }[]>;
   onClear?: (range: HistoryRange, what: ClearChoice) => Promise<string>;
 }) {
-  const [view, setView] = useState<'salidas' | 'dungeons' | 'breaks'>('salidas');
+  const [view, setView] = useState<'salidas' | 'dungeons' | 'history' | 'breaks'>('salidas');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showLoose, setShowLoose] = useState(false);
@@ -126,6 +130,9 @@ export function DungeonJournal({
           <button type="button" role="tab" aria-selected={view === 'dungeons'} className={view === 'dungeons' ? 'on' : ''} onClick={() => setView('dungeons')}>
             Mazmorras
           </button>
+          <button type="button" role="tab" aria-selected={view === 'history'} className={view === 'history' ? 'on' : ''} onClick={() => setView('history')}>
+            Historial
+          </button>
           <button type="button" role="tab" aria-selected={view === 'breaks'} className={view === 'breaks' ? 'on' : ''} onClick={() => setView('breaks')}>
             Rotura
           </button>
@@ -156,6 +163,8 @@ export function DungeonJournal({
 
       {view === 'breaks' ? (
         <BreakView breaks={breaks} />
+      ) : view === 'history' ? (
+        <CombatHistory entries={entries} />
       ) : salidas.length === 0 ? (
         <div className="dj-empty">
           <EliaCube size={54} />

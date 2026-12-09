@@ -44,15 +44,16 @@ import {
   type NativeFight,
   type NativeFighter,
 } from './combat-native';
-import { BREED_NAMES, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
+import { BREED_NAMES, LootFallbackIcon, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
 import { shareRecapImage } from './recap-image';
+import { spellTurnMatrix } from './combat-history-logic';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
 type MeterMetric = 'damage' | 'healing' | 'armor' | 'taken';
 const ELEMENT_ES: Record<string, string> = { fire: 'Fuego', water: 'Agua', earth: 'Tierra', air: 'Aire' };
 
-type FighterDetailTab = 'spells' | 'turns' | 'effects';
+type FighterDetailTab = 'spells' | 'turns' | 'grid' | 'effects';
 
 const ELEMENT_COLORS: Record<string, string> = {
   fire: 'var(--el-fire)',
@@ -1566,6 +1567,13 @@ export function CombatAnalyzer({
                           </button>
                           <button
                             type="button"
+                            className={`rc-seg ${fighterTab === 'grid' ? 'on' : ''}`}
+                            onClick={() => setFighterTab('grid')}
+                          >
+                            Hechizo × turno
+                          </button>
+                          <button
+                            type="button"
                             className={`rc-seg ${fighterTab === 'effects' ? 'on' : ''}`}
                             onClick={() => setFighterTab('effects')}
                           >
@@ -1629,6 +1637,8 @@ export function CombatAnalyzer({
                               );
                             })}
                           </div>
+                        ) : fighterTab === 'grid' ? (
+                          <SpellTurnGrid fighter={fighter} />
                         ) : fighterTab === 'turns' ? (
                           <div className="rc-turn-list">
                             {fighter.turns.map((turn, tIdx) => {
@@ -1749,7 +1759,7 @@ export function CombatAnalyzer({
                         return (
                           <li key={item.name}>
                             <span className="rc-loot-item">
-                              {item.icon && <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" />}
+                              {item.icon ? <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" /> : <LootFallbackIcon name={item.name} size={20} />}
                               <span>{item.name}</span>
                             </span>
                             <span className="rc-loot-right">
@@ -1767,6 +1777,47 @@ export function CombatAnalyzer({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Damage of each spell in each turn: rows are spells (most damage first), columns are turns.
+ * One hue, darker = more damage; the turn where each spell hit hardest is outlined.
+ */
+function SpellTurnGrid({ fighter }: { fighter: NativeFighter }) {
+  const matrix = useMemo(() => spellTurnMatrix(fighter), [fighter]);
+  if (!matrix.rows.length) return <p className="rc-note">Sin daño por hechizo en este combate.</p>;
+  const shade = (value: number) => value > 0 ? `color-mix(in srgb, var(--value, var(--accent)) ${Math.round(12 + 70 * value / matrix.max)}%, transparent)` : undefined;
+  return (
+    <div className="rc-grid-wrap">
+      <table className="rc-spell-grid">
+        <caption>Daño de cada hechizo por turno. Recuadro: el turno en que más pegó.</caption>
+        <thead>
+          <tr><th scope="col">Hechizo</th>{matrix.perTurnTotal.map((_, index) => <th key={index} scope="col">T{index + 1}</th>)}<th scope="col">Total</th></tr>
+        </thead>
+        <tbody>
+          {matrix.rows.map(row => (
+            <tr key={row.name}>
+              <th scope="row">
+                {row.icon && <img src={row.icon} alt="" width={18} height={18} referrerPolicy="no-referrer" loading="lazy" />}
+                <span>{row.name}</span>
+              </th>
+              {row.perTurn.map((value, index) => (
+                <td key={index} data-best={index === row.bestTurn || undefined} style={{ background: shade(value) }}
+                  title={value > 0 ? `${row.name} · turno ${index + 1}: ${fmt(value)}` : `${row.name} · turno ${index + 1}: sin daño`}>
+                  {value > 0 ? fmt(value) : ''}
+                </td>
+              ))}
+              <td className="rc-grid-total">{fmt(row.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">Turno</th>{matrix.perTurnTotal.map((value, index) => <td key={index}>{fmt(value)}</td>)}
+            <td className="rc-grid-total">{fmt(matrix.perTurnTotal.reduce((sum, value) => sum + value, 0))}</td></tr>
+        </tfoot>
+      </table>
     </div>
   );
 }

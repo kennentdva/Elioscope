@@ -29,6 +29,12 @@ export function totalMastery(sheet: Pick<CharacterSheet, 'mastery' | 'values'>):
     + (v.mastery_rear ?? 0) + (v.mastery_berserk ?? 0);
 }
 
+/** "+320", "−120" or "0": a piece can lower a mastery, and "+-120" read as a typo. */
+export function signedAmount(value: number, format: (n: number) => string = String): string {
+  if (value === 0) return '0';
+  return value > 0 ? `+${format(value)}` : `−${format(-value)}`;
+}
+
 /** Where the total comes from, scenario by scenario: what a hit actually adds in each case. */
 export function masteryScenarios(sheet: Pick<CharacterSheet, 'mastery' | 'values'>) {
   const v = sheet.values;

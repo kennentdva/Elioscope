@@ -252,8 +252,15 @@ pub fn spawn_orb_follow(app: AppHandle) {
     std::thread::spawn(move || {
         let mut wakfu_open = crate::combat::log_reader::wakfu_running();
         let mut checked = std::time::Instant::now();
+        let mut hud_checked = std::time::Instant::now();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(400));
+            // The HUD is on but its window is missing (it failed to open at startup):
+            // open it here instead of waiting for a settings change.
+            if hud_checked.elapsed() > std::time::Duration::from_secs(3) {
+                hud_checked = std::time::Instant::now();
+                ensure_hud(&app);
+            }
             let Some(window) = app.get_webview_window("main") else { continue };
             let mode = app.state::<ShellState>().mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
             if mode != "orb" {
@@ -268,5 +275,22 @@ pub fn spawn_orb_follow(app: AppHandle) {
                 || foreground::wakfu_or_own_in_front(&window).unwrap_or(true);
             foreground::set_shown(&window, show);
         }
+    });
+}
+
+/// Opens the HUD window when the HUD is enabled, the overlay server is up and the window is
+/// missing. Never closes or hides it: visibility (combat, Wakfu in front) belongs to ingame_window.
+fn ensure_hud(app: &AppHandle) {
+    use crate::combat::{CombatState, ingame_window};
+    let state = app.state::<CombatState>();
+    if !state.settings().hud_enabled || state.overlay_port() == 0
+        || app.get_webview_window(ingame_window::INGAME_WINDOW).is_some()
+    {
+        return;
+    }
+    let app = app.clone();
+    // Creating a webview from a plain thread deadlocks WebView2: go through the async runtime.
+    tauri::async_runtime::spawn(async move {
+        let _ = ingame_window::open(&app);
     });
 }

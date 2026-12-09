@@ -22,10 +22,11 @@ import {
   SlidersHorizontal,
   Swords,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell';
-import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, nameSalida } from './journal-logic';
+import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, learnRosters, nameSalida } from './journal-logic';
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
@@ -66,6 +67,7 @@ import {
   listBuilds,
   listSetEquipment,
   openBuild,
+  deleteBuild,
   buildSolvePayload,
   currency,
   correctMarketTrade,
@@ -95,11 +97,11 @@ import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
 import { SetComparison } from './set-comparison';
-import { characterSheet } from './character-sheet-logic';
+import { characterSheet, totalMastery } from './character-sheet-logic';
 import { CharacterSheetView } from './character-sheet';
 import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } from './characteristics-logic';
 import { CharacteristicsPanel } from './characteristics-panel';
-import { countEnchantedSlots, setEnchantmentCharacteristics } from './enchantments-logic';
+import { countEnchantedSlots, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
 import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
@@ -110,7 +112,15 @@ import { CommunityBox } from './community-box';
 import { communityReady, setSharing, sharingAsked } from './community';
 import { normalizeBuildDeck } from './build-deck';
 import { deckPassiveCharacteristics } from './passive-stats';
+import { findItemBox, findSpellBox, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
+import { ReaderToggle } from './reader-toggle';
+import { usualClasses } from './team-comp';
+import { breedOfClassKey } from './wakfu-icons';
 import deckIdRows from './spell-deck-ids.json';
+
+/** Every spell name of every class, to recognise the game's spell box in reader mode. */
+const knownSpells = Object.values(deckIdRows as unknown as Record<string, [number, number, string][]>)
+  .flatMap(rows => rows.map(([spell, , name]) => ({ spell, name })));
 
 /** The deck stores icons; passives with sheet effects are listed by spell id. */
 const spellOfIcon = new Map<number, number>(Object.values(deckIdRows as unknown as Record<string, [number, number][]>)
@@ -178,11 +188,69 @@ export default function Builder() {
   // First start: ask once whether to share with the community, instead of hiding it in a tab.
   const [askSharing, setAskSharing] = useState(false);
   useEffect(() => { setAskSharing(communityReady() && !sharingAsked()); }, []);
+  const equipmentIndexRef = useRef<CatalogIndex | null>(null);
+  const [readItems, setReadItems] = useState<ReadItem[]>([]);
+  const [readerMisses, setReaderMisses] = useState<ReaderMiss[]>([]);
+  useEffect(() => setReaderMisses(storedReaderMisses()), []);
+  const [desktopApp, setDesktopApp] = useState(false);
+  const usualTeam = useMemo(() => usualClasses(workspace.journal ?? [], breedOfClassKey), [workspace.journal]);
+  // What the reader just read, shown for a moment on the orb (the player is looking at Wakfu).
+  const [readFlash, setReadFlash] = useState<{ label: string; ok: boolean } | null>(null);
+  const readFlashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flashRead = (label: string, ok = true) => {
+    setReadFlash({ label, ok });
+    clearTimeout(readFlashTimer.current);
+    readFlashTimer.current = setTimeout(() => setReadFlash(null), 2500);
+  };
+  useEffect(() => {
+    setReadItems(storedItemReads());
+    setDesktopApp(Boolean(getTauriBridge()));
+    const refresh = () => setReadItems(storedItemReads());
+    window.addEventListener('elioscope:item-read', refresh);
+    return () => window.removeEventListener('elioscope:item-read', refresh);
+  }, []);
+  // Reader mode: the desktop app reads the game's spell box under the mouse; keep its text.
+  useEffect(() => {
+    const bridge = getTauriBridge();
+    if (!bridge?.event) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    bridge.event.listen<{ lines: ReadLine[]; sockets?: number[] }>('reader:read', async event => {
+      const lines = event.payload.lines ?? [];
+      const read = findSpellBox(lines, knownSpells);
+      if (read) {
+        storeSpellRead(read);
+        flashRead(read.name);
+        setMessage(`Modo lector: leído «${read.name}» del juego.`);
+        return;
+      }
+      if (!looksLikeItemBox(lines)) return;
+      // The catalog only loads with the Constructor open; the player may be on another tab
+      // or only see the orb, and the read used to be dropped without a word.
+      const items = equipmentIndexRef.current?.items ?? (await loadCatalogIndex().catch(() => null))?.items;
+      const sockets = event.payload.sockets ?? [];
+      const item = items && findItemBox(lines, sockets, items, shardDefinitions, shardValue);
+      if (!item) {
+        setReaderMisses(storeReaderMiss(lines, sockets));
+        flashRead('un objeto que no reconocí', false);
+        setMessage('Modo lector: vi un recuadro de objeto pero no reconocí la pieza. Lo que leí está en Equipo › Leído del juego.');
+        return;
+      }
+      {
+        setReadItems(storeItemRead(item));
+        flashRead(item.name);
+        const shards = item.sockets.filter(socket => socket.shard).length;
+        setMessage(`Modo lector: leída «${item.name}»${shards ? ` con ${shards} engarce${shards === 1 ? '' : 's'}` : ''}. Está en Equipo › Leído del juego.`);
+      }
+    }).then(fn => { if (cancelled) fn(); else stop = fn; }).catch(() => {});
+    return () => { cancelled = true; stop?.(); };
+  }, []);
   const [forgedSets, setForgedSets] = useState<Record<number, number>[]>([]);
   const [equipConfirm, setEquipConfirm] = useState<{ buildId: string; itemId: number; slot: number; conflicts: { slot: number; item_id: number }[] } | null>(null);
   const [forgeElements, setForgeElements] = useState<number[]>([]);
   useEffect(() => setForgeElements(savedForgeElements()), []);
   const [equipmentIndex, setEquipmentIndex] = useState<CatalogIndex | null>(null);
+  equipmentIndexRef.current = equipmentIndex;
   const [equipmentIndexError, setEquipmentIndexError] = useState('');
   const [equipmentIndexAttempt, setEquipmentIndexAttempt] = useState(0);
   const [purchase, setPurchase] = useState(0);
@@ -354,7 +422,11 @@ export default function Builder() {
     if (!journalNeeds(workspace.journal, nativeCombat.fights, workspace.journalLearning)) return;
     journalingRef.current = true;
     const fights = nativeCombat.fights;
-    void persist(current => ({ ...current, journal: appendFights(current.journal, fights, current.journalLearning) }), true)
+    void persist(current => {
+      const journal = appendFights(current.journal, fights, current.journalLearning);
+      // Monsters of a chest fight are learned, so later runs without a chest are still recognised.
+      return { ...current, journal, journalLearning: learnRosters(journal, current.journalLearning) };
+    }, true)
       .catch(() => undefined)
       .finally(() => { journalingRef.current = false; });
     // persist is stable enough for this effect; it reads the stored workspace itself.
@@ -636,7 +708,7 @@ export default function Builder() {
     void updateAsync(change).catch(error => setMessage(`Cambios sin guardar. ${errorText(error)}`));
   }
 
-  async function selectBuild(id: string, title?: string, setup?: Pick<Workspace, 'level' | 'job' | 'roles'>) {
+  async function selectBuild(id: string, title?: string, setup?: Pick<Workspace, 'level' | 'job' | 'roles' | 'sex'>) {
     setSwitchingBuild(true);
     try {
       // A new build starts from what the player told: level, class and roles.
@@ -683,6 +755,61 @@ export default function Builder() {
     } catch (error) {
       setMessage(errorText(error));
     }
+  }
+
+  /**
+   * Puts on every piece read from the game at once (newest read wins a slot), with its shards.
+   * Pieces that would remove another one (two-handed weapons…) are left for the single button.
+   */
+  function equipAllRead() {
+    const index = equipmentIndex;
+    if (!index) return;
+    const skipped: string[] = [];
+    let placed = 0;
+    update(current => {
+      // The updater may run more than once: count from zero each time.
+      skipped.length = 0;
+      placed = 0;
+      let equippedNow = { ...current.equipped };
+      let enchantments = { ...current.enchantments };
+      const taken = new Set<number>();
+      for (const read of readItems) {
+        const slots = index.items.find(entry => entry.item_id === read.itemId)?.slot_ids ?? [read.slot];
+        const position = slots.find(slot => !taken.has(slot) && equippedNow[slot] === read.itemId)
+          ?? slots.find(slot => !taken.has(slot));
+        if (position === undefined) { skipped.push(read.name); continue; }
+        const probe = { ...current, equipped: equippedNow };
+        if (previewEquip(probe, current.catalog ?? emptyCatalog, index, position, read.itemId).conflicts.length) { skipped.push(read.name); continue; }
+        const next = { ...equippedNow, [position]: read.itemId };
+        enchantments = { ...equipmentEnchantmentsAfterChange(equippedNow, next, enchantments) };
+        if (read.sockets.length) enchantments[position] = { ...enchantments[position], sockets: read.sockets };
+        equippedNow = next;
+        taken.add(position);
+        placed++;
+      }
+      return { ...current, equipped: equippedNow, enchantments };
+    });
+    setMessage(`Equipadas ${placed} piezas leídas del juego${skipped.length ? `. Revisa a mano: ${skipped.join(', ')}` : ''}.`);
+  }
+
+  /** Puts on a piece read from the game, with the shards the game showed. */
+  function equipReadItem(read: ReadItem) {
+    const item = equipmentIndex?.items.find(entry => entry.item_id === read.itemId);
+    const slots = item?.slot_ids ?? [read.slot];
+    const position = slots.find(slot => equipped[slot] === read.itemId) ?? slots.find(slot => equipped[slot] === undefined) ?? slots[0];
+    const { conflicts } = previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, read.itemId);
+    if (conflicts.length) {
+      equipPiece(position, read.itemId);
+      setMessage(`Confirma el cambio y vuelve a pulsar «Equipar» para poner los engarces de ${read.name}.`);
+      return;
+    }
+    update(current => {
+      const next = { ...current.equipped, [position]: read.itemId };
+      const enchantments = { ...equipmentEnchantmentsAfterChange(current.equipped ?? {}, next, current.enchantments) };
+      if (read.sockets.length) enchantments[position] = { ...enchantments[position], sockets: read.sockets };
+      return { ...current, equipped: next, enchantments };
+    });
+    setMessage(`${read.name} equipada${read.sockets.length ? ' con sus engarces del juego' : ''}.`);
   }
 
   function toggleForgePin(position: number, id: number) {
@@ -1082,6 +1209,27 @@ export default function Builder() {
     }
   }
 
+  // Build list cards: a full sheet per build, recomputed only when builds or the catalog change.
+  const buildCards = useMemo(() => listBuilds(workspace).map(build => {
+              const active = build.id === activeBuildId;
+              const plan = active ? workspace : workspace.savedBuilds?.[build.id];
+              const level = plan?.level ?? workspace.level;
+              const pieces = plan?.equipped ?? {};
+              const sheet = characterSheet([
+                ...Object.values(pieces).map(id => characteristicsById.get(id)),
+                ...setEnchantmentCharacteristics(pieces, plan?.enchantments, id => itemsMetaById.get(id)),
+                deckPassiveCharacteristics(plan?.deck?.passives, level, icon => spellOfIcon.get(icon)) as Characteristics | undefined,
+              ], level, plan?.points ?? {}, plan?.elements ?? []);
+              const v = sheet.values;
+              return {
+                ...build, active, level, pieces: Object.keys(pieces).length, job: plan?.job, roles: plan?.roles, sex: plan?.sex,
+                stats: {
+                  ap: v.ap ?? 0, mp: v.mp ?? 0, range: v.range ?? 0, wp: v.wp ?? 0, hp: v.hp ?? 0, mastery: totalMastery(sheet),
+                  heal: v.mastery_heal ?? 0, resistance: Math.min(...sheet.resistance), critical: v.critical ?? 0, block: v.block ?? 0,
+                },
+              };
+            }), [workspace, activeBuildId, characteristicsById, itemsMetaById]); // builds derive from workspace
+
   if (desktop && shellMode !== 'panel') {
     return (
       <div className="shell-compact" data-theme={palette}>
@@ -1090,8 +1238,9 @@ export default function Builder() {
             <Orb
               live={fightLive}
               alert={updateWaiting}
+              pulse={readFlash ? (readFlash.ok ? 'ok' : 'miss') : undefined}
               draggable
-              title={updateWaiting ? 'Elioscope · hay una actualización' : fightLive ? 'Elioscope · combate en curso' : 'Elioscope'}
+              title={readFlash ? (readFlash.ok ? `Modo lector: leído «${readFlash.label}»` : `Modo lector: leí ${readFlash.label}`) : updateWaiting ? 'Elioscope · hay una actualización' : fightLive ? 'Elioscope · combate en curso' : 'Elioscope'}
               onActivate={() => void goShell('menu')}
             />
           </div>
@@ -1268,14 +1417,23 @@ export default function Builder() {
           </form>
         )}
         {tab === 'builder' && !buildOpen && (
-          <BuildsHome disabled={!ready || recording || switchingBuild}
-            builds={builds.map(build => {
-              const active = build.id === activeBuildId;
-              const plan = active ? workspace : workspace.savedBuilds?.[build.id];
-              return { ...build, active, level: plan?.level ?? workspace.level, pieces: Object.keys(plan?.equipped ?? {}).length };
-            })}
+          <BuildsHome disabled={!ready || recording || switchingBuild} usual={usualTeam}
+            builds={buildCards}
+            onSex={(id, sex) => {
+              if (id === activeBuildId) update(current => ({ ...current, sex }));
+              else update(current => {
+                const plan = current.savedBuilds?.[id];
+                return plan ? { ...current, savedBuilds: { ...current.savedBuilds, [id]: { ...plan, sex } } } : current;
+              });
+            }}
             onOpen={id => void selectBuild(id).then(() => { setForgeView('gear'); setBuildOpen(true); })}
-            onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles })
+            onDelete={id => {
+              const title = buildCards.find(build => build.id === id)?.title ?? 'La build';
+              void updateAsync(current => deleteBuild(current, id) ?? current)
+                .then(() => setMessage(`${title} borrada. Las compras del Libro se conservan.`))
+                .catch(error => setMessage(errorText(error)));
+            }}
+            onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles, sex: setup.sex })
               .then(() => { setForgeView('optimizer'); setBuildOpen(true); })} />
         )}
         {tab === 'builder' && buildOpen && (
@@ -1354,6 +1512,30 @@ export default function Builder() {
               }}>Reintentar</button></p>
             )}
             {!equipmentIndex && !equipmentIndexError && <p className="notice">Cargando catálogo de Wakfu…</p>}
+            {(readItems.length > 0 || desktopApp) && <section className="reader-items" aria-label="Piezas leídas del juego">
+              <header><strong>Leído del juego</strong>
+                {readItems.length > 1 && <button type="button" className="button primary compact" disabled={!ready || busy || !equipmentIndex} onClick={equipAllRead}>Equipar todo ({readItems.length})</button>}
+                <ReaderToggle /></header>
+              {readItems.length === 0 && <small>Activa el modo lector y, en Wakfu, deja el ratón quieto sobre una pieza equipada: aparecerá aquí con sus engarces.</small>}
+              {readerMisses.length > 0 && <details className="reader-miss">
+                <summary>Última pieza que no reconocí · {new Date(readerMisses[0].at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}</summary>
+                <p>Esto es lo que vio el lector. Si falta el nombre o las esquirlas, acerca el ratón y déjalo quieto un poco más.</p>
+                <pre>{readerMisses[0].lines.join('\n')}</pre>
+              </details>}
+              <ul>
+                {readItems.map(read => <li key={read.itemId}>
+                  <span><b>{read.name}</b> <small>nv. {read.level}</small>
+                    {read.sockets.length > 0 && <small> · {read.sockets.map(socket => socket.shard
+                      ? `${shardDefinitions.find(shard => shard.id === socket.shard)?.label ?? 'Esquirla'} ${socket.level}`
+                      : 'vacío').join(', ')}</small>}
+                  </span>
+                  <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => equipReadItem(read)}>
+                    {equipped[read.slot] === read.itemId || Object.values(equipped).includes(read.itemId) ? 'Poner engarces' : 'Equipar'}
+                  </button>
+                  <button type="button" className="icon-button" aria-label={`Quitar ${read.name} de la lista`} onClick={() => setReadItems(forgetItemRead(read.itemId))}><X size={14} /></button>
+                </li>)}
+              </ul>
+            </section>}
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               inventory={workspace.inventory} onPin={toggleForgePin} equipmentTypes={equipmentIndex?.equipment_types}

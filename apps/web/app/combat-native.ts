@@ -172,7 +172,7 @@ export interface NativeFight {
   devotionPoints?: number;
   kamas: number;
   /** Wakfu's dungeon badge, read on screen at the start or end of the fight. */
-  dungeon?: { inDungeon: boolean; stasis: number | null } | null;
+  dungeon?: { inDungeon: boolean; stasis: number | null; name?: string | null } | null;
 }
 
 export type NativeReaderStatus = 'paused' | 'searching' | 'waiting' | 'error' | 'no_combat' | 'receiving';

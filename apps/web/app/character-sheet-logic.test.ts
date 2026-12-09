@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { characterSheet, effectiveHp } from './character-sheet-logic.ts';
+import { characterSheet, effectiveHp, masteryScenarios, signedAmount } from './character-sheet-logic.ts';
 
 
 test('an empty sheet is the base character of the level', () => {
@@ -51,4 +51,16 @@ test('sources add up to the sheet and effective HP matches the engine formula', 
   assert.ok(Math.abs(effectiveHp(1000, 20, 100) - 1000 / (0.8 * 0.8)) < 1e-9);
   assert.equal(effectiveHp(1000, 95, 0), 10000, 'resistance caps at 90 %');
   assert.equal(sheet.effectiveHp, effectiveHp(sheet.values.hp, Math.min(...sheet.resistancePercent), 20));
+});
+
+test('a mastery a piece lowers reads as a minus, not "+-"', () => {
+  assert.equal(signedAmount(320), '+320');
+  assert.equal(signedAmount(-120), '−120');
+  assert.equal(signedAmount(0), '0');
+});
+
+test('each situational mastery adds to the best element plus the best of melee or distance', () => {
+  // Real numbers from the player's sheet (2026-12-09).
+  const rows = masteryScenarios({ mastery: [1377, 900], values: { mastery_melee: 320, mastery_distance: 284, mastery_critical: 122, mastery_rear: -120, mastery_berserk: 0 } } as never);
+  assert.deepEqual(rows.map(row => row.total), [1377, 1697, 1661, 1819, 1577, 1697]);
 });

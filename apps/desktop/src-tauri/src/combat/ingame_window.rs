@@ -494,7 +494,7 @@ fn is_wakfu_title(title: &str) -> bool {
 
 /// Wakfu runs as `jre\bin\javaw.exe` inside its install folder for both
 /// Ankama (`...\Ankama\Wakfu`) and Steam (`...\steamapps\common\Wakfu`).
-fn is_wakfu_executable(path: &str) -> bool {
+pub(crate) fn is_wakfu_executable(path: &str) -> bool {
     let path = path.to_ascii_lowercase().replace('/', "\\");
     path.contains("\\wakfu\\") || path.ends_with("\\wakfu.exe")
 }

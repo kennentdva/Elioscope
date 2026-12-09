@@ -10,6 +10,7 @@ const MAX_BYTES: u64 = 25_000_000;
 mod combat;
 #[cfg(windows)]
 mod ocr;
+mod reader;
 mod shell;
 mod updater;
 
@@ -388,6 +389,7 @@ fn main() {
             // The main window starts as the orb, where it was left last time.
             let _ = shell::apply(app.handle(), "orb", true);
             shell::spawn_orb_follow(app.handle().clone());
+            reader::init(app.handle());
             updater::spawn_startup_check(app.handle().clone());
             Ok(())
         })
@@ -420,6 +422,8 @@ fn main() {
         hide_to_tray,
         shell::shell_mode,
         shell::shell_get_mode,
+        reader::reader_enabled,
+        reader::reader_set_enabled,
         updater::updater_get_status,
         updater::updater_check,
         updater::updater_install_and_restart,
@@ -436,6 +440,7 @@ fn main() {
         combat::combat_set_character_sex,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
+        combat::combat_portrait_base,
         combat::combat_parse_manual_log,
         ocr::review_market_window,
         ocr::capture_wakfu_window
@@ -451,6 +456,8 @@ fn main() {
         hide_to_tray,
         shell::shell_mode,
         shell::shell_get_mode,
+        reader::reader_enabled,
+        reader::reader_set_enabled,
         updater::updater_get_status,
         updater::updater_check,
         updater::updater_install_and_restart,
@@ -467,6 +474,7 @@ fn main() {
         combat::combat_set_character_sex,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
+        combat::combat_portrait_base,
         combat::combat_parse_manual_log
     ]);
     builder

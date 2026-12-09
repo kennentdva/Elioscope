@@ -1656,12 +1656,159 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .builds-home-head h2 { margin: 0; font-family: var(--title); font-size: 1.35rem; }
 .builds-home-head h2 small { color: var(--muted); font-size: .9rem; }
 .builds-search { min-width: min(260px, 100%); }
-.builds-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
-.build-card { width: 100%; display: grid; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 6px; border: 1px solid var(--value-line, var(--line)); background: var(--tab, var(--deep)); color: var(--text); cursor: pointer; }
-.build-card strong { font-family: var(--title); font-size: 1.02rem; color: var(--tab-text, var(--text)); }
+.builds-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* One build per row, all the same height: class, name, stats, suggested team, sex. */
+.build-row { display: grid; grid-template-columns: 1fr auto; align-items: stretch; gap: 6px; }
+.build-card { width: 100%; height: 108px; overflow: hidden; display: grid; grid-template-columns: 52px minmax(150px, 1.1fr) minmax(220px, 2fr) minmax(150px, 1fr); align-items: center; gap: 12px; text-align: left; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--value-line, var(--line)); background: var(--tab, var(--deep)); color: var(--text); cursor: pointer; }
+.build-card strong { font-family: var(--title); font-size: 1.02rem; color: var(--tab-text, var(--text)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .build-card small { color: var(--muted); }
 .build-card:hover, .build-card:focus-visible { background: var(--tab-on, var(--raised)); }
 .build-card[data-active="true"] { border-color: var(--value, var(--accent)); }
 .build-card-active { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; color: var(--value, var(--accent)); }
+.build-card-class { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--raised); }
+.build-card-noclass { font-family: var(--title); font-size: 1.4rem; color: var(--muted); }
+.build-card-name { display: grid; gap: 2px; min-width: 0; }
+.build-card-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.build-card-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 10px; font-size: .78rem; color: var(--muted); }
+.build-card-stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+.build-card-team { display: grid; gap: 3px; font-size: .76rem; }
+.build-card-need { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.build-card-sex { display: grid; gap: 4px; align-content: center; }
+@media (max-width: 760px) {
+  .build-card { grid-template-columns: 44px 1fr; height: auto; }
+  .build-card-stats, .build-card-team { grid-column: 1 / -1; }
+}
 .builds-new { justify-self: center; min-width: 200px; }
 .builds-back { align-self: center; }
+.wakfu-class-portrait { border-radius: 50%; object-fit: cover; }
+.build-card-stats > span { display: inline-flex; align-items: center; gap: 4px; }
+.build-card-sex .chip { padding: 2px; min-width: 32px; display: grid; place-items: center; }
+.build-card-sex .chip[aria-pressed="false"] img { opacity: .45; filter: grayscale(.6); }
+/* Spell × turn grid (Combate › fighter detail). */
+.rc-grid-wrap { overflow-x: auto; max-width: 100%; }
+.rc-spell-grid { border-collapse: separate; border-spacing: 2px; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.rc-spell-grid caption { caption-side: top; text-align: left; color: var(--muted); padding: 2px 0 6px; font-size: .74rem; }
+.rc-spell-grid th, .rc-spell-grid td { padding: 3px 6px; text-align: right; white-space: nowrap; border-radius: 3px; }
+.rc-spell-grid thead th { color: var(--muted); font-weight: 600; }
+.rc-spell-grid tbody th { text-align: left; display: flex; align-items: center; gap: 5px; font-weight: 500; max-width: 190px; }
+.rc-spell-grid tbody th span { overflow: hidden; text-overflow: ellipsis; }
+.rc-spell-grid td { min-width: 42px; color: var(--text); }
+.rc-spell-grid td[data-best] { outline: 2px solid var(--value, var(--accent)); outline-offset: -2px; font-weight: 700; }
+.rc-spell-grid .rc-grid-total, .rc-spell-grid tfoot td { color: var(--muted); font-weight: 600; }
+.rc-spell-grid tfoot th { text-align: left; color: var(--muted); }
+/* Diario › Historial. */
+.ch { display: grid; gap: 12px; padding: 4px 0; }
+.ch-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.ch-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.ch-tiles > div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 6px; background: var(--raised); }
+.ch-tiles small { color: var(--muted); font-size: .74rem; }
+.ch-tiles strong { font-family: var(--title); font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.ch-chart { position: relative; margin: 0; }
+.ch-chart svg { width: 100%; height: auto; display: block; }
+.ch-grid { stroke: var(--line); stroke-width: 1; }
+.ch-axis { fill: var(--muted); font-size: 8px; }
+.ch-line { fill: none; stroke: var(--value, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
+.ch-dot { fill: var(--value, var(--accent)); stroke: var(--deep, #111); stroke-width: 2; }
+.ch-dot-loss { fill: var(--deep, #111); stroke: var(--value, var(--accent)); }
+.ch-crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.ch-chart rect:focus { outline: none; }
+.ch-tip { position: absolute; top: 4px; transform: translateX(-50%); display: grid; gap: 1px; padding: 6px 9px; border-radius: 6px; background: var(--deep); border: 1px solid var(--line); font-size: .76rem; pointer-events: none; white-space: nowrap; }
+.ch-tip strong { font-size: .95rem; }
+.ch-tip span, .ch-tip small { color: var(--muted); }
+.ch-chart figcaption { color: var(--muted); font-size: .74rem; margin-top: 4px; }
+.ch-table table { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.ch-table th, .ch-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.ch-table summary { cursor: pointer; color: var(--muted); }
+/* Orb flash when the reader mode reads a spell or piece in Wakfu. */
+.orb.read { animation: orb-read 0.9s ease-out 2; }
+@keyframes orb-read {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 85%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .orb.read { animation: none; outline: 3px solid var(--gold); } }
+.build-compare { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.build-compare header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.build-compare table { width: 100%; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.build-compare th, .build-compare td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.build-compare th[scope="row"], .build-compare thead th:first-child { text-align: left; }
+.build-compare th[scope="row"] { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.build-compare td[data-diff="up"] { color: var(--good, #7fd18b); }
+.build-compare td[data-diff="down"] { color: var(--bad, #f07565); }
+.build-compare td[data-diff="same"] { color: var(--muted); }
+.build-card-need[data-usual] small { color: var(--value, var(--accent)); }
+
+/* ── Motion ──────────────────────────────────────────────────────────────────
+   One layer for the whole app so the movement feels the same everywhere: short
+   (120–220 ms), ease-out, only opacity/transform/colour (cheap for the GPU). Views
+   fade in when they mount, controls answer hover and press. "Reduce motion" in
+   Windows turns all of it off at the end of this block. */
+:root {
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+  --dur-fast: .12s;
+  --dur: .2s;
+}
+.button, .icon-button, .tab, .chip, .forge-tab, .enchant-slot-chip, .rune-row, .dj-row, .build-card, .orb, .radial-item, summary {
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+.button:active:not(:disabled), .icon-button:active:not(:disabled), .tab:active, .chip:active, .forge-tab:active { transform: scale(.96); }
+.build-card:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
+.build-card:active { transform: translateY(0) scale(.995); }
+:focus-visible { transition: outline-offset var(--dur-fast) var(--ease-out); }
+
+/* A view or panel appears: fade and a 6 px rise. Only on mount, so live combat updates don't flicker. */
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.page > *, .reader-items, .build-compare, .update-banner, .ch-chart, .rc-spell-grid { animation: view-in var(--dur) var(--ease-out) both; }
+/* Rows of a list come in one after another (the first eight; the rest at once). */
+.build-row { animation: view-in var(--dur) var(--ease-out) both; }
+.build-row:nth-child(2) { animation-delay: 30ms; } .build-row:nth-child(3) { animation-delay: 60ms; }
+.build-row:nth-child(4) { animation-delay: 90ms; } .build-row:nth-child(5) { animation-delay: 120ms; }
+.build-row:nth-child(6) { animation-delay: 150ms; } .build-row:nth-child(7) { animation-delay: 180ms; }
+.build-row:nth-child(n+8) { animation-delay: 210ms; }
+/* Opened details unfold their content. */
+details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) both; }
+/* A status message slides in instead of popping. */
+.notice:not(:empty) { animation: view-in var(--dur) var(--ease-out) both; }
+/* History chart: the line draws itself once. */
+@keyframes draw-line { from { stroke-dashoffset: var(--len, 2000); } to { stroke-dashoffset: 0; } }
+.ch-chart path.ch-line { stroke-dasharray: 1; --len: 1; animation: draw-line .7s var(--ease-out) both; }
+
+/* Reader feedback on the orb: gold ring and ✓ when it recognised the piece, amber and ? when not. */
+.orb { position: relative; }
+.orb.read.miss { animation-name: orb-miss; }
+@keyframes orb-miss {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, #f0a040 85%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+.orb-flag {
+  position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; font: 800 12px/1 var(--mono, monospace);
+  background: var(--gold, #d8b45a); color: #1a1408; box-shadow: 0 0 0 2px var(--deep, #0c1218);
+  animation: flag-pop .32s var(--ease-spring) both;
+}
+.orb.miss .orb-flag { background: #f0a040; }
+@keyframes flag-pop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: scale(1); } }
+.reader-miss { margin: 6px 0; font-size: .8rem; color: var(--muted); }
+.reader-miss summary { cursor: pointer; color: #f0b060; }
+.reader-miss pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--deep); color: var(--text); font: .74rem/1.4 var(--mono, monospace); white-space: pre-wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: .01ms !important;
+  }
+  .build-card:hover { transform: none; }
+}
+/* Generic loot icons (no original published): tinted like their in-game kind. */
+.loot-fallback { flex-shrink: 0; vertical-align: middle; }
+.loot-token { color: #e7c873; }
+.loot-shard { color: #e98a3a; }
+.loot-chest { color: #c9a26b; }
+.dj-thumb-ini:has(.loot-fallback) { display: inline-grid; place-items: center; }
+/* Deleting a build: the bin turns red and asks once more before it goes. */
+.build-delete { gap: 4px; }
+.build-delete:hover { color: var(--bad, #f07565); }
+.build-delete[data-armed] { color: #fff; background: #8a2c22; border-color: #c2493b; }
+.class-choice .wakfu-class-portrait { border-radius: 6px; }

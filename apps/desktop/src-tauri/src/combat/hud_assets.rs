@@ -758,7 +758,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       img.alt = activeFighter.name || '';
       img.referrerPolicy = 'no-referrer';
       img.onerror = () => {
-        leadIcon.innerHTML = '<span class="ph">' + (activeFighter.name || 'W').slice(0, 2).toUpperCase() + '</span>';
+        // Names come from the game log: text only, never HTML.
+        const ph = document.createElement('span');
+        ph.className = 'ph';
+        ph.textContent = (activeFighter.name || 'W').slice(0, 2).toUpperCase();
+        leadIcon.replaceChildren(ph);
       };
       leadIcon.appendChild(img);
       leadIcon.title = activeFighter.name;

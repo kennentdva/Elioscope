@@ -1,0 +1,32 @@
+# Cambios
+
+Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
+
+## 0.1.15
+
+### Combate
+- **Reinicio en mitad de un combate:** Elioscope vuelve a leer el combate desde su inicio, aunque Wakfu haya cortado `wakfu.log` en medio. Antes perdía el principio porque descartaba las líneas pendientes por encima de 512.
+- **Hechizo × turno:** cuadrícula por luchador con el daño de cada hechizo en cada turno; el turno en que más pegó va recuadrado.
+- **Golpes al cerrar el turno:** las explosiones que llegan justo después de pasar turno (Detonación, bombas) llevan el nombre del hechizo y no «Efectos / DoT».
+
+### Diario
+- **Mazmorras:** el cofre del jefe confirma la mazmorra y le da nombre, y las salas anteriores pasan a esa misma salida. Desde la 1.93 el cofre tiene un límite por cuenta; por eso Elioscope aprende los monstruos de cada mazmorra y la reconoce después aunque no haya cofre.
+- **Historial:** gráfico por personaje del daño por turno o por combate, con comparación de tus últimos 5 combates frente a los 5 anteriores.
+- **Botín:** las fichas, las esquirlas de romper objetos y los cofres muestran un icono genérico, porque Ankama no publica los originales.
+
+### Constructor
+- **Lista de builds:** todas las filas del mismo tamaño, con retrato de la clase, estadísticas, compo sugerida y comparación entre dos builds.
+- **Modo lector:** lee del juego los recuadros de hechizo y de pieza, con sus engarces. **Equipar todo** pone de una vez las piezas leídas.
+- El orbe avisa con ✓ cuando reconoce lo leído y con ? cuando ve un recuadro de objeto que no reconoce. Lo que no reconoce se puede consultar en Equipo › Leído del juego.
+- **Compo según tu grupo:** la compo sugerida marca las clases con las que juegas a menudo.
+- **Borrar builds:** cada fila tiene una papelera (dos clics para confirmar). La última build no se puede borrar, y las compras del Libro se conservan.
+- **Nueva build:** las clases muestran el retrato de tu instalación de Wakfu y los roles llevan su icono del juego.
+- **De dónde sale el dominio:** un dominio negativo de una pieza se muestra como «−120» en vez de «+-120».
+
+### Seguridad
+- El servidor local del HUD solo responde a tu propio equipo (defensa contra el DNS rebinding), y el combate en directo ya no es legible desde otras webs.
+- La ventana principal lleva una política de seguridad de contenido (CSP).
+- `serde_json` 1.0.157 corrige un desbordamiento de pila con JSON malicioso.
+
+### Interfaz
+- Animaciones cortas y coherentes en vistas, botones y listas, que se apagan si Windows tiene activado «reducir movimiento».

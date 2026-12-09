@@ -20,6 +20,20 @@ const LATE_LOOT_MS: i64 = 3000;
 
 pub const ELEMENTS: [&str; 7] = ["Feu", "Eau", "Terre", "Air", "Neutre", "Lumière", "Stasis"];
 
+/// The boss of a dungeon drops its chest: "Cofre de la Mazmorra Riktus de Élite".
+/// The log never names the dungeon otherwise, and the screen badge can be hidden.
+static DUNGEON_CHEST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:cofre\s+de\s+la\s+mazmorra|coffre\s+du\s+donjon)\s+(.+?)\s*$|^(.+?)\s+dungeon\s+chest\s*$")
+        .expect("valid regex")
+});
+
+/// Dungeon named by a chest picked up as loot, if the item is one.
+pub fn dungeon_of_chest(item: &str) -> Option<String> {
+    let caps = DUNGEON_CHEST.captures(item.trim())?;
+    let name = caps.get(1).or_else(|| caps.get(2))?.as_str().trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 static PARENTHESES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(([^()]*)\)").expect("valid regex"));
 
@@ -259,6 +273,8 @@ struct FightRecord {
     kamas: u64,
     /// Seen on screen: (in a dungeon, stasis).
     dungeon: Option<(bool, Option<u8>)>,
+    /// Named by the dungeon chest in the loot.
+    dungeon_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -367,6 +383,7 @@ impl FightRecorder {
                 devotion_points: 0,
                 kamas: 0,
                 dungeon: None,
+                dungeon_name: None,
             });
         }
         let fight = self.current.as_mut().expect("just set");
@@ -837,6 +854,11 @@ impl FightRecorder {
         fight.victory = true;
         if let Some((name, quantity)) = item {
             add_to(&mut fight.loot, name.to_string(), quantity);
+            if let Some(dungeon) = dungeon_of_chest(name) {
+                let stasis = fight.dungeon.and_then(|(_, stasis)| stasis);
+                fight.dungeon = Some((true, stasis));
+                fight.dungeon_name = Some(dungeon);
+            }
         }
         self.changed = true;
     }
@@ -1442,7 +1464,7 @@ fn serialize_fight(
         "party": fight.party,
         "devotionPoints": fight.devotion_points,
         "kamas": fight.kamas,
-        "dungeon": fight.dungeon.map(|(in_dungeon, stasis)| json!({"inDungeon": in_dungeon, "stasis": stasis})),
+        "dungeon": fight.dungeon.map(|(in_dungeon, stasis)| json!({"inDungeon": in_dungeon, "stasis": stasis, "name": fight.dungeon_name})),
     })
 }
 

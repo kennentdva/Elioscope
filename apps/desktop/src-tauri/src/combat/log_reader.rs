@@ -40,6 +40,8 @@ pub struct LogTail {
     carry: Vec<u8>,
     skip_partial: bool,
     state: FileState,
+    /// Lines of the open fight that Wakfu already moved to `wakfu.log.1`; handed out on the next poll.
+    prelude: Vec<String>,
 }
 
 impl LogTail {
@@ -66,6 +68,7 @@ impl LogTail {
             carry: Vec::new(),
             skip_partial: false,
             state,
+            prelude: Vec::new(),
         }
     }
 
@@ -80,6 +83,16 @@ impl LogTail {
     /// Reads newly appended complete UTF-8 lines.
     /// Returns `(lines, rotated_or_restarted)`.
     pub fn poll_lines(&mut self) -> (Vec<String>, bool) {
+        let (mut lines, rotated) = self.poll_file();
+        if !self.prelude.is_empty() {
+            let mut all = std::mem::take(&mut self.prelude);
+            all.append(&mut lines);
+            lines = all;
+        }
+        (lines, rotated)
+    }
+
+    fn poll_file(&mut self) -> (Vec<String>, bool) {
         let Some(path) = self.path.clone() else {
             return (Vec::new(), false);
         };
@@ -188,6 +201,8 @@ const OPEN_FIGHT_MAX_IDLE: std::time::Duration = std::time::Duration::from_secs(
 impl LogTail {
     /// When Elioscope opens during a fight, start at that fight's first `[_FL_]`
     /// line instead of the end, so its allies and damage so far are read too.
+    /// Wakfu rotates `wakfu.log` every ~1 MB: if the fight began before the rotation, its
+    /// earlier lines come from `wakfu.log.1` (as a prelude on the next poll).
     /// Returns true when it moved back.
     pub fn seek_to_open_fight(&mut self) -> bool {
         let Some(path) = self.path.clone() else { return false };
@@ -200,25 +215,83 @@ impl LogTail {
         if !recent {
             return false;
         }
-        let Ok(mut file) = File::open(&path) else { return false };
-        let start = meta.len().saturating_sub(OPEN_FIGHT_WINDOW);
-        if file.seek(SeekFrom::Start(start)).is_err() {
-            return false;
-        }
-        let mut bytes = Vec::new();
-        if file.take(OPEN_FIGHT_WINDOW).read_to_end(&mut bytes).is_err() {
-            return false;
-        }
-        let Some(relative) = open_fight_start(&bytes) else { return false };
-        self.offset = start + relative as u64;
+        let Some((start, bytes)) = read_tail(&path, OPEN_FIGHT_WINDOW) else { return false };
+        // Wakfu rotates its log every ~1 MB, often mid-fight: the start may be in `wakfu.log.1`.
+        let previous_path = path.with_file_name(format!(
+            "{}.1",
+            path.file_name().and_then(|n| n.to_str()).unwrap_or("wakfu.log")
+        ));
+        let previous = read_tail(&previous_path, OPEN_FIGHT_WINDOW).map(|(_, b)| b).unwrap_or_default();
+        let Some(found) = open_fight_across(&previous, &bytes) else { return false };
+        self.prelude = match found.previous_start {
+            Some(at) => String::from_utf8_lossy(&previous[at..])
+                .lines()
+                .map(|line| line.trim_end_matches('\r'))
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect(),
+            None => Vec::new(),
+        };
+        self.offset = start + found.current_start as u64;
         self.carry.clear();
         self.skip_partial = false;
         true
     }
 }
 
+fn read_tail(path: &Path, window: u64) -> Option<(u64, Vec<u8>)> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(window);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(window).read_to_end(&mut bytes).ok()?;
+    Some((start, bytes))
+}
+
+/// Where an open fight starts when the log was rotated: `previous` is the end of `wakfu.log.1`,
+/// `current` the end of `wakfu.log`.
+#[derive(Debug, PartialEq)]
+pub(crate) struct OpenFight {
+    /// Line start in `previous` when the fight began before the rotation.
+    pub previous_start: Option<usize>,
+    /// Where to read `current` from: 0 when the fight began in `previous`.
+    pub current_start: usize,
+}
+
+pub(crate) fn open_fight_across(previous: &[u8], current: &[u8]) -> Option<OpenFight> {
+    const MARK: &[u8] = b"[_FL_] fightId=";
+    let id_at = |bytes: &[u8], at: usize| -> Vec<u8> {
+        bytes[at + MARK.len()..].iter().copied().take_while(u8::is_ascii_digit).collect()
+    };
+    // The fight is the last one named in the current file, else the last one of the previous file.
+    let id = match rfind_bytes(current, MARK) {
+        Some(at) => id_at(current, at),
+        None => id_at(previous, rfind_bytes(previous, MARK)?),
+    };
+    if id.is_empty() {
+        return None;
+    }
+    let end = [b"End fight with id ".as_slice(), &id].concat();
+    let line = [MARK, &id, b" "].concat();
+    let line_start = |bytes: &[u8], at: usize| bytes[..at].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    if find_bytes(current, &end).is_some() {
+        return None;
+    }
+    if let Some(first) = find_bytes(previous, &line) {
+        if find_bytes(&previous[first..], &end).is_some() {
+            return None;
+        }
+        return Some(OpenFight { previous_start: Some(line_start(previous, first)), current_start: 0 });
+    }
+    let first = find_bytes(current, &line)?;
+    Some(OpenFight { previous_start: None, current_start: line_start(current, first) })
+}
+
 /// Byte offset of the first `[_FL_]` line of the last fight, if that fight has
 /// no `End fight` line after it.
+// Single-file version, kept for its tests; `open_fight_across` is the one in use.
+#[cfg(test)]
 pub(crate) fn open_fight_start(bytes: &[u8]) -> Option<usize> {
     const MARK: &[u8] = b"[_FL_] fightId=";
     let last = rfind_bytes(bytes, MARK)?;
@@ -848,6 +921,49 @@ mod tests {
         let both = format!("{open} x - [FIGHT] End fight with id 22
 ");
         assert_eq!(open_fight_start(both.as_bytes()), None);
+    }
+
+    #[test]
+    fn an_open_fight_split_by_log_rotation_is_read_from_its_start_in_the_old_file() {
+        let previous = "old
+ x - [_FL_] fightId=5 Kensra breed : 4
+ dmg 10
+";
+        let current = " dmg 20
+ x - [_FL_] fightId=5 Bomba breed : 3795
+";
+        let found = open_fight_across(previous.as_bytes(), current.as_bytes()).unwrap();
+        assert_eq!(found, OpenFight { previous_start: Some(4), current_start: 0 });
+        // Rotation without any fight line in the new file yet.
+        let found = open_fight_across(previous.as_bytes(), b" dmg 20
+").unwrap();
+        assert_eq!(found.previous_start, Some(4));
+        // Ended after the rotation: nothing to rewind.
+        assert_eq!(open_fight_across(previous.as_bytes(), b" x - [FIGHT] End fight with id 5
+"), None);
+        // A fight entirely in the new file ignores the old one.
+        let found = open_fight_across(previous.as_bytes(), b"x
+ x - [_FL_] fightId=6 A breed : 1
+").unwrap();
+        assert_eq!(found, OpenFight { previous_start: None, current_start: 2 });
+    }
+
+    #[test]
+    fn a_tail_opened_mid_fight_hands_out_the_rotated_part_first() {
+        let dir = crate::combat::source::tests::scratch("rotated-fight");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("wakfu.log.1"), "old
+ x - [_FL_] fightId=7 Kensra breed : 4
+ dmg 10
+").unwrap();
+        fs::write(dir.join("wakfu.log"), " dmg 20
+").unwrap();
+        let mut tail = LogTail::new(Some(dir.join("wakfu.log")));
+        assert!(tail.seek_to_open_fight());
+        let (lines, _) = tail.poll_lines();
+        assert_eq!(lines, vec![" x - [_FL_] fightId=7 Kensra breed : 4", " dmg 10", " dmg 20"]);
+        assert!(tail.poll_lines().0.is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -231,21 +231,30 @@ async fn handle_connection(
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("/");
     if method != "GET" {
-        let _ = write_response(&mut stream, "405 Method Not Allowed", "text/plain", b"").await;
+        let _ = write_response(&mut stream, "405 Method Not Allowed", "text/plain", b"", false).await;
         return;
     }
 
-    let has_hud_header = lines.any(|l| {
-        l.split_once(':')
-            .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(HUD_HEADER))
-    });
+    let headers: Vec<(&str, &str)> = lines
+        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim(), v.trim())))
+        .collect();
+    let has_hud_header = headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(HUD_HEADER));
+    // DNS rebinding: a site whose name points to 127.0.0.1 would count as "same origin" for the
+    // browser. Only requests addressed to this machine by its loopback name are served.
+    let host = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("host")).map(|(_, v)| *v);
+    let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
+    if !is_loopback_host(host, port) {
+        let _ = write_response(&mut stream, "421 Misdirected Request", "text/plain", b"", false).await;
+        return;
+    }
 
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
     if path == "/events" {
         let ingame = query.contains("ingame=1");
         let mut rx = hub.subscribe(ingame);
-        let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
+        // No CORS header: the live fight (names, damage) is read only by pages of this server.
+        let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n";
         if stream.write_all(headers.as_bytes()).await.is_err() {
             return;
         }
@@ -273,6 +282,7 @@ async fn handle_connection(
             "200 OK",
             "text/html; charset=utf-8",
             HUD_HTML.as_bytes(),
+            false,
         )
         .await;
         return;
@@ -281,17 +291,17 @@ async fn handle_connection(
     if let Some(rest) = path.strip_prefix("/icons/") {
         if let Some((kind, file)) = rest.split_once('/') {
             if let Some(bytes) = icons.read_cached_icon(kind, file) {
-                let _ = write_response(&mut stream, "200 OK", "image/png", &bytes).await;
+                let _ = write_response(&mut stream, "200 OK", "image/png", &bytes, true).await;
                 return;
             }
         }
-        let _ = write_response(&mut stream, "404 Not Found", "text/plain", b"Not found").await;
+        let _ = write_response(&mut stream, "404 Not Found", "text/plain", b"Not found", false).await;
         return;
     }
 
     if path.starts_with("/hud/") {
         if !has_hud_header {
-            let _ = write_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden").await;
+            let _ = write_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", false).await;
             return;
         }
         let req = match path {
@@ -372,11 +382,11 @@ async fn handle_connection(
         if let Some(r) = req {
             hud_handler(r);
         }
-        let _ = write_response(&mut stream, "204 No Content", "text/plain", b"").await;
+        let _ = write_response(&mut stream, "204 No Content", "text/plain", b"", false).await;
         return;
     }
 
-    let _ = write_response(&mut stream, "404 Not Found", "text/plain", b"Not found").await;
+    let _ = write_response(&mut stream, "404 Not Found", "text/plain", b"Not found", false).await;
 }
 
 fn param(query: &str, key: &str) -> Option<String> {
@@ -391,9 +401,11 @@ async fn write_response(
     status: &str,
     content_type: &str,
     body: &[u8],
+    cors: bool,
 ) -> std::io::Result<()> {
+    let cors = if cors { "Access-Control-Allow-Origin: *\r\n" } else { "" };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{cors}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes()).await?;
@@ -401,4 +413,27 @@ async fn write_response(
         stream.write_all(body).await?;
     }
     Ok(())
+}
+
+/// True when the `Host` header names this machine by a loopback name and our port. A missing
+/// header (very old clients) is refused too: every browser and OBS send it.
+fn is_loopback_host(host: Option<&str>, port: u16) -> bool {
+    let Some(host) = host else { return false };
+    let host = host.trim().to_ascii_lowercase();
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|name| host == format!("{name}:{port}"))
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::is_loopback_host;
+
+    #[test]
+    fn only_loopback_names_with_our_port_are_served() {
+        assert!(is_loopback_host(Some("127.0.0.1:4950"), 4950));
+        assert!(is_loopback_host(Some("LOCALHOST:4950"), 4950));
+        assert!(!is_loopback_host(Some("evil.example:4950"), 4950));
+        assert!(!is_loopback_host(Some("127.0.0.1:80"), 4950));
+        assert!(!is_loopback_host(Some("127.0.0.1"), 4950));
+        assert!(!is_loopback_host(None, 4950));
+    }
 }

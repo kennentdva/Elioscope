@@ -1,0 +1,117 @@
+# AGENTS.md — reglas para cualquier IA que toque Elioscope
+
+Claude, Codex, Gemini y otras IA leen este archivo antes de trabajar. Si un cambio choca con algo de aquí, **para y pregunta al dueño**. No lo rodees.
+
+`CORE.md` describe la estructura y los comandos de datos. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
+
+## 1. Reglas que no se negocian
+
+1. **No tocar el juego.** Elioscope solo lee archivos de registro de Wakfu y la pantalla, igual que una captura. Están prohibidos:
+   - leer o escribir la memoria del juego, los hooks y la inyección;
+   - enviar teclas o clics a Wakfu y las macros.
+
+   Esto aplica también al modo lector, al OCR y al HUD.
+2. **No publicar recursos de Ankama.** Prohibido empaquetar archivos sacados de la instalación de Wakfu:
+   - `gui.jar` solo se estudia;
+   - la fuente `wci.ttf` no se usa nunca;
+   - los iconos se cargan del CDN público de Ankama o de la caché local del jugador.
+
+   Las fuentes tipográficas y las licencias de terceros están en `THIRD_PARTY_NOTICES.md`.
+3. **Local primero.** Los datos del jugador (builds, libro, diario, registros) se quedan en su equipo. Solo se comparte algo con consentimiento explícito (la Comunidad).
+4. **Pruebas con datos ficticios y aislados.** Ninguna prueba envía mensajes reales, borra archivos del usuario ni toca su Wakfu.
+5. **Commit, push y versiones solo cuando el dueño lo pide.** Nunca uses `--no-verify` ni te saltes hooks.
+6. **Respuestas al dueño en español.**
+
+## 2. Antes de dar algo por terminado
+
+Ejecuta todo esto y confirma que pasa. Si algo falla, dilo con la salida real.
+
+| Qué | Comando (desde la raíz) |
+| --- | --- |
+| Pruebas web y scripts | `node --test scripts/*.test.ts apps/web/app/*.test.ts` |
+| Tipos web | `cd apps/web && npx tsc --noEmit -p .` |
+| Build web | `cd apps/web && npx next build` (exporta a `apps/web/out/`) |
+| Navegador | `node scripts/browser-regression.mjs` (necesita `ELIOSCOPE_CHROMIUM` y `ELIOSCOPE_PLAYWRIGHT_MODULE`) |
+| Rust | `cd apps/desktop/src-tauri && cargo test --locked --offline` |
+| App de escritorio | `cd apps/desktop/src-tauri && cargo build --locked --offline`, que genera `target/debug/elioscope-desktop.exe` en la **raíz** del repo |
+
+- Si arreglas un fallo, añade una prueba que lo reproduzca. Las pruebas son la red que avisa cuando una IA rompe algo; un comentario no avisa.
+- No bajes el listón para que todo pase en verde. Están prohibidos:
+  - borrar o saltar pruebas;
+  - quitar asserts;
+  - añadir `@ts-ignore` o `eslint-disable`;
+  - meter `unwrap()` donde antes había manejo de errores.
+
+## 3. Mapa: qué hace cada parte
+
+### Escritorio (Rust, `apps/desktop/src-tauri/src`)
+| Archivo | Para qué sirve |
+| --- | --- |
+| `main.rs` | Arranque de Tauri y lista de comandos que la web puede llamar. Si añades un comando, regístralo en **las dos** listas (Windows y no Windows). |
+| `shell.rs` | Orbe flotante, posición del panel y vigilante que reabre el HUD cada 3 s si debería estar abierto. |
+| `combat/log_reader.rs` | Lee `wakfu.log` y `wakfu_chat.log` línea a línea (`LogTail`). Gestiona la rotación de archivos y la vuelta atrás a un combate abierto. |
+| `combat/source.rs` | Elige qué instalación de Wakfu (Ankama, Steam…) está escribiendo de verdad. |
+| `combat/turn_tracker.rs` | Convierte líneas del registro en daño, turnos y lanzamientos. |
+| `combat/mod.rs` | Estado del combate, bucle de sondeo y comandos `combat_*`. |
+| `combat/ingame_window.rs` | Ventana del HUD sobre Wakfu: la oculta fuera de combate o fuera de Wakfu y la excluye de capturas si el jugador lo elige. |
+| `combat/settings.rs` | Ajustes guardados del combate, con migraciones de versiones viejas. |
+| `ocr.rs`, `market-ocr.ps1` | Lectura bajo demanda de la ventana de Wakfu (mercado e inventario) con el OCR de Windows. |
+| `reader.rs`, `reader-ocr.ps1` | **Modo lector**: con el ratón quieto sobre Wakfu, lee el recuadro de hechizo o de pieza que muestra el juego. Apagado por defecto. |
+| `updater.rs` | Actualizaciones desde GitHub Releases. |
+
+### Web (Next.js, `apps/web/app`)
+La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los componentes, en `*.tsx`. **Pon la lógica nueva en un `.ts` con prueba, no dentro de un componente.**
+
+| Archivo | Para qué sirve |
+| --- | --- |
+| `builder.tsx` | Pantalla principal: pestañas, build activa y conexión con la app de escritorio. |
+| `builder-data.ts`, `builder-logic.ts` | Tipos del espacio de trabajo (`Workspace`, `BuildPlan`) y su normalización. Un campo nuevo de build va en **los dos tipos y en `normalizeBuildPlan`**; si no, se pierde al cambiar de build. |
+| `builds-home.tsx`, `team-comp.ts` | Lista de builds (una fila por build) y compo sugerida. |
+| `set-forge-*.ts(x)` | Armador: busca el mejor conjunto según los objetivos. |
+| `enchantments-*.ts(x)` | Engarces y esquirlas. Los valores salen de `shardValue`. |
+| `character-sheet*.ts(x)`, `characteristics-*.ts(x)`, `passive-stats.ts` | Ficha del personaje, puntos de características y pasivos que cambian la ficha. |
+| `forge-spells.tsx`, `build-deck.ts`, `spell-deck-ids.json` | Baraja de hechizos. El JSON se genera con `scripts/build-spell-deck-ids.mjs`. |
+| `reader-logic.ts`, `reader-toggle.tsx` | Reconoce en el texto leído un recuadro de hechizo o de pieza y lo guarda. |
+| `combat-*.ts(x)` | Pestaña Combate y puente con Tauri (`getTauriBridge`). |
+| `combat-history*.ts(x)` | Diario › Historial (gráfico por personaje) y la cuadrícula «Hechizo × turno» de Combate. |
+
+## 4. Trampas conocidas (no las «arregles» sin entenderlas)
+
+- **Rotación de registros:** Wakfu corta `wakfu.log` cada ~1 MB, a veces en mitad de un combate. Al arrancar con un combate abierto, `seek_to_open_fight` busca su inicio también en `wakfu.log.1`. No la simplifiques para que mire solo un archivo.
+- **Tope de la cola (`PENDING_MAX_LINES`, `source.rs`):** solo se aplica a carpetas inactivas. La carpeta activa entrega todo, porque la vuelta atrás a un combate abierto son miles de líneas; con el tope, el combate perdía su inicio.
+- **`START_SLACK` de 2 s** (`source.rs`): Windows redondea la hora de los archivos. Sin ese margen, un registro escrito justo al abrir Elioscope se ignora y una prueba de CI falla de vez en cuando.
+- **Ajustes viejos** (`settings.rs`): `captures_default_applied` activa una sola vez «HUD visible en capturas» en ajustes anteriores a 0.1.15. Los campos nuevos llevan `#[serde(default)]` para que los ajustes viejos sigan cargando.
+- **Scripts PowerShell:** se pasan con `-Command` desde Rust. En `reader-ocr.ps1`, el número de palabras de una línea de OCR se cuenta con `@(foreach …)`, porque `.Words.Count` falla de forma intermitente en PowerShell 5.1.
+- **Modo lector:**
+  - Las esquirlas se distinguen por su color naranja y los engarces por los símbolos de color junto al icono (rojo, verde, azul y amarillo, que es comodín).
+  - El nivel de cada esquirla se deduce de su número con `shardValue`, que lo duplica en las ranuras donde vale doble.
+- **Servidor local del HUD** (`overlay_server.rs`, `127.0.0.1`):
+  - Solo atiende peticiones con `Host` `127.0.0.1`, `localhost` o `[::1]` y su puerto, como defensa contra el DNS rebinding.
+  - Solo los iconos llevan `Access-Control-Allow-Origin`. `/events` (el combate en directo) **no** debe llevarlo: cualquier web abierta podría leer los nombres y el daño.
+  - Las acciones `/hud/*` exigen la cabecera `x-elioscope-hud`.
+- **CSP de la ventana principal** (`tauri.conf.json`, `app.security.csp`): si la web empieza a cargar algo de un dominio nuevo, añádelo a la directiva que toque (`img-src`, `connect-src`…); no quites la CSP. `style-src` queda fuera de la modificación automática de Tauri porque sus hashes anularían `'unsafe-inline'` y romperían los estilos de React.
+- **Texto del registro en el HUD:** siempre con `textContent`, nunca con `innerHTML`, porque los nombres vienen del juego.
+- **Lector y píxeles:** las comprobaciones de color están en C# dentro de `reader-ocr.ps1`. En PowerShell puro, con `GetPixel`, tardaban segundos por lectura.
+- **Retratos de clase:** salen de la instalación de Wakfu del jugador (`combat_portrait_base`) y nunca se empaquetan con la app. Sin instalación se usa el emblema del CDN.
+- **Iconos de clase y objeto:** vienen del CDN de Ankama con `referrerPolicy="no-referrer"`. Si fallan, se ocultan sin romper la vista.
+- **Mazmorras:** el registro no dice cuándo entras. La prueba fuerte es el cofre del jefe en el botín («Cofre de la Mazmorra X», `dungeon_of_chest`), que da el nombre y marca las salas anteriores seguidas (`claimRoomsForChests`). La insignia de pantalla puede fallar; un «no la vi» nunca borra un «sí».
+- **Lector y catálogo:** el catálogo de objetos se carga al leer si aún no estaba. Antes solo se cargaba con el Constructor abierto y las lecturas de piezas se perdían sin aviso.
+- **Animaciones:** viven en un solo bloque al final de `globals.css` («Motion»). Solo opacidad, transform y color; respetan «reducir movimiento». No animes al actualizar datos en directo, solo al montar.
+- **Builds de nivel bajo:** `levelBracket` y el suelo `floor = 0` del armador están cubiertos por pruebas. Si cambias el comportamiento, cambia también las pruebas a propósito, no para que pasen.
+
+## 5. Probar en local sin molestar al jugador
+
+- Las compilaciones locales son de depuración. Arráncalas ocultas: `Start-Process -WindowStyle Hidden …elioscope-desktop.exe`.
+- Reinicia solo entre combates, salvo que el dueño diga lo contrario.
+- Para compilar sin cerrar la app que está abierta, renombra primero `target/debug/elioscope-desktop.exe`; Windows permite renombrar un exe en uso.
+- El disco C: va justo de espacio y `target/` puede pasar de 20 GB. Si crece mucho, propón `cargo clean`.
+
+## 6. Publicar una versión (solo si el dueño lo pide)
+
+1. Sube la versión en `apps/desktop/src-tauri/Cargo.toml` y en `tauri.conf.json`, y ejecuta `cargo update -p elioscope-desktop --offline`.
+2. Haz el commit y crea la etiqueta `vX.Y.Z`. Al subir la etiqueta se lanza «Build & Release Elioscope», que publica `Elioscope-Windows-x64-setup.exe`.
+
+## 7. Comentarios en el código
+
+- Comenta el **porqué**, no el qué. Bien: «2 s de margen porque Windows redondea la hora del archivo». Mal: «suma a y b».
+- Si cambias código que tiene un comentario, actualiza también el comentario. Un comentario falso es peor que no tener ninguno.

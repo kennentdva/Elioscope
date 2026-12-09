@@ -241,6 +241,8 @@
 .deck-detail { min-height: 96px; padding: 8px; border-radius: 4px; background: var(--row-alt, var(--raised)); }
 .deck-detail strong { font-family: var(--title); font-size: 1rem; }
 .deck-detail p { margin: 4px 0 8px; font-size: .8rem; color: var(--muted); }
+.deck-detail .spell-read { margin: 4px 0 8px; }
+.deck-detail .spell-read p { margin: 0 0 2px; color: var(--text); }
 .deck-library { max-height: min(560px, calc(100dvh - 330px)); overflow: auto; scrollbar-width: thin; align-content: start; }
 .deck-library header { display: grid; gap: 6px; }
 .deck-library h3 { font-family: var(--title); font-size: 1.05rem; text-transform: none; letter-spacing: 0; text-align: left; color: var(--text); }
@@ -378,3 +380,9 @@
 .forge-piece-tools .icon-button { width: 22px; height: 22px; min-height: 22px; padding: 0; }
 .forge-piece-tools .icon-button[aria-pressed="true"] { color: var(--value, var(--accent)); opacity: 1; }
 .build-setup .hint { font-size: .8rem; }
+.reader-items { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.reader-items header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.reader-items ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.reader-items li { display: flex; align-items: center; gap: 6px; }
+.reader-items li > span { flex: 1; min-width: 0; font-size: .82rem; }
+.reader-items small { color: var(--muted); }

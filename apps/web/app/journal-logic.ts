@@ -51,6 +51,48 @@ export function suggestDungeon(enemyNames: string[], learning: JournalLearning) 
   return best;
 }
 
+/** Share of a fight's monsters that must belong to a learned dungeon to call it that dungeon. */
+const ROSTER_SHARE = 0.6;
+const MAX_ROSTER = 40;
+
+/** The dungeon whose learned monsters make up most of this fight, if any. */
+export function matchRoster(enemyNames: string[], rosters: JournalLearning['rosters']): string | null {
+  const names = [...new Set(enemyNames)];
+  if (!rosters || names.length === 0) return null;
+  let best: string | null = null;
+  let bestShare = 0;
+  for (const [dungeon, roster] of Object.entries(rosters)) {
+    const known = new Set(roster);
+    const share = names.filter(name => known.has(name)).length / names.length;
+    if (share >= ROSTER_SHARE && share > bestShare) {
+      best = dungeon;
+      bestShare = share;
+    }
+  }
+  return best;
+}
+
+/**
+ * Learns each dungeon's monsters from the fights that dropped its chest and the rooms claimed
+ * for it. Returns the same object when there is nothing new.
+ */
+export function learnRosters(journal: DungeonEntry[], learning: JournalLearning | undefined): JournalLearning | undefined {
+  const rosters: Record<string, string[]> = { ...(learning?.rosters ?? {}) };
+  let changed = false;
+  for (const entry of journal) {
+    if (entry.source !== 'auto' || !entry.seen_chest || !entry.dungeon) continue;
+    const roster = new Set(rosters[entry.dungeon] ?? []);
+    const before = roster.size;
+    for (const enemy of entry.enemies ?? []) roster.add(enemy.name);
+    if (roster.size !== before) {
+      rosters[entry.dungeon] = [...roster].slice(-MAX_ROSTER);
+      changed = true;
+    }
+  }
+  if (!changed) return learning;
+  return { ...(learning ?? emptyLearning()), rosters };
+}
+
 /**
  * The entry for a finished fight. It takes the name of the salida it continues
  * (the previous fight ended less than SALIDA_GAP_MS before) or the dungeon its
@@ -68,7 +110,14 @@ export function entryFromFight(
   const continues = previous?.source === 'auto' && previous.ended_at !== undefined
     && fight.startedAt >= previous.occurred_at
     && sameRun([previous], previous.ended_at, draft);
-  const dungeon = continues && previous.dungeon
+  // The dungeon chest in the loot names it; it wins over anything guessed. Without a chest
+  // (per-account limit), monsters learned from an earlier chest still name it.
+  const byRoster = fight.dungeon?.name ? null : matchRoster(enemies.map(enemy => enemy.name), learning.rosters);
+  const dungeon = fight.dungeon?.name
+    ? fight.dungeon.name
+    : byRoster
+    ? byRoster
+    : continues && previous.dungeon
     ? previous.dungeon
     : badge.in_dungeon === false ? '' : suggestDungeon(enemies.map(enemy => enemy.name), learning) ?? '';
   const stasis = badge.seen_stasis
@@ -113,7 +162,40 @@ export function entryFromFight(
     breach: Boolean(fight.isBreach),
     ...(badge.in_dungeon === undefined ? {} : { in_dungeon: badge.in_dungeon }),
     ...(badge.seen_stasis === undefined ? {} : { seen_stasis: badge.seen_stasis }),
+    ...(fight.dungeon?.name ? { seen_chest: true } : {}),
+    ...(byRoster ? { roster_match: true, in_dungeon: true } : {}),
   };
+}
+
+/** Rooms before a boss are claimed for its dungeon only when they follow each other this closely. */
+const ROOM_GAP_MS = 10 * 60 * 1000;
+const MAX_ROOMS_BEFORE_BOSS = 6;
+
+/**
+ * The screen badge can miss a dungeon (it read "outside" during a Riktus de Élite run).
+ * The boss chest cannot, so the rooms right before it become that dungeon too: consecutive
+ * victories, close in time, not named after another dungeon and not another boss.
+ */
+export function claimRoomsForChests(journal: DungeonEntry[]): DungeonEntry[] {
+  const autos = journal.filter(entry => entry.source === 'auto').sort((a, b) => a.occurred_at - b.occurred_at);
+  const claims = new Map<string, string>();
+  autos.forEach((boss, index) => {
+    if (!(boss.seen_chest || boss.roster_match) || !boss.dungeon) return;
+    let later = boss;
+    for (let i = index - 1; i >= 0 && index - i <= MAX_ROOMS_BEFORE_BOSS; i--) {
+      const room = autos[i];
+      const gap = later.occurred_at - (room.ended_at ?? room.occurred_at);
+      if (gap > ROOM_GAP_MS || room.outcome === 'defeat' || room.seen_chest || (room.roster_match && room.dungeon !== boss.dungeon)) break;
+      if (room.dungeon && room.dungeon !== boss.dungeon) break;
+      if (room.in_dungeon !== true || room.dungeon !== boss.dungeon) claims.set(room.id, boss.dungeon);
+      later = room;
+    }
+  });
+  if (claims.size === 0) return journal;
+  return journal.map(entry => {
+    const name = claims.get(entry.id);
+    return name ? { ...entry, in_dungeon: true, dungeon: name } : entry;
+  });
 }
 
 function badgeOf(fight: NativeFight): { in_dungeon?: boolean; seen_stasis?: number } {
@@ -160,6 +242,12 @@ export function sameRun(run: DungeonEntry[], runEnd: number, next: DungeonEntry)
  * Returns the same array when nothing changed.
  */
 export function appendFights(journal: DungeonEntry[], fights: NativeFight[], learning: JournalLearning | undefined) {
+  const result = appendFightsUnclaimed(journal, fights, learning);
+  const claimed = claimRoomsForChests(result);
+  return claimed === result ? result : claimed;
+}
+
+function appendFightsUnclaimed(journal: DungeonEntry[], fights: NativeFight[], learning: JournalLearning | undefined) {
   let next = patchFightEntries(journal, fights);
   const known = new Set([...next.map(entry => entry.fight_key).filter(Boolean), ...(learning?.ignored ?? [])]);
   const fresh = fights
@@ -203,6 +291,11 @@ function patchFightEntries(journal: DungeonEntry[], fights: NativeFight[]) {
     }
     if (entry.kamas_loot !== fight.kamas) {
       patched = { ...patched, kamas_loot: fight.kamas };
+    }
+    // The chest arrives a moment after the fight ends, once the entry already exists.
+    const chestName = fight.dungeon?.name;
+    if (chestName && (!entry.dungeon || !entry.seen_chest)) {
+      patched = { ...patched, dungeon: chestName, seen_chest: true };
     }
     const badge = fight.dungeon ? badgeOf(fight) : undefined;
     if (!badge) {
@@ -928,4 +1021,18 @@ export function levelProgress(level: number | null, xpToNext: number | null, siz
   const size = sizes.get(level);
   if (!size || xpToNext > size) return null;
   return { size, done: (size - xpToNext) / size };
+}
+
+export type LootKind = 'token' | 'shard' | 'chest';
+
+/**
+ * Loot whose icon Ankama does not publish (tokens, the shards from breaking items, dungeon
+ * chests): the kind picks a generic icon instead of an empty initial.
+ */
+export function lootKind(name: string): LootKind | null {
+  const text = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (/^(ficha|fichas|jeton|token)\b/.test(text)) return 'token';
+  if (/^(cofre de la mazmorra|coffre du donjon)\b|dungeon chest$/.test(text)) return 'chest';
+  if (/^(esquirlas?|eclats?|shards?)$/.test(text)) return 'shard';
+  return null;
 }

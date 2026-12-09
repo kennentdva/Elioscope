@@ -1413,6 +1413,13 @@ pub async fn combat_download_icon_pack(
     Ok(state.icons.status(&mode, &state.pack_progress))
 }
 
+/// Where the web can load class faces from the player's own Wakfu install
+/// (`<base>/icons/portrait/<breed × 10 + sex>.png`), or None without an install.
+#[tauri::command]
+pub fn combat_portrait_base(state: State<'_, CombatState>) -> Option<String> {
+    state.icons.has_portraits().then(|| state.local_base()).flatten()
+}
+
 #[tauri::command]
 pub async fn combat_icon_cache_status(
     state: State<'_, CombatState>,

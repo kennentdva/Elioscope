@@ -37,9 +37,13 @@ pub struct CombatSettings {
     /// Read the dungeon and stasis indicator at fight boundaries.
     pub auto_dungeon_badge: bool,
     /// Let screen captures and streams (Discord, OBS window capture, Snipping
-    /// Tool) see the HUD. Off by default: viewers of a stream saw it as a
-    /// duplicated HUD over their own.
+    /// Tool) see the HUD. On by default since 0.1.15: players sharing their
+    /// screen expect viewers to see it; whoever wants it hidden turns it off.
     pub hud_in_captures: bool,
+    /// Settings saved before 0.1.15 had captures off by default; they are
+    /// switched on once, and from then on the player's choice stays.
+    #[serde(default)]
+    pub captures_default_applied: bool,
     pub only_allies: bool,
     /// Fighters listed in the HUD meter: "allies" | "enemies" | "all".
     /// `None` keeps following `only_allies` (settings saved before 0.1.7).
@@ -83,7 +87,8 @@ impl Default for CombatSettings {
             show_states: true,
             auto_enemy_card: true,
             auto_dungeon_badge: true,
-            hud_in_captures: false,
+            hud_in_captures: true,
+            captures_default_applied: true,
             only_allies: true,
             hud_side: None,
             hud_opacity: 0.92,
@@ -141,7 +146,14 @@ impl SettingsStore {
             .ok()
             .and_then(|s| serde_json::from_str::<CombatSettings>(&s).ok())
             .unwrap_or_default();
-        Self { path, settings }
+        let mut store = Self { path, settings };
+        if !store.settings.captures_default_applied {
+            let mut next = store.settings.clone();
+            next.hud_in_captures = true;
+            next.captures_default_applied = true;
+            store.update(next);
+        }
+        store
     }
 
     pub fn get(&self) -> CombatSettings {
@@ -239,5 +251,29 @@ impl SettingsStore {
         fs::write(&tmp, serde_json::to_string_pretty(&self.settings)?)?;
         fs::rename(&tmp, &self.path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_show_the_hud_in_captures_once_and_then_keep_the_choice() {
+        let dir = std::env::temp_dir().join(format!("elioscope-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("combat_settings.json");
+        fs::write(&path, r#"{"hudEnabled":true,"hudInCaptures":false}"#).unwrap();
+
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.get().hud_in_captures, "old files switch captures on");
+        let mut next = store.get();
+        next.hud_in_captures = false;
+        store.update(next);
+
+        let reopened = SettingsStore::open(path);
+        assert!(!reopened.get().hud_in_captures, "the player's later choice stays");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

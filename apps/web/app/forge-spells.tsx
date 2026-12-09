@@ -13,6 +13,8 @@ type LibraryRow = { icon: number; spell: number; name: string; kind: string; ele
 import type { CharacterSheet } from './character-sheet-logic';
 import { computeAttackMetrics } from './combat-logic';
 import { BREED_NAMES, wakfuClassKey, WakfuElementIcon } from './wakfu-icons';
+import { ReaderToggle } from './reader-toggle';
+import { storedSpellReads, type StoredRead } from './reader-logic';
 
 type SpellIndex = { classes: Record<string, Record<string, string>> };
 type SpellNotes = Record<string, string>;
@@ -87,6 +89,14 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
       .then(value => { if (live) setTexts(value); }).catch(() => {});
     return () => { live = false; };
   }, []);
+  // Reader mode: texts read from the game's own spell box, with this character's numbers.
+  const [reads, setReads] = useState<StoredRead>({});
+  useEffect(() => {
+    setReads(storedSpellReads());
+    const refresh = () => setReads(storedSpellReads());
+    window.addEventListener('elioscope:spell-read', refresh);
+    return () => window.removeEventListener('elioscope:spell-read', refresh);
+  }, []);
   const [hovered, setHovered] = useState<number>();
   const describe = (icon: number) => {
     const spell = table.byIcon.get(icon)?.spell;
@@ -152,6 +162,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
     <section className="panel workbench-spells deck-window" aria-label="Baraja de hechizos">
       <header className="workbench-spell-head">
         <h2><BookOpen size={18} /> Hechizos</h2>
+        <ReaderToggle />
         <label className="field compact-field"><span>Clase</span>
           <select disabled={!ready} value={job ?? ''} onChange={event => {
             const id = Number(event.target.value) || undefined;
@@ -169,6 +180,14 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
         <button type="button" className="button secondary compact" onClick={() => { onJob(jobChange.id); setJobChange(undefined); }}>Cambiar clase</button>
       </div>}
       {!job && <p className="sheet-note">Elige la clase para ver su biblioteca de hechizos o pega el código de baraja de Wakfu.</p>}
+      {(() => {
+        // Reader mode: which spells of this deck still lack the game's own text.
+        const missing = [...inDeck].filter(icon => !reads[table.byIcon.get(icon)?.spell ?? -1]);
+        if (!inDeck.size || !Object.keys(reads).length && !missing.length) return null;
+        return missing.length
+          ? <p className="sheet-note reader-missing">Sin leer del juego ({missing.length} de {inDeck.size}): {missing.map(nameOf).join(', ')}. Con el modo lector, pasa el ratón por ellos en Wakfu.</p>
+          : <p className="sheet-note reader-missing">Toda la baraja tiene el texto del juego.</p>;
+      })()}
       {job && <div className="deck-body">
         <div className="deck-board">
           <h3>{job === 20 ? 'Hechizos de Belíade' : 'Hechizos activos'} <small>{deck.spells.length}/{activeSlots}</small></h3>
@@ -178,7 +197,13 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
           <div className="deck-detail" aria-live="polite">
             {active !== undefined ? <>
               <strong>{nameOf(active)}</strong>
-              <p>{describe(active)}</p>
+              {(() => {
+                const read = reads[table.byIcon.get(active)?.spell ?? -1];
+                return read ? <div className="spell-read">
+                  {read.lines.map((text, index) => <p key={index}>{text}</p>)}
+                  <small className="hint">Leído del juego con el modo lector · {new Date(read.at).toLocaleDateString()}</small>
+                </div> : <p>{describe(active)}</p>;
+              })()}
               {(() => {
                 const stats = passiveStats(table.byIcon.get(active)?.spell ?? active, level);
                 return stats ? <p className="passive-stats">En la ficha (nv. {level}): <b>{describePassiveStats(stats)}</b>{deck.passives.includes(active) ? ' — ya sumado' : ' — se suma al ponerlo en la baraja'}</p>

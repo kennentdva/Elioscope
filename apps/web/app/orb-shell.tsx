@@ -25,6 +25,8 @@ export type ShellSection = {
 };
 
 type OrbProps = {
+  /** Brief flash after a reader read in Wakfu: recognised (ok) or an item box it could not match (miss). */
+  pulse?: 'ok' | 'miss';
   /** A fight is being read right now: the ring pulses. */
   live?: boolean;
   /** Something needs a look (an update): a gold dot. */
@@ -45,7 +47,7 @@ function currentWindow(): DragWindow | null {
 }
 
 /** The round button: a click opens, a drag moves the window (desktop). */
-export function Orb({ live, alert, size = 56, title = 'Elioscope', draggable, onActivate }: OrbProps) {
+export function Orb({ live, alert, pulse, size = 56, title = 'Elioscope', draggable, onActivate }: OrbProps) {
   const press = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -70,7 +72,7 @@ export function Orb({ live, alert, size = 56, title = 'Elioscope', draggable, on
   return (
     <button
       type="button"
-      className={`orb${live ? ' live' : ''}`}
+      className={`orb${live ? ' live' : ''}${pulse ? ` read ${pulse}` : ''}`}
       style={{ '--orb': `${size}px` } as CSSProperties}
       title={title}
       aria-label={title}
@@ -80,6 +82,7 @@ export function Orb({ live, alert, size = 56, title = 'Elioscope', draggable, on
     >
       <span className="orb-core"><EliaCube size={Math.round(size * 0.56)} /></span>
       {alert && <span className="orb-alert" aria-hidden="true" />}
+      {pulse && <span className="orb-flag" aria-hidden="true">{pulse === 'ok' ? '✓' : '?'}</span>}
     </button>
   );
 }

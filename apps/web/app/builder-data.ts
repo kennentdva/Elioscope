@@ -132,6 +132,10 @@ export type DungeonEntry = {
   in_dungeon?: boolean;
   /** Stasis read from the badge, when its digit was readable. */
   seen_stasis?: number;
+  /** The boss dropped the dungeon chest: proof of a dungeon, stronger than the badge. */
+  seen_chest?: boolean;
+  /** Recognised by its monsters (learned from an earlier chest), without a chest this time. */
+  roster_match?: boolean;
 };
 
 /** What the Diario learned: which dungeon each monster belongs to, and the stasis used there. */
@@ -150,6 +154,11 @@ export type JournalLearning = {
   ignored?: string[];
   /** Levels told by the player (the log only states a level on level-up): level at `at`. */
   levels?: Record<string, { level: number; at: number }>;
+  /**
+   * Monsters of each dungeon, learned from fights that dropped its chest. Since update 1.93 the
+   * chest has a per-account limit, so later runs may bring none: the monsters still tell the dungeon.
+   */
+  rosters?: Record<string, string[]>;
 };
 export type ProfessionItem = {
   id: number;
@@ -205,6 +214,8 @@ export type Workspace = {
   jobLevels?: Record<number, number>;
   activeBuildId?: string;
   savedBuilds?: Record<string, BuildPlan>;
+  /** Deleted builds: their Libro purchases stay but the build is not listed again. */
+  hiddenBuilds?: string[];
   ledgerScope?: { server: string; profile: string };
   title: string;
   level: number;
@@ -222,6 +233,8 @@ export type Workspace = {
   /** Class (Wakfu breed id) and detailed roles the set is meant for. */
   job?: number;
   roles?: PlayRole[];
+  /** Character sex for the build card: 0 male, 1 female (Wakfu's own order). */
+  sex?: 0 | 1;
   elements?: number[];
   deck?: import('./build-deck.ts').BuildDeck;
   /** Characteristic points per line id (see characteristics-logic.ts). */
@@ -236,7 +249,7 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'elements' | 'deck' | 'points' | 'enchantments'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'sex' | 'elements' | 'deck' | 'points' | 'enchantments'>;
 
 /** What a set does in a group. */
 export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;
@@ -244,6 +257,11 @@ export type PlayRole = typeof playRoles[number];
 export const playRoleNames: Record<PlayRole, string> = {
   dmg_melee: 'Daño melé', dmg_distance: 'Daño distancia', tank: 'Tanque',
   support: 'Apoyo', heal: 'Curación', placement: 'Posicionamiento',
+};
+/** Game characteristic icon for each role (Wakassets `characteristics/<code>.png`). */
+export const playRoleIcons: Record<PlayRole, string> = {
+  dmg_melee: 'MELEE_DMG', dmg_distance: 'RANGED_DMG', tank: 'RES_IN_PERCENT',
+  support: 'WP', heal: 'HEAL_IN_PERCENT', placement: 'MP',
 };
 export const legacyBuildId = 'current-build';
 

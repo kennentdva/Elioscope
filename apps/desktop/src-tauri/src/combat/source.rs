@@ -227,10 +227,9 @@ impl SourceWatcher {
             for line in chat {
                 source.pending.push_back((now, line, true));
             }
-            while source.pending.len() > PENDING_MAX_LINES {
-                source.pending.pop_front();
-                self.dropped_lines += 1;
-            }
+            // No cap here: the folder that becomes active in this poll hands out everything,
+            // including the rewind to an open fight (thousands of lines). The cap is applied
+            // below, only to folders that stay inactive.
             wrote_now.push((index, count));
         }
 
@@ -263,10 +262,11 @@ impl SourceWatcher {
                     }
                 }
             } else {
-                while source
-                    .pending
-                    .front()
-                    .is_some_and(|(at, _, _)| now.duration_since(*at) > PENDING_MAX_AGE)
+                while source.pending.len() > PENDING_MAX_LINES
+                    || source
+                        .pending
+                        .front()
+                        .is_some_and(|(at, _, _)| now.duration_since(*at) > PENDING_MAX_AGE)
                 {
                     source.pending.pop_front();
                     self.dropped_lines += 1;
@@ -437,6 +437,20 @@ pub(crate) mod tests {
         assert!(polled.switched);
         assert_eq!(polled.chat, [HIT.trim_end()]);
         assert_eq!(watcher.report(start).active_kind, Some(SourceKind::SteamLauncher));
+    }
+
+    #[test]
+    fn a_burst_bigger_than_the_queue_cap_reaches_the_active_folder_whole() {
+        // Restarting mid-fight rewinds to the fight start: thousands of lines in one poll.
+        // They used to be cut to the last 512, so the fight lost its beginning.
+        let setup = two_installs("burst", true);
+        let mut watcher = SourceWatcher::new();
+        watcher.refresh(None, &setup.candidates);
+        let start = Instant::now();
+        watcher.poll(start);
+        append(&setup.steam.join("wakfu_chat.log"), &HIT.repeat(PENDING_MAX_LINES * 4));
+        let polled = watcher.poll(start + Duration::from_millis(250));
+        assert_eq!(polled.chat.len(), PENDING_MAX_LINES * 4);
     }
 
     #[test]

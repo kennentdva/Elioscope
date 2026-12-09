@@ -1,5 +1,17 @@
 'use client';
 
+import { useState } from 'react';
+import { Coins, Gem, Package } from 'lucide-react';
+import { lootKind } from './journal-logic';
+
+/** Generic icon for loot whose original icon Ankama does not publish (tokens, shards, chests). */
+export function LootFallbackIcon({ name, size = 16 }: { name: string; size?: number }) {
+  const kind = lootKind(name);
+  if (!kind) return null;
+  const Icon = kind === 'token' ? Coins : kind === 'chest' ? Package : Gem;
+  return <Icon size={Math.round(size * 0.7)} className={`loot-fallback loot-${kind}`} aria-hidden="true" />;
+}
+
 const WAKASSETS = 'https://vertylo.github.io/wakassets';
 
 export const BREED_NAMES: Record<number, string> = {
@@ -49,6 +61,9 @@ const BREED_CLASS_KEYS: Record<number, string> = {
 };
 
 export const wakfuClassKey = (id?: number) => id === undefined ? undefined : BREED_CLASS_KEYS[id];
+const BREED_OF_KEY = new Map(Object.entries(BREED_CLASS_KEYS).map(([id, key]) => [key, Number(id)]));
+/** Breed id of an Ankama class key (`sacrier` → 11). */
+export const breedOfClassKey = (key: string) => BREED_OF_KEY.get(key);
 
 const ELEMENT_ICON_FILE: Record<string, string> = {
   fire: 'elements/FIRE.png',
@@ -209,6 +224,34 @@ export function WakfuBreedIcon({
       decoding="async"
       referrerPolicy="no-referrer"
       onError={event => { event.currentTarget.style.display = 'none'; }}
+    />
+  );
+}
+
+/**
+ * Round class face from the player's own Wakfu install (male or female), served by the desktop
+ * app; never bundled. Without the desktop app or the install it falls back to the class emblem.
+ */
+export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
+  breedId: number;
+  sex?: 0 | 1;
+  base?: string | null;
+  size?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!base || failed) return <WakfuBreedIcon breedId={breedId} size={size} />;
+  const name = BREED_NAMES[breedId] ?? `Clase ${breedId}`;
+  return (
+    <img
+      src={`${base}/icons/portrait/${breedId * 10 + sex}.png`}
+      alt={name}
+      title={name}
+      width={size}
+      height={size}
+      className="wakfu-class-portrait"
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
     />
   );
 }

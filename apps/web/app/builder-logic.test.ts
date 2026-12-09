@@ -17,6 +17,7 @@ import {
   importScopedLedger,
   listBuilds,
   openBuild,
+  deleteBuild,
   localMidnightUtcMs,
   mergeLedgerRecords,
   normalizeWorkspace,
@@ -559,4 +560,30 @@ test('equipment filters keep level range, Wakfu rarity and the statistic asked f
   assert.ok(kept.every(row => row.level >= 160 && row.level <= 170 && row.quality === 7 && row.stats.ap > 0));
   assert.ok(kept.some(row => row.id === 21206));
   assert.equal(filterSetEquipment(rows, noEquipmentFilters).length, rows.length);
+});
+
+test('a build can be deleted, the open one hands over to another, and the last one stays', () => {
+  const base = normalizeWorkspace({ title: 'Uno', level: 50, records: [
+    { kind: 'set_purchase', id: 'a', purchase_id: 'p', set_id: 'dos', slot: 'Amuleto', quantity: 1 },
+  ] });
+  const two = openBuild(base, 'dos', 'Dos');
+  const three = openBuild(two, 'tres', 'Tres');
+  // Deleting a closed build: gone from the list, even though the Libro still has its purchase.
+  const withoutTwo = deleteBuild(three, 'dos');
+  assert.ok(withoutTwo);
+  assert.deepEqual(listBuilds(withoutTwo).map(build => build.id).sort(), ['current-build', 'tres']);
+  assert.equal(withoutTwo.records.length, 1, 'Libro records are kept');
+  // Deleting the open build opens the next one.
+  const withoutThree = deleteBuild(withoutTwo, 'tres');
+  assert.equal(withoutThree?.activeBuildId, 'current-build');
+  assert.equal(withoutThree?.title, 'Uno');
+  assert.deepEqual(listBuilds(withoutThree!).map(build => build.id), ['current-build']);
+  // The last build cannot go, and survives a reload with the hidden list.
+  assert.equal(deleteBuild(withoutThree!, 'current-build'), null);
+  assert.deepEqual(normalizeWorkspace(structuredClone(withoutThree)).hiddenBuilds, ['dos', 'tres']);
+});
+
+test('dungeon monsters learned from chests survive a reload', () => {
+  const loaded = normalizeWorkspace({ journalLearning: { enemies: {}, stasis: {}, rosters: { 'Riktus de Élite': ['Riktus Enmascarado', 7] } } });
+  assert.deepEqual(loaded.journalLearning?.rosters, { 'Riktus de Élite': ['Riktus Enmascarado'] });
 });

@@ -551,6 +551,15 @@ impl TurnTracker {
                     .or_else(|| self.last_hitter.get(target).cloned())
                     .or_else(|| self.recorder.sole_ally());
                 if let Some(ally) = dot_owner {
+                    // A hit with no source tag right after the ally's turn closed, before anyone
+                    // else acts, is the tail of the last spell they cast (Rogue's Detonación,
+                    // bomb blasts): Wakfu writes "seconds returned" before the damage lands.
+                    let mut tags = tags;
+                    let just_closed = self.turn.is_none()
+                        && self.last_turn.as_ref().is_some_and(|t| t.character_name == ally);
+                    if tags.source.is_none() && just_closed {
+                        tags.source = self.last_spell.get(&ally).cloned();
+                    }
                     self.credit_indirect(&ally, target, amount, tags);
                     return None;
                 }
@@ -1058,6 +1067,38 @@ mod tests {
     use crate::combat::icons::IconCatalog;
     use std::path::PathBuf;
 
+    /// Shape of a real Rogue fight (2026-12-08): Detonación lands after "seconds returned",
+    /// with no source tag. It must be named after the spell, not "Efectos / DoT".
+    #[test]
+    fn an_untagged_hit_right_after_the_turn_takes_the_last_spell_name() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            " INFO 21:51:10,000 - [_FL_] fightId=1 Jefe breed : 4538 [-1] isControlledByAI=true obstacleId : -1",
+            " INFO 21:51:10,001 - [_FL_] fightId=1 Pícaro breed : 13 [7] isControlledByAI=false obstacleId : -1",
+            " INFO 21:51:15,000 - [Información (combate)] Pícaro lanza el hechizo Detonación.",
+            " INFO 21:51:18,000 - [Información (combate)] 12 segundos devueltos para el siguiente turno.",
+            " INFO 21:51:19,000 - [Información (combate)] Jefe: -1.147 PdV (agua)",
+            " INFO 21:51:20,000 - [Información (combate)] Jefe lanza el hechizo Golpe.",
+            " INFO 21:51:21,000 - [Información (combate)] Jefe: -300 PdV (agua)",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let rogue = json["fights"][0]["fighters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Pícaro")
+            .unwrap()
+            .clone();
+        assert_eq!(rogue["damage"], 1147 + 300);
+        let names: Vec<_> = rogue["effects"].as_array().unwrap().iter().map(|e| e["name"].clone()).collect();
+        assert!(names.contains(&serde_json::json!("Detonación")), "{names:?}");
+        // Once someone else acts, an untagged hit is no longer the tail of that spell.
+        assert!(names.contains(&serde_json::json!("Efectos / DoT")), "{names:?}");
+    }
+
     #[test]
     fn attributes_hemofilia_dot_after_turn_end_and_records_enemy_roster() {
         let mut tracker = TurnTracker::new();
@@ -1276,6 +1317,42 @@ mod tests {
         assert_eq!(nomada["allyTurn"], true);
         let arquero = challenges.iter().find(|c| c["name"] == "Arquero").unwrap();
         assert!(arquero["turnOf"].is_null());
+    }
+
+    /// Real shape (2026-12-08, Riktus de Élite): the badge read missed the dungeon, but the
+    /// boss dropped its chest. The chest marks the fight as a dungeon and names it.
+    #[test]
+    fn a_dungeon_chest_in_the_loot_marks_and_names_the_dungeon() {
+        let mut tracker = TurnTracker::new();
+        for line in [
+            " INFO 22:18:00,100 - [_FL_] fightId=901 Pícaro breed : 13 [1] isControlledByAI=false",
+            " INFO 22:18:00,110 - [_FL_] fightId=901 Jefe breed : 4538 [-1] isControlledByAI=true",
+            " INFO 22:18:10,000 - [Información (combate)] Jefe: -1.000 PdV (Agua)",
+            " INFO 22:19:27,900 - [Información (combate)] Combate terminado, haz clic aquí para abrir la pantalla de fin de combate.",
+            " INFO 22:19:28,106 - [Información (juego)] Has recogido 4x Cofre de la Mazmorra Riktus de Élite .",
+            " INFO 22:19:28,114 - [Información (juego)] Has recogido 4x Ficha exquisita .",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(
+            json["fights"][0]["dungeon"],
+            serde_json::json!({"inDungeon": true, "stasis": null, "name": "Riktus de Élite"})
+        );
+        // A later "no badge" read from the screen does not undo it.
+        tracker.recorder.set_dungeon(901, false, None);
+        let json = tracker.recorder.to_json(&icons, false, None);
+        assert_eq!(json["fights"][0]["dungeon"]["inDungeon"], true);
+    }
+
+    #[test]
+    fn chest_names_are_read_in_spanish_french_and_english() {
+        use super::super::fight_recap::dungeon_of_chest;
+        assert_eq!(dungeon_of_chest("Cofre de la Mazmorra Riktus de Élite").as_deref(), Some("Riktus de Élite"));
+        assert_eq!(dungeon_of_chest("Coffre du donjon Bouftou").as_deref(), Some("Bouftou"));
+        assert_eq!(dungeon_of_chest("Gobball Dungeon Chest").as_deref(), Some("Gobball"));
+        assert_eq!(dungeon_of_chest("Cofre de madera"), None);
     }
 
     #[test]

@@ -173,6 +173,11 @@ impl IconCatalog {
             .monster_icon_url(monster_id)
     }
 
+    /// True when the local Wakfu install gave us the class faces (`gui.jar` found).
+    pub fn has_portraits(&self) -> bool {
+        self.game.read().unwrap_or_else(PoisonError::into_inner).has_portraits()
+    }
+
     /// Round class face of the class selection screen, served by the local server.
     /// The file is `<breed * 10 + sex>.png`, as in the game (0 male, 1 female).
     pub fn portrait_url(&self, breed_id: u32, name: &str, local_base: Option<&str>) -> Option<String> {

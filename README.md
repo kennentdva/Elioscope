@@ -15,7 +15,9 @@
 </p>
 
 > [!NOTE]
-> **Proyecto comunitario independiente, sin aval público de Ankama.** El HUD es una ventana aparte y el contador lee el registro local de Wakfu. La guía explica cuándo se captura la ventana, qué datos se comparten y cómo consultar a Ankama. [Cómo funciona y qué reglas se aplican](docs/como-funciona.md)
+> **Proyecto comunitario independiente, sin aval público de Ankama.** El HUD es una ventana aparte y el contador lee el registro local de Wakfu. La guía explica cuándo se captura la ventana, qué datos se comparten y cómo consultar a Ankama. [Cómo funciona y qué reglas se aplican](docs/como-funciona.md) · [Mensaje de revisión para Ankama](docs/mensaje-ankama.md)
+
+**Juego limpio.** Elioscope no lee ni escribe la memoria de Wakfu, no inyecta código, no toca la red del juego y no envía teclas ni clics. Solo lee los archivos de registro que Wakfu escribe en tu disco y capturas de lo que ya ves en pantalla. Nuestro objetivo es ayudar a quien empieza, vuelve o anda perdido a aprovechar su tiempo en Wakfu.
 
 ## Empieza aquí
 
@@ -119,6 +121,14 @@ Elige **clase, rol y elementos** y pulsa **Armar set**. Si hay builds de la clas
 
 Cada propuesta indica las piezas que faltan y el coste de las que tienen precio. **Equipar este set** lo pone en el Constructor (con **Deshacer**) y **Guardar como conjunto nuevo** lo guarda aparte. El formulario va en tres tarjetas: **Qué buscas** (clase, rol, elementos, melé o distancia, dominios extra), **Objetivos de la ficha** (PA, PM, alcance, PW, crítico y resistencia) y **Contar con** (tus características, tus engarces actuales o estimados, y el presupuesto). En **Ajustes avanzados** quedan la rareza, el orden de prioridades y limitar la búsqueda a tu inventario. Si cambias una condición, vuelve a armar el set para aplicar una propuesta actualizada.
 
+### Modo lector
+
+Actívalo con el interruptor de **Hechizos** o de **Equipo › Leído del juego**. Viene apagado. En Wakfu, deja el ratón quieto sobre un hechizo o una pieza:
+
+- Elioscope lee el recuadro que muestra el juego con el OCR de Windows. Las piezas se guardan con sus engarces y su nivel de esquirla.
+- El orbe muestra **✓** si reconoció lo leído y **?** si vio un recuadro de objeto que no reconoce. Lo que no reconoce queda en **Leído del juego** para revisarlo.
+- **Equipar todo** pone de una vez en tu build las piezas leídas.
+
 **Leer mis piezas desde Wakfu:** con el equipamiento (**O**) abierto en el juego, Elioscope reconoce las piezas de tu lista «Equipables» por su icono y las apunta como tuyas.
 
 ## Oficios, Libro y Diario
@@ -127,7 +137,7 @@ Cada propuesta indica las piezas que faltan y el coste de las que tienen precio.
 
 - **Oficios:** apunta tus niveles y tu stock. **Aprovechar mi stock** dice qué puedes fabricar ya y qué te falta por poco; **Ruta más cómoda** propone recetas por tramos de nivel; **Plan paso a paso** calcula el árbol de materiales.
 - **Libro:** compras y ventas en kamas, gasto por conjunto y lo que ganas en el mercadillo.
-- **Diario:** cada combate terminado, agrupado por salida de mazmorra. Lee la torre de mazmorra y la estasis de una captura de la ventana. Guarda tiempos, victorias, retos (y en qué turno se falló), XP con la tabla de niveles 1–230, botín del grupo, objetos rotos con su Polvo y Esquirlas, y la Devoción ganada. El detalle ocupa 2–5 KB por combate y **Borrar historial** lo limpia por periodo.
+- **Diario:** cada combate terminado, agrupado por salida de mazmorra. Reconoce la mazmorra por el cofre del jefe y, cuando ya no hay cofre (límite por cuenta), por sus monstruos; también lee la torre de mazmorra y la estasis de una captura de la ventana. **Historial** dibuja tu daño por turno o por combate y lo compara con tus combates anteriores. Guarda tiempos, victorias, retos (y en qué turno se falló), XP con la tabla de niveles 1–230, botín del grupo, objetos rotos con su Polvo y Esquirlas, y la Devoción ganada. El detalle ocupa 2–5 KB por combate y **Borrar historial** lo limpia por periodo.
 
 ## Privacidad
 
@@ -179,7 +189,7 @@ pnpm test:browser
 
 La suite admite `ELIOSCOPE_PLAYWRIGHT_MODULE` y `ELIOSCOPE_CHROMIUM` para reutilizar herramientas instaladas localmente.
 
-La arquitectura, los formatos del registro y cómo publicar una versión están en la [documentación técnica](CORE.md).
+La arquitectura, los formatos del registro y cómo publicar una versión están en la [documentación técnica](CORE.md). Las reglas para cualquier persona o IA que toque el código están en [AGENTS.md](AGENTS.md), los cambios de cada versión en [CHANGELOG.md](CHANGELOG.md) y cómo avisar de un fallo de seguridad en [SECURITY.md](SECURITY.md).
 
 ## Créditos
 
