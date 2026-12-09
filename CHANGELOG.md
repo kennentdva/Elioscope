@@ -2,7 +2,7 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
-## Sin publicar
+## 0.1.17
 
 ### Aspecto de Wakfu
 - **Tema del juego:** si tienes un tema de interfaz instalado en Wakfu (por ejemplo Nightflow), Elioscope puede usar sus colores. Se elige en la barra superior; solo se leen los colores de tu instalación, no se copia nada.
