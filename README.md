@@ -137,6 +137,8 @@ Actívalo con el botón del lector en la barra superior (también está en **Hec
 
 - **Oficios:** apunta tus niveles y tu stock. **Aprovechar mi stock** dice qué puedes fabricar ya y qué te falta por poco; **Ruta más cómoda** propone recetas por tramos de nivel; **Plan paso a paso** calcula el árbol de materiales.
 - **Libro:** compras y ventas en kamas, gasto por conjunto y lo que ganas en el mercadillo.
+- **Guía (¿Qué hago ahora?):** con tu build, tu inventario y tu diario te dice qué hacer a continuación (equipo que falta o se quedó atrás, puntos sin repartir, baraja, próximo tramo de equipo, recetas que dan kamas) y te lleva al sitio con un botón.
+- **Sesión de farmeo:** kamas y XP por hora, tiempo hasta el siguiente nivel de personaje y oficio, y lo recolectado; opcionalmente en el HUD fuera de combate.
 - **Diario:** cada combate terminado, agrupado por salida de mazmorra. Reconoce la mazmorra por el cofre del jefe y, cuando ya no hay cofre (límite por cuenta), por sus monstruos; también lee la torre de mazmorra y la estasis de una captura de la ventana. **Historial** dibuja tu daño por turno o por combate y lo compara con tus combates anteriores. Guarda tiempos, victorias, retos (y en qué turno se falló), XP con la tabla de niveles 1–230, botín del grupo, objetos rotos con su Polvo y Esquirlas, y la Devoción ganada. El detalle ocupa 2–5 KB por combate y **Borrar historial** lo limpia por periodo.
 
 ## Privacidad

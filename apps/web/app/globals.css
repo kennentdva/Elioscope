@@ -1838,3 +1838,17 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .reader-button { position: relative; }
 .reader-button.on { color: var(--gold, #e8c36a); border-color: var(--gold, #e8c36a); }
 .reader-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #7fd18b; box-shadow: 0 0 6px #7fd18b; }
+/* Guía: «¿Qué hago ahora?» */
+.guide-panel { display: grid; gap: 14px; max-width: 900px; margin: 0 auto; }
+.guide-head { display: flex; align-items: center; gap: 14px; }
+.guide-head h2 { margin: 0; }
+.guide-head p { margin: 2px 0 0; color: var(--muted); }
+.guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.guide-step { display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; background: var(--surface); }
+.guide-step strong { display: block; }
+.guide-step p { margin: 2px 0 0; color: var(--muted); font-size: .86rem; }
+.guide-priority { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.guide-step[data-priority="1"] { border-color: var(--gold, #e8c36a); }
+.guide-step[data-priority="1"] .guide-priority { color: var(--gold, #e8c36a); }
+.guide-done { display: flex; gap: 8px; align-items: center; color: var(--good, #7fd18b); }
+@media (max-width: 640px) { .guide-step { grid-template-columns: 1fr; } }

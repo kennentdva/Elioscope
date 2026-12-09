@@ -2,7 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
-## Sin publicar
+## 0.1.16
+
+### Guía
+- Sección nueva **¿Qué hago ahora?**: con tu build activa, tu inventario y tu diario te dice en orden qué hacer (equipo que falta o se quedó atrás, puntos sin repartir, baraja, el próximo tramo de equipo, oficios y recetas que dan kamas), con un botón que te lleva al sitio.
 
 ### Farmeo
 - **Sesión de farmeo** (Combate): kamas netas y por hora, combates, XP de personajes y oficios con «sube en ~X», y lo más recogido. Se reinicia sola tras 30 min sin actividad.

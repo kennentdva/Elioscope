@@ -14,6 +14,7 @@ import {
   Flame,
   Footprints,
   Hammer,
+  Lightbulb,
   Minimize2,
   Palette as PaletteIcon,
   Pin,
@@ -104,6 +105,7 @@ import { CharacteristicsPanel } from './characteristics-panel';
 import { countEnchantedSlots, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
 import { EnchantmentsPanel } from './enchantments-panel';
 import { EquipmentForge, type ForgeView } from './equipment-forge';
+import { GuidePanel } from './guide-panel';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
@@ -146,7 +148,7 @@ function solveInWorker(payload: ReturnType<typeof buildSolvePayload>): Promise<B
   });
 }
 
-type Tab = 'builder' | 'catalog' | 'professions' | 'market' | 'combat' | 'journal';
+type Tab = 'guide' | 'builder' | 'catalog' | 'professions' | 'market' | 'combat' | 'journal';
 type LedgerTotals = { purchaseKamas: number; setSpent: number; salesKamas: number; saleUnits: number };
 
 function downloadJson(filename: string, payload: unknown) {
@@ -185,6 +187,16 @@ export default function Builder() {
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
   // Like Wakfu, the Constructor opens on the list of builds; a build opens when the player picks it.
   const [buildOpen, setBuildOpen] = useState(false);
+  // Reader mode on/off, for the Guía's hint (the switches announce every change).
+  const [readerOn, setReaderOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    const refresh = () => { bridge.core.invoke<boolean>('reader_enabled').then(setReaderOn).catch(() => {}); };
+    refresh();
+    window.addEventListener('elioscope:reader-toggled', refresh);
+    return () => window.removeEventListener('elioscope:reader-toggled', refresh);
+  }, []);
   // First start: ask once whether to share with the community, instead of hiding it in a tab.
   const [askSharing, setAskSharing] = useState(false);
   useEffect(() => { setAskSharing(communityReady() && !sharingAsked()); }, []);
@@ -289,7 +301,8 @@ export default function Builder() {
   const [savingProposal, setSavingProposal] = useState(false);
 
   useEffect(() => {
-    if (tab !== 'builder' || equipmentIndex) return;
+    // The Guía also needs piece levels (outgrown gear).
+    if ((tab !== 'builder' && tab !== 'guide') || equipmentIndex) return;
     let active = true;
     loadCatalogIndex().then(index => {
       if (active) setEquipmentIndex(index);
@@ -1135,6 +1148,7 @@ export default function Builder() {
   }
 
   const shellSections: ShellSection[] = [
+    { id: 'guide', label: 'Guía', icon: <Lightbulb size={18} /> },
     { id: 'combat', label: 'Combate', icon: <Activity size={18} />, badge: nativeCombat?.fights.length || undefined },
     { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
     { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
@@ -1852,6 +1866,37 @@ export default function Builder() {
             onStatus={setMessage}
             study={journalStudy}
             onExitStudy={() => setJournalStudy(null)}
+          />
+        )}
+
+        {tab === 'guide' && (
+          <GuidePanel
+            title={workspace.title}
+            inventory={workspace.inventory}
+            knownPrices={forgePrices}
+            craftPrices={workspace.craftPrices}
+            input={{
+              level: workspace.level,
+              job: workspace.job,
+              roles: workspace.roles ?? [],
+              equippedLevels: Object.values(workspace.equipped ?? {})
+                .map(id => itemsMetaById.get(id)?.level)
+                .filter((level): level is number => typeof level === 'number'),
+              equippedSlots: Object.keys(workspace.equipped ?? {}).map(Number),
+              points: pointsSummary,
+              deckSpells: workspace.deck?.spells.length ?? 0,
+              jobLevels: workspace.jobLevels ?? {},
+              fights: (nativeCombat?.fights.length ?? 0) + workspace.journal.length,
+              desktop,
+              readerOn: readerOn ?? undefined,
+            }}
+            onGo={action => {
+              setTab(action.tab);
+              if (action.tab === 'builder') {
+                if (action.view) setForgeView(action.view);
+                setBuildOpen(Boolean(action.view));
+              }
+            }}
           />
         )}
 

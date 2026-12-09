@@ -73,6 +73,8 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | `forge-spells.tsx`, `build-deck.ts`, `spell-deck-ids.json` | Baraja de hechizos. El JSON se genera con `scripts/build-spell-deck-ids.mjs`. |
 | `reader-logic.ts`, `reader-toggle.tsx` | Reconoce en el texto leído un recuadro de hechizo o de pieza y lo guarda. |
 | `combat-*.ts(x)` | Pestaña Combate y puente con Tauri (`getTauriBridge`). |
+| `guide-logic.ts`, `guide-panel.tsx` | Guía «¿Qué hago ahora?»: pasos siguientes a partir de la build, el inventario y el diario. Solo usa datos que la app ya tiene; no inventa mazmorras ni niveles del juego. |
+| `farm-session*.ts(x)`, `combat/farm_session.rs` | Sesión de farmeo (kamas, XP de personaje y oficio, recolección) y su vista en el HUD. |
 | `combat-history*.ts(x)` | Diario › Historial (gráfico por personaje) y la cuadrícula «Hechizo × turno» de Combate. |
 
 ## 4. Trampas conocidas (no las «arregles» sin entenderlas)
