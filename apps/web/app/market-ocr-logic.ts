@@ -43,6 +43,7 @@ const HEADER_ALIASES: Record<string, MarketColumnKey> = {
   nom: 'name',
   nivel: 'level',
   nv: 'level',
+  niv: 'level',
   lvl: 'level',
   level: 'level',
   niveau: 'level',
@@ -149,11 +150,17 @@ function matchMarketItem(
   rawName: string,
   normalizedIndex: { item: MarketItem; norm: string }[],
   exactMap: Map<string, MarketItem[]>,
+  level?: number | null,
 ): { item: MarketItem | null; confidence: 'exact' | 'fuzzy' | 'none' } {
   const norm = normalizeSearch(rawName);
   if (!norm || norm.length < 2) return { item: null, confidence: 'none' };
 
-  const exact = exactMap.get(norm);
+  let exact = exactMap.get(norm);
+  // Same name at several levels (Corona susurrona 110 and 200): the «Niv.» column decides.
+  if (exact && exact.length > 1 && level) {
+    const sameLevel = exact.filter(item => item.level === level);
+    if (sameLevel.length >= 1) exact = sameLevel;
+  }
   if (exact && exact.length === 1) {
     return { item: exact[0], confidence: 'exact' };
   }
@@ -219,6 +226,22 @@ function detectFilterHint(words: OcrWord[], headerTopY: number): 'sold' | 'all' 
   return null;
 }
 
+/**
+ * Unit prices from a read of the Mercadillo's «Buscar» list (offers on sale): the cheapest
+ * offer per item. Rows whose item or price still need review are left out.
+ */
+export function listingUnitPrices(rows: ParsedMarketRow[]): { itemId: number; name: string; unit: number }[] {
+  const best = new Map<number, { itemId: number; name: string; unit: number }>();
+  for (const row of rows) {
+    if (!row.matchedItem || row.matchConfidence === 'none' || !row.price || !row.quantity) continue;
+    if (row.warnings.some(code => code === 'price_needs_review' || code === 'quantity_needs_review' || code === 'item_needs_review')) continue;
+    const unit = Math.round(row.price / row.quantity);
+    const known = best.get(row.matchedItem.id);
+    if (!known || unit < known.unit) best.set(row.matchedItem.id, { itemId: row.matchedItem.id, name: row.matchedItem.name, unit });
+  }
+  return [...best.values()];
+}
+
 export function parseMarketOcrCapture(
   capture: OcrCapture,
   items: MarketItem[],
@@ -245,7 +268,9 @@ export function parseMarketOcrCapture(
   // Build horizontal column spans using midpoints between neighboring headers.
   const firstHeader = header[0].word;
   const lastHeader = header[header.length - 1].word;
-  const tableLeft = Math.max(0, firstHeader.x - 100);
+  // Only a little to the left of the first header: further out sits the Mercadillo's
+  // type list (its ˅ arrows were read as rows).
+  const tableLeft = Math.max(0, firstHeader.x - 30);
   const tableRight = capture.width > 0
     ? Math.min(capture.width, lastHeader.x + lastHeader.w + 180)
     : lastHeader.x + lastHeader.w + 180;
@@ -254,9 +279,13 @@ export function parseMarketOcrCapture(
     const left = idx === 0
       ? tableLeft
       : (header[idx - 1].word.x + header[idx - 1].word.w + anchor.word.x) / 2;
+    // Names are left-aligned and can run long («Amuleto de mago imperial»): the name
+    // column reaches the next header. Numbers are right-aligned: split at the midpoint.
     const right = idx === header.length - 1
       ? tableRight
-      : (anchor.word.x + anchor.word.w + header[idx + 1].word.x) / 2;
+      : anchor.key === 'name'
+        ? header[idx + 1].word.x - 4
+        : (anchor.word.x + anchor.word.w + header[idx + 1].word.x) / 2;
     return { key: anchor.key, left, right };
   });
 
@@ -322,9 +351,14 @@ export function parseMarketOcrCapture(
     const quantity = parseColumnQuantity(rawQuantity);
     if (!rawName && price === null && quantity === null) continue;
     if (!rawName && /^\d+\s*\/\s*\d+$/.test(`${rawQuantity} ${rawPrice}`.trim())) continue;
+    // Footer: kamas balance and «Página 1/1.645».
+    if (/\b(?:pagina|page)\b/.test(normalizeSearch(`${rawName} ${rawQuantity} ${rawPrice}`))) continue;
+    // A stray mark (arrow, icon read as a letter) is not an item.
+    if (normalizeSearch(rawName).replace(/[^a-z]/g, '').length < 3 && price === null) continue;
 
     const dateIso = parseColumnDate(rawDate);
-    const matched = matchMarketItem(rawName, normalizedIndex, exactMap);
+    const levelNumber = /^\d{1,3}$/.test(rawLevel) ? Number(rawLevel) : null;
+    const matched = matchMarketItem(rawName, normalizedIndex, exactMap, levelNumber);
     const warnings: MarketRowWarning[] = [];
 
     if (dateIso) warnings.push('no_time_in_history');

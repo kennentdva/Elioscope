@@ -36,6 +36,8 @@ pub struct CombatSettings {
     pub auto_enemy_card: bool,
     /// Read the dungeon and stasis indicator at fight boundaries.
     pub auto_dungeon_badge: bool,
+    /// Keep the HUD up outside fights with the farming session (kamas and XP per hour).
+    pub farm_hud: bool,
     /// Let screen captures and streams (Discord, OBS window capture, Snipping
     /// Tool) see the HUD. On by default since 0.1.15: players sharing their
     /// screen expect viewers to see it; whoever wants it hidden turns it off.
@@ -87,6 +89,7 @@ impl Default for CombatSettings {
             show_states: true,
             auto_enemy_card: true,
             auto_dungeon_badge: true,
+            farm_hud: false,
             hud_in_captures: true,
             captures_default_applied: true,
             only_allies: true,

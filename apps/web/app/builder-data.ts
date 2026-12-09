@@ -212,6 +212,8 @@ export type OcrCapture = {
 export type Workspace = {
   inventoryTrades?: Record<string, boolean>;
   jobLevels?: Record<number, number>;
+  /** Unit prices the player set in Oficios (kamas), by item id. They win over Libro trades. */
+  craftPrices?: Record<number, number>;
   activeBuildId?: string;
   savedBuilds?: Record<string, BuildPlan>;
   /** Deleted builds: their Libro purchases stay but the build is not listed again. */

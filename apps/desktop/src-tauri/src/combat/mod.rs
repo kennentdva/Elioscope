@@ -3,6 +3,7 @@
 //! hybrid Cloud/Local icon cache, OBS Browser Source server, and transparent click-through HUD.
 
 pub mod enemy_card;
+pub mod farm_session;
 pub mod fight_recap;
 pub mod game_assets;
 pub mod hud_assets;
@@ -556,7 +557,12 @@ pub struct CombatState {
     started: AtomicBool,
     /// Last enemy card read from the screen: `{status, card?, message?, readAt}`.
     enemy_card: Mutex<Value>,
+    /// Reader-mode notice shown over Wakfu for a few seconds: (text, recognized, since).
+    toast: Mutex<Option<(String, bool, Instant)>>,
 }
+
+/// How long a reader notice stays over the game.
+const TOAST_FOR: Duration = Duration::from_millis(3500);
 
 impl CombatState {
     pub fn new() -> Self {
@@ -592,6 +598,7 @@ impl CombatState {
             overlay_port: AtomicU16::new(0),
             started: AtomicBool::new(false),
             enemy_card: Mutex::new(Value::Null),
+            toast: Mutex::new(None),
         }
     }
 
@@ -684,6 +691,7 @@ impl CombatState {
             "fights": recap["fights"],
             "breaks": recap["breaks"],
             "devotion": recap["devotion"],
+            "session": recap["session"],
             "paused": core.paused,
             "logAvailable": core.watcher.shown().is_some_and(|s| s.has_files()),
             "logSource": if core.watcher.shown().is_some_and(|s| s.chat_exists()) { "wakfu_chat.log" } else { "wakfu.log" },
@@ -797,9 +805,38 @@ impl CombatState {
         self.hub.broadcast_hover(index);
     }
 
-    fn push_overlay_snapshot(&self) {
+    /// The reader notice still on screen, if any.
+    fn toast_json(&self) -> Value {
+        let toast = self.toast.lock().unwrap_or_else(PoisonError::into_inner);
+        match toast.as_ref() {
+            Some((text, ok, since)) if since.elapsed() < TOAST_FOR => json!({ "text": text, "ok": ok }),
+            _ => Value::Null,
+        }
+    }
+
+    pub fn toast_visible(&self) -> bool {
+        !self.toast_json().is_null()
+    }
+
+    /// Farming HUD: on, the session still active, and no fight on screen (the
+    /// last one keeps the HUD for the usual seconds after it ends).
+    pub fn farm_hud_visible(&self) -> bool {
         let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
         let cfg = core.settings.get();
+        let now = saved_fights::now_ms();
+        let (live, ended_at) = core.tracker.recorder.hud_activity_state();
+        let hold_ms = i64::from(cfg.auto_hide_seconds.clamp(3, 120)) * 1000;
+        cfg.farm_hud
+            && !live
+            && ended_at.is_none_or(|at| now.saturating_sub(at) > hold_ms)
+            && core.tracker.recorder.session.is_active(now)
+    }
+
+    fn push_overlay_snapshot(&self) {
+        let farm_hud = self.farm_hud_visible();
+        let core = self.core.lock().unwrap_or_else(PoisonError::into_inner);
+        let cfg = core.settings.get();
+        let farm = if farm_hud { core.tracker.recorder.session.hud_json() } else { Value::Null };
         let prefer_local = cfg.icon_mode == "local";
         let local_base = self.local_base();
         let recap = core
@@ -821,6 +858,7 @@ impl CombatState {
         let reader = core.reader_json(Instant::now());
         drop(core);
         let card = self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let toast = self.toast_json();
 
         self.hub.broadcast_snapshot(&json!({
             "fight": latest,
@@ -832,6 +870,8 @@ impl CombatState {
             "recentCasts": casts,
             "reader": { "status": reader["status"], "message": reader["message"] },
             "enemyCard": card,
+            "farm": farm,
+            "toast": toast,
         }));
     }
 
@@ -1258,6 +1298,34 @@ pub async fn combat_reset_session(
     }
     state.hub.clear_casts();
     state.push_overlay_snapshot();
+    let snap = state.full_state_json();
+    let _ = app.emit("combat:update", snap.clone());
+    Ok(snap)
+}
+
+/// Shows what reader mode just read over Wakfu, in the HUD window, for a few seconds.
+#[tauri::command]
+pub async fn combat_reader_toast(
+    state: State<'_, CombatState>,
+    text: String,
+    ok: bool,
+) -> Result<(), String> {
+    let text: String = text.chars().take(80).collect();
+    *state.toast.lock().unwrap_or_else(PoisonError::into_inner) = Some((text, ok, Instant::now()));
+    state.push_overlay_snapshot();
+    Ok(())
+}
+
+/// Starts the farming session over (kamas, XP and gathering per hour).
+#[tauri::command]
+pub async fn combat_reset_farm(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+) -> Result<Value, String> {
+    {
+        let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+        core.tracker.recorder.reset_session();
+    }
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
     Ok(snap)

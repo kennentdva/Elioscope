@@ -2,6 +2,23 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## Sin publicar
+
+### Farmeo
+- **Sesión de farmeo** (Combate): kamas netas y por hora, combates, XP de personajes y oficios con «sube en ~X», y lo más recogido. Se reinicia sola tras 30 min sin actividad.
+- **Farmeo en el HUD:** fuera de combate, el HUD sobre Wakfu muestra kamas/h, XP/h y cuándo subes de nivel.
+
+### Oficios
+- **Recetas rentables:** coste, valor y ganancia por tanda con tus precios; orden por «Más XP» o «Más kamas».
+- **Valor del stock** y precio editable por recurso.
+
+### Mercadillo
+- La pestaña **Buscar** se lee bien: nombres largos, columna «Niv.» (distingue objetos con el mismo nombre), sin filas falsas.
+- **Guardar precios:** las ofertas leídas pasan a ser tus precios en Oficios.
+
+### Modo lector
+- Aviso grande sobre Wakfu, en la ventana del HUD, de lo que se acaba de leer («✓ Leído: La zarpa · 4 engarces» o «? No reconocí este objeto»).
+
 ## 0.1.15
 
 ### Combate

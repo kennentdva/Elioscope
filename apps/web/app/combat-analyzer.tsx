@@ -46,6 +46,7 @@ import {
 } from './combat-native';
 import { BREED_NAMES, LootFallbackIcon, WakfuBreedIcon, WakfuElementIcon, WakfuIcon } from './wakfu-icons';
 import { shareRecapImage } from './recap-image';
+import { FarmSessionCard } from './farm-session';
 import { spellTurnMatrix } from './combat-history-logic';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
@@ -124,6 +125,19 @@ export function CombatAnalyzer({
   const [compareId, setCompareId] = useState<string | number | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
   const [showManualDrawer, setShowManualDrawer] = useState(false);
+  const [farmBusy, setFarmBusy] = useState(false);
+  async function resetFarm() {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    setFarmBusy(true);
+    try {
+      onNativeStateChange(await bridge.core.invoke<NativeCombatState>('combat_reset_farm'));
+    } catch {
+      // The card keeps the old numbers; nothing else depends on it.
+    } finally {
+      setFarmBusy(false);
+    }
+  }
   const [manualText, setManualText] = useState('');
   const [manualFights, setManualFights] = useState<NativeFight[] | null>(null);
   const [copiedObs, setCopiedObs] = useState(false);
@@ -747,6 +761,10 @@ export function CombatAnalyzer({
           </div>
         </header>
 
+        {desktop && nativeState?.session && nativeState.session.lastClock !== null && (
+          <FarmSessionCard session={nativeState.session} busy={farmBusy} onReset={() => void resetFarm()}
+            hud={Boolean(settings?.farmHud)} onHud={settings ? on => void updateSettings(on ? { farmHud: true, hudEnabled: true } : { farmHud: false }) : undefined} />
+        )}
         {desktop && nativeState && (
           showLogLocation
           || nativeState.reader?.status === 'searching'

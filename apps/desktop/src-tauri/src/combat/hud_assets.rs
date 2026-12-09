@@ -468,10 +468,50 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .reader-note[data-state="error"] { border-color: rgba(255, 122, 107, 0.7); color: #ffb0a6; }
   .reader-note[data-state="paused"] { border-color: rgba(166, 186, 196, 0.5); color: #c8d4da; }
+  /* Reader-mode notice: what was just read under the mouse. Alone outside a fight. */
+  body.toast-only #root > :not(#toast) { display: none !important; }
+  .toast {
+    width: var(--panel-w);
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(12, 18, 22, 0.94);
+    border: 2px solid #7fd18b;
+    color: #ffffff;
+    font-size: calc(13px * var(--font-scale));
+    font-weight: 700;
+    display: flex; gap: 8px; align-items: center;
+    animation: toast-in .25s cubic-bezier(.2, .9, .3, 1.3);
+  }
+  .toast[data-ok="false"] { border-color: #f0a040; }
+  .toast .t-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #7fd18b; color: #0b1114; font-size: 14px; flex: none; }
+  .toast[data-ok="false"] .t-mark { background: #f0a040; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+  /* Farming view: outside fights, only the bar and the session numbers. */
+  body.farm-mode #root > :not(#bar):not(#farm):not(#reader-note) { display: none !important; }
+  body.farm-mode #bar .pill:not(#btn-recap), body.farm-mode #bar .sep + .sep { display: none !important; }
+  .farm {
+    width: var(--panel-w);
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba(12, 18, 22, 0.88);
+    border: 1px solid rgba(127, 209, 139, 0.45);
+    color: #e8f1f4;
+    font-size: calc(11px * var(--font-scale));
+    display: grid;
+    gap: 3px;
+  }
+  .farm-top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .farm-top b, .farm-line b { font-family: "IBM Plex Mono", Consolas, monospace; font-variant-numeric: tabular-nums; color: #ffffff; }
+  .farm-top .farm-k b { color: #f1d88f; }
+  .farm-top small, .farm-line small { color: #a9bcc4; }
+  .farm-line { display: flex; gap: 6px; align-items: baseline; }
+  .farm-line span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
 <div id="root">
+  <div id="toast" class="toast" role="status" hidden></div>
   <div id="bar" class="bar">
     <span id="drag" class="drag" title="Arrastrar HUD">⋮⋮</span>
     <span class="sep"></span>
@@ -529,6 +569,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   <div id="meter" class="meter-list" hidden></div>
   <div id="spell-tip" class="spell-tip" hidden></div>
   <div id="reader-note" class="reader-note" role="status" hidden></div>
+  <div id="farm" class="farm" aria-label="Sesión de farmeo" hidden></div>
 </div>
 <div id="grip" class="grip" title="Arrastra para cambiar el tamaño. Doble clic: tamaño automático."></div>
 
@@ -560,6 +601,9 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const valPrev = document.getElementById('val-prev');
   const meterEl = document.getElementById('meter');
   const readerNote = document.getElementById('reader-note');
+  const farmEl = document.getElementById('farm');
+  const toastEl = document.getElementById('toast');
+  let lastToastText = null;
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
@@ -676,7 +720,65 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     hudCall('/hud/combo-rect?tiles=' + tiles.join(';'));
   }
 
+  // Builds a small element with text only (names come from the game log: never innerHTML).
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  const farmNum = (n) => Number(n || 0).toLocaleString('es-CO');
+  function farmTime(min) {
+    if (min < 60) return min + ' min';
+    const h = Math.floor(min / 60);
+    return h >= 48 ? Math.round(h / 24) + ' días' : h + ' h ' + String(min % 60).padStart(2, '0');
+  }
+  function renderFarm(farm) {
+    const top = el('div', 'farm-top');
+    const add = (parent, cls, label, value) => {
+      const span = el('span', cls);
+      span.append(el('small', '', label + ' '), el('b', '', value));
+      parent.append(span);
+    };
+    add(top, 'farm-k', 'Kamas', (farm.kamasNet < 0 ? '−' : '') + farmNum(Math.abs(farm.kamasNet)));
+    add(top, '', '/h', farm.kamasPerHour == null ? '—' : farmNum(farm.kamasPerHour));
+    add(top, '', 'Combates', farmNum(farm.fights));
+    add(top, '', 'Sesión', farmTime(farm.minutes || 0));
+    const rows = [top];
+    for (const line of farm.lines || []) {
+      const row = el('div', 'farm-line');
+      row.append(el('span', '', line.name + (line.levels ? ' (+' + line.levels + ' niv.)' : '')));
+      const rate = el('span');
+      rate.append(el('b', '', line.xpPerHour == null ? '—' : farmNum(line.xpPerHour)), el('small', '', ' XP/h'));
+      row.append(rate);
+      if (line.ttlMin != null) row.append(el('small', '', '· sube en ' + farmTime(line.ttlMin)));
+      rows.push(row);
+    }
+    farmEl.replaceChildren(...rows);
+  }
+
   function render() {
+    const farm = latestSnapshot && latestSnapshot.farm;
+    const liveFight = latestSnapshot && latestSnapshot.fight && latestSnapshot.fight.live;
+    const toast = isIngame && latestSnapshot && latestSnapshot.toast;
+    toastEl.hidden = !toast;
+    document.body.classList.toggle('toast-only', Boolean(toast && !liveFight));
+    if (toast) {
+      const key = (toast.ok ? '1' : '0') + toast.text;
+      if (key !== lastToastText) {
+        lastToastText = key;
+        toastEl.dataset.ok = String(Boolean(toast.ok));
+        toastEl.replaceChildren(el('span', 't-mark', toast.ok ? '✓' : '?'), el('span', '', toast.text));
+        // Restart the entrance animation for each new read.
+        toastEl.style.animation = 'none'; void toastEl.offsetWidth; toastEl.style.animation = '';
+      }
+    } else {
+      lastToastText = null;
+    }
+    const farmMode = Boolean(isIngame && farm && !liveFight);
+    document.body.classList.toggle('farm-mode', farmMode);
+    farmEl.hidden = !farmMode;
+    if (farmMode) renderFarm(farm);
     const classic = cfg.hudLayout === 'classic';
     document.body.classList.toggle('classic', classic);
     // Over the game, say why the counter is still empty instead of showing a bare zero.

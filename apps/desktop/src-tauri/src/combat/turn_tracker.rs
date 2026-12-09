@@ -119,6 +119,8 @@ static PARTY_LOGOUT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?) vient de quitter notre monde\.?$").expect("valid regex"));
 static DEVOTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\+([0-9][0-9\s.,]*)\s+pts?\.?\s+de citoyenneté\s+\(Dévotion\)\.?$").expect("valid regex"));
+static KAMAS_LOST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^Vous\s+avez\s+perdu\s+([0-9][0-9\s.,]*?)\s+kamas?\.?$").expect("valid regex"));
 static KAMAS_WON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Vous\s+avez\s+gagn[ée]\s+([0-9][0-9\s.,]*)\s+kamas?").expect("valid regex"));
 static CHALLENGE_OK: LazyLock<Regex> =
@@ -357,6 +359,18 @@ impl TurnTracker {
             }
             if let Some(item) = ITEM_LOST.captures(body) {
                 self.recorder.consumed(item[2].trim(), parse_amount(&item[1]), 0);
+                return None;
+            }
+            if let Some(kamas) = KAMAS_LOST.captures(body) {
+                self.recorder.kamas_lost(parse_amount(&kamas[1]));
+                return None;
+            }
+            // Outside a fight, "X: +N points d'XP" is a job (Peletero, Leñador…).
+            if let Some(xp_cap) = XP_GAINED.captures(body) {
+                if let Some(job) = XP_EARNER.captures(body) {
+                    let next = XP_NEXT.captures(body).map(|c| parse_amount(&c[1]));
+                    self.recorder.job_xp(job[1].trim(), parse_amount(&xp_cap[1]), next);
+                }
                 return None;
             }
             if let Some(loot) = LOOT_PICKED.captures(body) {
@@ -1353,6 +1367,33 @@ mod tests {
         assert_eq!(dungeon_of_chest("Coffre du donjon Bouftou").as_deref(), Some("Bouftou"));
         assert_eq!(dungeon_of_chest("Gobball Dungeon Chest").as_deref(), Some("Gobball"));
         assert_eq!(dungeon_of_chest("Cofre de madera"), None);
+    }
+
+    #[test]
+    fn the_farming_session_adds_job_xp_kamas_and_gathering_outside_fights() {
+        let mut tracker = TurnTracker::new();
+        let lines = [
+            " INFO 16:00:00,000 - [Información (juego)] Peletero: +120 puntos de XP.  Próximo nivel en: 1.500.",
+            " INFO 16:05:00,000 - [Información (juego)] Has recogido 4x Piel de gerbilinda .",
+            " INFO 16:10:00,000 - [Información (juego)] Has ganado 7 kamas.",
+            " INFO 16:20:00,000 - [Información (juego)] Has perdido 2.000 kamas.",
+            " INFO 16:20:01,000 - [Información (juego)] Has perdido 2x Kamas de chocolate de Nawidad .",
+            " INFO 16:30:00,000 - [Información (juego)] Peletero: +80 puntos de XP.  Próximo nivel en: 1.420.",
+        ];
+        for line in lines {
+            tracker.process_raw_line(line);
+        }
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let session = &tracker.recorder.to_json(&icons, false, None)["session"];
+        assert_eq!(session["elapsedMs"], 30 * 60 * 1000);
+        assert_eq!(session["kamasWon"], 7);
+        assert_eq!(session["kamasLost"], 2000, "lost chocolate kamas are an item, not kamas");
+        assert_eq!(session["jobs"][0]["name"], "Peletero");
+        assert_eq!(session["jobs"][0]["xp"], 200);
+        assert_eq!(session["jobs"][0]["toNext"], 1420);
+        assert_eq!(session["items"][0]["name"], "Piel de gerbilinda");
+        assert_eq!(session["items"][0]["quantity"], 4);
+        assert!(tracker.recorder.current_fight_id().is_none(), "job XP does not open a fight");
     }
 
     #[test]

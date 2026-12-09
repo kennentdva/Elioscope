@@ -5,6 +5,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { slotNames, type Catalog, type MarketItem, type Movement, type Trade } from './builder-data';
 import { currency, duplicateTradeMessage, fmt, formatCount, suggestMarketKamas } from './builder-logic';
 import {
+  listingUnitPrices,
   parseMarketOcrCapture,
   type MarketRowWarning,
   type ParsedMarketCapture,
@@ -19,6 +20,8 @@ type Props = {
   inventory: Record<number, number>;
   notices: Extract<Movement, { kind: 'sale_notice' }>[];
   confirm: (trade: Trade, slot?: string, deductStock?: boolean, allowDuplicate?: boolean) => Promise<void>;
+  /** Saves offer prices read from «Buscar» as the player's prices (Oficios, recipes). */
+  onSavePrices?: (prices: { itemId: number; unit: number }[]) => void;
 };
 
 const warningLabels: Record<MarketRowWarning, string> = {
@@ -36,7 +39,7 @@ const filterHintLabels = {
   unsold: 'Filtro detectado: No vendidos',
 } as const;
 
-export function MarketReview({ catalog, marketItems, desktop, inventory, notices, confirm }: Props) {
+export function MarketReview({ catalog, marketItems, desktop, inventory, notices, confirm, onSavePrices }: Props) {
   const [parsedCapture, setParsedCapture] = useState<ParsedMarketCapture | null>(null);
   const [kind, setKind] = useState<'purchase' | 'sale'>('purchase');
   const [item, setItem] = useState('');
@@ -207,9 +210,22 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
 
         {parsedCapture?.headerDetected && parsedCapture.rows.length > 0 && (
           <div className="ocr-rows-box">
-            {parsedCapture.detectedFilter && (
+            {parsedCapture.detectedFilter && !parsedCapture.columns.includes('date') ? null : parsedCapture.detectedFilter && (
               <p className="callout">{filterHintLabels[parsedCapture.detectedFilter]}</p>
             )}
+            {onSavePrices && !parsedCapture.columns.includes('date') && (() => {
+              // No date column: this is «Buscar» (offers), not the sales history.
+              const offers = listingUnitPrices(parsedCapture.rows);
+              return offers.length > 0 && (
+                <div className="callout">
+                  <span>Ofertas del Mercadillo: {formatCount(offers.length, 'precio legible', 'precios legibles')}. Guárdalos como tus precios para calcular recetas y el valor de tu stock en Oficios.</span>
+                  <button type="button" className="button secondary compact" onClick={() => {
+                    onSavePrices(offers);
+                    setMessage(`${formatCount(offers.length, 'precio guardado', 'precios guardados')} en Oficios.`);
+                  }}>Guardar precios</button>
+                </div>
+              );
+            })()}
             <div className="item-list compact-list">
               {parsedCapture.rows.map(row => (
                 <div className="result-item" key={row.rowIndex}>

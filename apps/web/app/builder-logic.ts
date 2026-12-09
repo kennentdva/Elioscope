@@ -249,6 +249,11 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       ? Object.fromEntries(Object.entries(data.inventoryTrades).filter(([, affectsInventory]) => typeof affectsInventory === 'boolean'))
       : undefined,
     jobLevels,
+    craftPrices: data.craftPrices && typeof data.craftPrices === 'object'
+      ? Object.fromEntries(Object.entries(data.craftPrices)
+        .filter(([id, kamas]) => Number.isSafeInteger(Number(id)) && Number.isFinite(kamas) && (kamas as number) > 0)
+        .slice(0, 5000)) as Record<number, number>
+      : undefined,
     activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
     savedBuilds,
     hiddenBuilds: Array.isArray(data.hiddenBuilds)

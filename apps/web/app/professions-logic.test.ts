@@ -149,3 +149,34 @@ test('planning a piece with a single upgrade recipe lists its ingredients instea
   assert.deepEqual(plan.steps.map(step => step.recipe_id), [103]);
   assert.deepEqual(plan.missing.map(item => [item.item_id, item.quantity]), [[12, 5]]);
 });
+
+test('profit of a recipe uses only known prices, and the player price wins', async () => {
+  const { recipeProfit, inventoryValue, mergePrices } = await import('./professions-logic.ts');
+  const recipe = { ingredients: [[1, 2], [2, 3]] as [number, number][], result_id: 9, result_qty: 2 };
+  const prices = mergePrices(new Map([[1, 100], [2, 50], [9, 400]]), { 9: 500 });
+  assert.deepEqual(recipeProfit(recipe, prices), { cost: 350, value: 1000, profit: 650, unpriced: [] });
+  const noIngredient = recipeProfit(recipe, new Map([[1, 100], [9, 400]]));
+  assert.equal(noIngredient.cost, null);
+  assert.equal(noIngredient.profit, null);
+  assert.deepEqual(noIngredient.unpriced, [2]);
+  assert.deepEqual(inventoryValue({ 1: 3, 2: 0, 7: 5 }, prices), { total: 300, priced: 1, unpriced: 1 });
+});
+
+test('sorting by profit puts the biggest total earning first', async () => {
+  const { findInventoryOpportunities } = await import('./professions-logic.ts');
+  const index = {
+    version: '1', items: [
+      { id: 1, name: 'Trigo', level: 1, rarity: 1 }, { id: 10, name: 'Pan', level: 1, rarity: 1 }, { id: 11, name: 'Bollo', level: 1, rarity: 1 },
+    ],
+    recipes: [
+      { id: 100, job_id: 40, level: 1, xp: 50, upgrade: false, result_id: 10, result_qty: 1, ingredients: [[1, 1]] as [number, number][] },
+      { id: 101, job_id: 40, level: 1, xp: 10, upgrade: false, result_id: 11, result_qty: 1, ingredients: [[1, 2]] as [number, number][] },
+    ],
+  };
+  const prices = new Map([[1, 10], [10, 15], [11, 100]]);
+  const byXp = findInventoryOpportunities(index, { 40: 10 }, { 1: 10 }, { prices });
+  assert.equal(byXp.readyNow[0].resultName, 'Pan');
+  const byProfit = findInventoryOpportunities(index, { 40: 10 }, { 1: 10 }, { prices, sortBy: 'profit' });
+  assert.equal(byProfit.readyNow[0].resultName, 'Bollo'); // 80 × 5 batches beats 5 × 10
+  assert.equal(byProfit.readyNow[0].profit?.profit, 80);
+});

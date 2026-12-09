@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use super::farm_session::FarmSession;
 use super::icons::IconCatalog;
 use super::saved_fights::now_ms;
 
@@ -325,6 +326,8 @@ pub struct FightRecorder {
     party: Vec<String>,
     devotion: Vec<DevotionNotice>,
     next_devotion_id: u64,
+    /// Kamas, XP and gathering since the player started this session.
+    pub session: FarmSession,
 }
 
 impl FightRecorder {
@@ -751,6 +754,10 @@ impl FightRecorder {
     }
 
     pub fn victory(&mut self, player: Option<&str>, xp: u64, levels_gained: u32, xp_to_next: Option<u64>) {
+        if let Some(player) = player {
+            self.session.character_xp(self.clock, player, xp, levels_gained, xp_to_next);
+            self.changed = true;
+        }
         if let Some(fight) = self.current.as_mut() {
             fight.victory = true;
             if let Some(player) = player {
@@ -842,8 +849,27 @@ impl FightRecorder {
         self.changed = true;
     }
 
+    pub fn kamas_lost(&mut self, amount: u64) {
+        self.session.kamas_lost(self.clock, amount);
+        self.changed = true;
+    }
+
+    pub fn job_xp(&mut self, job: &str, xp: u64, to_next: Option<u64>) {
+        self.session.job_xp(self.clock, job, xp, to_next);
+        self.changed = true;
+    }
+
+    pub fn reset_session(&mut self) {
+        self.session.reset();
+        self.changed = true;
+    }
+
     pub fn loot(&mut self, item: Option<(&str, u64)>) {
         let clock = self.clock;
+        if let Some((name, quantity)) = item {
+            self.session.item(clock, name, quantity);
+            self.changed = true;
+        }
         let fight_id = self.loot_fight().map(|fight| fight.id);
         if let Some((name, quantity)) = item {
             self.remember_pickup(name, quantity, fight_id, clock);
@@ -931,6 +957,8 @@ impl FightRecorder {
     }
 
     pub fn kamas(&mut self, amount: u64) {
+        self.session.kamas_won(self.clock, amount);
+        self.changed = true;
         let Some(fight) = self.loot_fight() else {
             return;
         };
@@ -966,6 +994,9 @@ impl FightRecorder {
         }
         fight.ended_at = Some(now_ms());
         fight.ended_clock = clock.or(fight.ended_clock);
+        if fight.victory || !fight.fighters.is_empty() {
+            self.session.fight_done(fight.ended_clock);
+        }
         self.unseen.insert(fight.id);
         self.history.push(fight);
         if self.history.len() > MAX_FIGHTS {
@@ -1083,7 +1114,14 @@ impl FightRecorder {
                 })).collect::<Vec<_>>(),
             }))
             .collect();
-        json!({ "fights": fights, "breaks": breaks, "devotion": self.devotion })
+        let mut session = self.session.to_json();
+        if let Some(items) = session["items"].as_array_mut() {
+            for item in items {
+                let icon = item["name"].as_str().and_then(|name| icons.item_icon_url(name, prefer_local, local_base));
+                item["icon"] = json!(icon);
+            }
+        }
+        json!({ "fights": fights, "breaks": breaks, "devotion": self.devotion, "session": session })
     }
 }
 

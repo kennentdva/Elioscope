@@ -30,6 +30,7 @@ struct Lang {
     logout: Regex,
     devotion: Regex,
     kamas: Regex,
+    kamas_lost: Regex,
     challenge_ok: Regex,
     challenge_fail: Regex,
     /// Breaking items into Polvo / Esquirlas.
@@ -97,6 +98,7 @@ static LANGS: LazyLock<[Lang; 2]> = LazyLock::new(|| {
             logout: re(r"^(.+?)\s+\([^()]+\)\s+(?:has\s+)?(?:just\s+)?left\s+our\s+world\.?$"),
             devotion: re(&format!(r"^\+{NUM}\s+(?:citizenship\s+(?:points?|pts\.?)|(?:points?|pts\.?)\s+of\s+citizenship)\s*\(Devotion\)\.?$")),
             kamas: re(&format!(r"^You've\s+earned\s+{NUM}\s+kamas?\b")),
+            kamas_lost: re(&format!(r"^You(?:'ve|\s+have)?\s+lost\s+{NUM}\s+kamas?\.?$")),
             challenge_ok: re(r"^Challenge\s+(.+?)\s+completed\b"),
             challenge_fail: re(r"^Challenge\s+(.+?)\s+failed\b"),
             destroyed: re(&format!(r"^You\s+(?:have\s+)?destroyed\s+{NUM}\s+items?\s+and\s+(?:have\s+)?(?:obtained|received|got)\s+{NUM}\s+resources?")),
@@ -125,6 +127,7 @@ static LANGS: LazyLock<[Lang; 2]> = LazyLock::new(|| {
             logout: re(r"^(.+?)\s+\([^()]+\)\s+acaba\s+de\s+salir\s+de\s+nuestro\s+mundo\.?$"),
             devotion: re(&format!(r"^\+{NUM}\s+(?:pts\.?|puntos?)\s+de\s+ciudadanía\s*\(Devoción\)\.?$")),
             kamas: re(&format!(r"^Has\s+ganado\s+{NUM}\s+kamas?\b")),
+            kamas_lost: re(&format!(r"^Has\s+perdido\s+{NUM}\s+kamas?\.?$")),
             challenge_ok: re(r"^Se\s+ha\s+superado\s+el\s+reto\s+(.+?)\.?\s*$"),
             challenge_fail: re(r"^No\s+se\s+ha\s+superado\s+el\s+reto\s+(.+?)\.?\s*$"),
             destroyed: re(&format!(r"^Has\s+destruido\s+{NUM}\s+objetos?\s+y\s+has\s+conseguido\s+{NUM}\s+recursos?")),
@@ -246,6 +249,13 @@ fn game_line(lang: &Lang, body: &str) -> Option<String> {
     }
     if let Some(c) = lang.kamas.captures(body) {
         return Some(format!("Vous avez gagné {} kamas.", amount(&c[1])));
+    }
+    if let Some(c) = lang.kamas_lost.captures(body) {
+        return Some(format!("Vous avez perdu {} kamas.", amount(&c[1])));
+    }
+    // Job XP comes on the game channel with the same shape as a fighter's XP.
+    if let Some(c) = lang.xp.captures(body) {
+        return Some(format!("{} : +{} points d'XP{}", &c[1], amount(&c[2]), &c[3]));
     }
     if let Some(c) = lang.destroyed.captures(body) {
         return Some(format!("Vous avez détruit {} objets et obtenu {} ressources.", amount(&c[1]), amount(&c[2])));

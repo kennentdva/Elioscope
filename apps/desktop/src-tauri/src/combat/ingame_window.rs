@@ -298,6 +298,8 @@ fn ensure_watcher_loop(app: &AppHandle) {
         let mut last_ignore = true;
         let mut last_hover: Option<usize> = None;
         let mut last_visibility = None;
+        let mut last_farm: Option<bool> = None;
+        let mut last_toast: Option<bool> = None;
         let mut right_was_down = false;
         let mut left_was_down = false;
         let mut last_card_read = std::time::Instant::now() - Duration::from_secs(5);
@@ -361,10 +363,21 @@ fn ensure_watcher_loop(app: &AppHandle) {
             // The HUD stays up outside a fight only to report a reader problem
             // (no log found, read error). Before the first fight of the session
             // it hides like after any fight; it used to stay over the game.
+            // The farming view appears when a fight's hold ends with no new log line,
+            // so the HUD page is told here rather than on the next log change.
+            let farm_now = state.farm_hud_visible();
+            let toast_now = state.toast_visible();
+            if last_farm != Some(farm_now) || last_toast != Some(toast_now) {
+                last_farm = Some(farm_now);
+                last_toast = Some(toast_now);
+                state.push_overlay_snapshot();
+            }
             let combat_ok = if !settings.auto_hide_out_of_combat
                 || own_in_front
                 || DRAGGING.load(Ordering::Relaxed)
                 || state.reader_needs_attention()
+                || farm_now
+                || toast_now
             {
                 true
             } else {

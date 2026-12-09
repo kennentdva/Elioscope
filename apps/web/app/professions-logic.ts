@@ -270,6 +270,50 @@ export type MissingIngredient = {
   harvest?: [number, number];
 };
 
+/** What one craft costs and is worth with the prices the player knows. Never invents a price. */
+export type RecipeProfit = {
+  /** Ingredients at their price; null while any ingredient has no price. */
+  cost: number | null;
+  /** The result (times its quantity) at its price; null without a price. */
+  value: number | null;
+  profit: number | null;
+  unpriced: number[];
+};
+
+export function recipeProfit(recipe: Pick<ProfessionRecipe, 'ingredients' | 'result_id' | 'result_qty'>, prices: ReadonlyMap<number, number>): RecipeProfit {
+  let cost = 0;
+  const unpriced: number[] = [];
+  for (const [id, qty] of recipe.ingredients) {
+    const price = prices.get(id);
+    if (price === undefined) unpriced.push(id);
+    else cost += price * qty;
+  }
+  const unit = prices.get(recipe.result_id);
+  if (unit === undefined) unpriced.push(recipe.result_id);
+  const value = unit === undefined ? null : unit * Math.max(1, recipe.result_qty);
+  const costOrNull = unpriced.some(id => id !== recipe.result_id) ? null : cost;
+  return { cost: costOrNull, value, profit: value !== null && costOrNull !== null ? value - costOrNull : null, unpriced };
+}
+
+/** Kamas the stock is worth at known prices, and how many kinds have no price yet. */
+export function inventoryValue(inventory: Record<number, number>, prices: ReadonlyMap<number, number>) {
+  let total = 0, priced = 0, unpriced = 0;
+  for (const [id, qty] of Object.entries(inventory)) {
+    if (qty <= 0) continue;
+    const price = prices.get(Number(id));
+    if (price === undefined) unpriced += 1;
+    else { priced += 1; total += price * qty; }
+  }
+  return { total, priced, unpriced };
+}
+
+/** The player's own prices (Oficios) win over Libro trades and the catalog. */
+export function mergePrices(known: ReadonlyMap<number, number>, own: Record<number, number> = {}): Map<number, number> {
+  const merged = new Map(known);
+  for (const [id, kamas] of Object.entries(own)) if (Number.isFinite(kamas) && kamas > 0) merged.set(Number(id), kamas);
+  return merged;
+}
+
 export type RecipeOpportunity = {
   recipe: ProfessionRecipe;
   resultName: string;
@@ -288,6 +332,8 @@ export type RecipeOpportunity = {
   harvestableCount: number;
   selfHarvestableCount: number;
   comfortScore: number;
+  /** Present when prices were given. */
+  profit?: RecipeProfit;
 };
 
 function evaluateRecipe(
@@ -376,6 +422,10 @@ export function findInventoryOpportunities(
     onlyOptimalXp?: boolean;
     ignoreJobLevels?: boolean;
     limit?: number;
+    /** Known unit prices by item id: adds cost, value and profit to each recipe. */
+    prices?: ReadonlyMap<number, number>;
+    /** 'profit' puts the recipes that earn the most kamas (all batches) first. */
+    sortBy?: 'xp' | 'profit';
   } = {},
 ): {
   readyNow: RecipeOpportunity[];
@@ -390,6 +440,8 @@ export function findInventoryOpportunities(
     onlyOptimalXp = false,
     ignoreJobLevels = false,
     limit = 30,
+    prices,
+    sortBy = 'xp',
   } = options;
 
   const ownedSet = new Set(
@@ -419,6 +471,7 @@ export function findInventoryOpportunities(
     if (!ignoreJobLevels && (jobLevel <= 0 || recipe.level > jobLevel)) continue;
 
     const evaluated = evaluateRecipe(recipe, jobLevel, inventory, itemMap, depths, jobLevels);
+    if (prices) evaluated.profit = recipeProfit(recipe, prices);
     if (onlyOptimalXp && evaluated.xpBand !== 'optimal') continue;
 
     if (evaluated.craftableBatches >= 1) {
@@ -428,7 +481,15 @@ export function findInventoryOpportunities(
     }
   }
 
-  ready.sort((a, b) =>
+  const earned = (entry: RecipeOpportunity) => entry.profit?.profit ?? null;
+  if (sortBy === 'profit') {
+    // Recipes with a known profit first, biggest total (profit × ready batches) on top.
+    ready.sort((a, b) => {
+      const pa = earned(a), pb = earned(b);
+      if (pa === null || pb === null) return (pa === null ? 1 : 0) - (pb === null ? 1 : 0) || b.potentialXpNow - a.potentialXpNow;
+      return pb * b.craftableBatches - pa * a.craftableBatches || pb - pa;
+    });
+  } else ready.sort((a, b) =>
     xpBandRank[b.xpBand] - xpBandRank[a.xpBand]
     || b.potentialXpNow - a.potentialXpNow
     || b.recipe.level - a.recipe.level

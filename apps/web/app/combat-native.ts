@@ -1,4 +1,5 @@
 import type { ConsumedItem, DevotionEntry, TurnPace } from './builder-data.ts';
+import type { FarmSession } from './farm-session-logic.ts';
 
 export interface NativeCombatSettings {
   hudEnabled: boolean;
@@ -18,6 +19,8 @@ export interface NativeCombatSettings {
   showStates?: boolean;
   /** Read the enemy card on its own after a right click in a fight. */
   autoEnemyCard?: boolean;
+  /** Farming session in the HUD outside fights. */
+  farmHud?: boolean;
   autoDungeonBadge?: boolean;
   /** Let Discord, OBS and screenshots see the HUD. Off by default. */
   hudInCaptures?: boolean;
@@ -205,6 +208,8 @@ export interface NativeCombatState {
   fights: NativeFight[];
   breaks?: NativeBreak[];
   devotion?: DevotionEntry[];
+  /** Farming session: kamas, XP and gathering since the player started playing. */
+  session?: FarmSession;
   paused: boolean;
   logAvailable: boolean;
   logSource?: string;

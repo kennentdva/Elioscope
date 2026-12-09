@@ -134,3 +134,34 @@ test('parseMarketOcrCapture falls back to raw lines when no History headers are 
   assert.equal(parsed.rows.length, 0);
   assert.deepEqual(parsed.fallbackLines, ['Amuleto de Jalató Real · 12 500 kamas']);
 });
+
+test('the Mercadillo «Buscar» list: long names, level column, footer and stray arrows', async () => {
+  const { parseMarketOcrCapture, listingUnitPrices } = await import('./market-ocr-logic.ts');
+  const w = (text: string, x: number, y: number, width = text.length * 9) => ({ text, x, y, w: width, h: 14 });
+  const line = (...words: ReturnType<typeof w>[]) => ({ text: words.map(word => word.text).join(' '), words });
+  // Word positions copied from a real 1920×1080 read (2026-12-09).
+  const capture = {
+    width: 1921, height: 1081,
+    lines: [
+      line(w('Nombre', 382, 422), w('Niv.', 724, 422, 30), w('Encantamiento', 801, 422), w('Cantidad', 957, 422), w('Precio', 1127, 422)),
+      line(w('˅', 322, 470, 8)),
+      line(w('Amuleto', 448, 828), w('de', 524, 828), w('mago', 549, 832), w('imperial', 598, 828), w('95', 734, 828, 18), w('1', 1002, 828, 8), w('2.500.000', 1090, 827, 80)),
+      line(w('Corona', 449, 528), w('susurrona', 515, 532), w('110', 728, 528, 24), w('1', 1002, 528, 8), w('10.000', 1117, 527, 56)),
+      line(w('Corona', 449, 588), w('susurrona', 515, 592), w('110', 728, 588, 24), w('2', 1002, 588, 8), w('8.000', 1117, 587, 48)),
+      line(w('2.105', 389, 1006), w('Página', 1040, 1004), w('1/1.645', 1103, 1005)),
+    ],
+  };
+  const items = [
+    { id: 1, name: 'Amuleto de mago imperial', level: 95 },
+    { id: 2, name: 'Corona susurrona', level: 200 },
+    { id: 3, name: 'Corona susurrona', level: 110 },
+  ];
+  const parsed = parseMarketOcrCapture(capture, items);
+  assert.equal(parsed.rows.length, 3, 'no arrow row and no footer row');
+  const amulet = parsed.rows.find(row => row.matchedItem?.id === 1)!;
+  assert.equal(amulet.rawName, 'Amuleto de mago imperial');
+  assert.equal(amulet.matchConfidence, 'exact');
+  assert.ok(parsed.rows.filter(row => row.matchedItem?.id === 3).every(row => row.matchConfidence === 'exact'), 'level 110 picks the 110 crown');
+  // Cheapest unit price per item: 8.000 for 2 beats 10.000 for 1.
+  assert.deepEqual(listingUnitPrices(parsed.rows).sort((a, b) => a.itemId - b.itemId).map(p => [p.itemId, p.unit]), [[1, 2500000], [3, 4000]]);
+});

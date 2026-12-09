@@ -1812,3 +1812,25 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .build-delete:hover { color: var(--bad, #f07565); }
 .build-delete[data-armed] { color: #fff; background: #8a2c22; border-color: #c2493b; }
 .class-choice .wakfu-class-portrait { border-radius: 6px; }
+/* Farming session (Combate) */
+.farm-session { display: grid; gap: 10px; }
+.farm-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.farm-head .rc-drawer-cap { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.farm-head small { color: var(--muted); flex: 1; }
+.farm-head .farm-live { color: var(--good, #7fd18b); }
+.farm-list, .farm-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.farm-row { display: grid; grid-template-columns: minmax(140px, 1.4fr) 1fr .8fr 1.4fr; gap: 8px; align-items: baseline; font-size: .82rem; }
+.farm-row > span:not(.farm-name) { font-family: var(--mono); }
+.farm-name small { margin-left: 6px; color: var(--muted); font-size: .7rem; }
+.farm-rate, .farm-left { color: var(--muted); }
+.farm-items { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.farm-items li { display: flex; align-items: center; gap: 6px; font-size: .78rem; min-width: 0; }
+.farm-items li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.farm-items li b { font-family: var(--mono); }
+/* Oficios: prices and profit */
+.craft-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.craft-price input { width: 84px; }
+.craft-profit { display: block; font-family: var(--mono); font-size: .74rem; }
+.craft-profit[data-sign="1"] { color: var(--good, #7fd18b); }
+.craft-profit[data-sign="-1"] { color: var(--bad, #f07565); }
+.craft-profit.unknown { color: var(--muted); font-family: inherit; }

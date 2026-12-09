@@ -587,3 +587,9 @@ test('dungeon monsters learned from chests survive a reload', () => {
   const loaded = normalizeWorkspace({ journalLearning: { enemies: {}, stasis: {}, rosters: { 'Riktus de Élite': ['Riktus Enmascarado', 7] } } });
   assert.deepEqual(loaded.journalLearning?.rosters, { 'Riktus de Élite': ['Riktus Enmascarado'] });
 });
+
+test('Oficios prices survive a reload and a build switch, bad entries are dropped', () => {
+  const loaded = normalizeWorkspace({ title: 'Uno', craftPrices: { 1: 150, 2: -3, x: 9, 3: 'mucho' } });
+  assert.deepEqual(loaded.craftPrices, { 1: 150 });
+  assert.deepEqual(openBuild(loaded, 'otra', 'Otra').craftPrices, { 1: 150 });
+});

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardCopy,
   ClipboardList,
+  Coins,
   Hammer,
   Layers3,
   Package,
@@ -27,6 +28,8 @@ import {
   findRecipesUsingItem,
   formatHarvestSource,
   formatMissingShoppingList,
+  inventoryValue,
+  mergePrices,
   parseResourcePaste,
   planCraftWithEngine,
   professionName,
@@ -35,7 +38,41 @@ import {
   xpBandLabels,
   type CraftPlanOutput,
   type RecipeOpportunity,
+  type RecipeProfit,
 } from './professions-logic';
+
+/** Kamas per unit the player types in; saved on blur or Enter, 0 clears it. */
+function PriceInput({ label, value, onChange }: { label: string; value?: number; onChange: (kamas: number) => void }) {
+  const [draft, setDraft] = useState(value ? String(value) : '');
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setDraft(value ? String(value) : ''); }, [focused, value]);
+  const commit = () => {
+    const kamas = Math.max(0, Math.round(Number(draft.replace(/[^0-9]/g, '')) || 0));
+    if (kamas !== (value ?? 0)) onChange(kamas);
+  };
+  return (
+    <label className="owned craft-price">
+      <span>Precio</span>
+      <input aria-label={label} inputMode="numeric" placeholder="₭/u" value={draft}
+        onFocus={() => setFocused(true)}
+        onBlur={() => { setFocused(false); commit(); }}
+        onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
+        onChange={event => setDraft(event.target.value)} />
+    </label>
+  );
+}
+
+function ProfitLine({ profit }: { profit?: RecipeProfit }) {
+  if (!profit) return null;
+  if (profit.profit === null) {
+    return <small className="craft-profit unknown">Sin precio de {profit.unpriced.length === 1 ? '1 objeto' : `${profit.unpriced.length} objetos`}: ponlo en «Mi stock» o en la receta</small>;
+  }
+  return (
+    <small className="craft-profit" data-sign={Math.sign(profit.profit)}>
+      Coste {fmt(profit.cost ?? 0)} ₭ · vale {fmt(profit.value ?? 0)} ₭ · {profit.profit >= 0 ? 'ganas' : 'pierdes'} {fmt(Math.abs(profit.profit))} ₭ por tanda
+    </small>
+  );
+}
 
 type SubView = 'opportunities' | 'route' | 'plan';
 
@@ -103,7 +140,14 @@ export function ProfessionsPanel({
   onMergeInventory,
   onReplaceInventory,
   onStatus,
+  knownPrices,
+  craftPrices,
+  onSetPrice,
 }: {
+  /** Prices from the Libro (trades) and the catalog, by item id. */
+  knownPrices?: ReadonlyMap<number, number>;
+  craftPrices?: Record<number, number>;
+  onSetPrice?: (itemId: number, kamas: number) => void;
   craftHandoff?: { title: string; items: MissingBuildItem[] };
   jobLevels: Record<number, number>;
   inventory: Record<number, number>;
@@ -130,6 +174,9 @@ export function ProfessionsPanel({
   const [includeUpgrades, setIncludeUpgrades] = useState(false);
   const [includeBlueprints, setIncludeBlueprints] = useState(false);
   const [onlyOptimalXp, setOnlyOptimalXp] = useState(false);
+  const [sortBy, setSortBy] = useState<'xp' | 'profit'>('xp');
+  const prices = useMemo(() => mergePrices(knownPrices ?? new Map(), craftPrices), [knownPrices, craftPrices]);
+  const stockValue = useMemo(() => inventoryValue(inventory, prices), [inventory, prices]);
   const [ignoreLevels, setIgnoreLevels] = useState(false);
 
   // Route controls
@@ -210,8 +257,10 @@ export function ProfessionsPanel({
       onlyOptimalXp,
       ignoreJobLevels: effectiveIgnoreLevels,
       limit: 25,
+      prices,
+      sortBy,
     });
-  }, [index, jobLevels, inventory, oppJobId, includeUpgrades, includeBlueprints, onlyOptimalXp, effectiveIgnoreLevels]);
+  }, [index, jobLevels, inventory, oppJobId, includeUpgrades, includeBlueprints, onlyOptimalXp, effectiveIgnoreLevels, prices, sortBy]);
 
   const reverseUses = useMemo(() => {
     if (!index || inspectItemId === null) return [];
@@ -351,6 +400,12 @@ export function ProfessionsPanel({
           label="Recursos en stock"
           value={fmt(ownedResources.length)}
           detail={`De ${fmt(index.items.length)} materiales`}
+        />
+        <Stat
+          icon={<Coins size={15} />}
+          label="Valor del stock"
+          value={`${fmt(stockValue.total)} ₭`}
+          detail={stockValue.unpriced ? `${fmt(stockValue.unpriced)} recursos sin precio` : 'Con tus precios'}
         />
         <Stat
           icon={<CheckCircle2 size={15} />}
@@ -535,6 +590,7 @@ export function ProfessionsPanel({
                         max={999999}
                         change={next => onSetInventoryItem(entry.id, next)}
                       />
+                      {onSetPrice && <PriceInput label={`Precio de ${entry.name}`} value={prices.get(entry.id)} onChange={kamas => onSetPrice(entry.id, kamas)} />}
                       <button
                         type="button"
                         className="button ghost compact"
@@ -694,7 +750,13 @@ export function ProfessionsPanel({
               )}
 
               <div className="combat-subsection">
-                <h3>Puedes fabricar YA ({fmt(opportunities.totalReady)})</h3>
+                <div className="craft-head">
+                  <h3>Puedes fabricar YA ({fmt(opportunities.totalReady)})</h3>
+                  <div className="chip-row" role="group" aria-label="Ordenar recetas">
+                    <button type="button" className="chip" aria-pressed={sortBy === 'xp'} onClick={() => setSortBy('xp')}>Más XP</button>
+                    <button type="button" className="chip" aria-pressed={sortBy === 'profit'} onClick={() => setSortBy('profit')}><Coins size={13} /> Más kamas</button>
+                  </div>
+                </div>
                 {opportunities.readyNow.length > 0 ? (
                   <div className="item-list">
                     {opportunities.readyNow.map(entry => (
@@ -705,8 +767,11 @@ export function ProfessionsPanel({
                             {entry.jobName} · Nv. {entry.recipe.level} · {formatCount(entry.craftableBatches, 'tanda lista', 'tandas listas')} ·{' '}
                             +{fmt(entry.potentialXpNow)} XP base ({fmt(entry.recipe.xp)}/craft) · {formatCount(entry.ingredientCount, 'ingrediente', 'ingredientes')}
                           </small>
+                          <ProfitLine profit={entry.profit} />
                         </div>
                         <div className="inline-actions">
+                          {onSetPrice && <PriceInput label={`Precio de venta de ${entry.resultName}`} value={prices.get(entry.recipe.result_id)}
+                            onChange={kamas => onSetPrice(entry.recipe.result_id, kamas)} />}
                           {entry.recipe.blueprint && <span className="tag quote">Requiere plano</span>}
                           <span className={entry.xpBand === 'optimal' ? 'tag' : 'tag quote'}>
                             {xpBandLabels[entry.xpBand]}

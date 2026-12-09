@@ -197,8 +197,10 @@ export default function Builder() {
   // What the reader just read, shown for a moment on the orb (the player is looking at Wakfu).
   const [readFlash, setReadFlash] = useState<{ label: string; ok: boolean } | null>(null);
   const readFlashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const flashRead = (label: string, ok = true) => {
+  const flashRead = (label: string, ok = true, notice?: string) => {
     setReadFlash({ label, ok });
+    // The player is looking at Wakfu: say it there too, in the HUD window (if it is on).
+    void getTauriBridge()?.core.invoke('combat_reader_toast', { text: notice ?? (ok ? `Leído: ${label}` : label), ok }).catch(() => {});
     clearTimeout(readFlashTimer.current);
     readFlashTimer.current = setTimeout(() => setReadFlash(null), 2500);
   };
@@ -220,7 +222,7 @@ export default function Builder() {
       const read = findSpellBox(lines, knownSpells);
       if (read) {
         storeSpellRead(read);
-        flashRead(read.name);
+        flashRead(read.name, true, `Hechizo leído: ${read.name}`);
         setMessage(`Modo lector: leído «${read.name}» del juego.`);
         return;
       }
@@ -232,14 +234,14 @@ export default function Builder() {
       const item = items && findItemBox(lines, sockets, items, shardDefinitions, shardValue);
       if (!item) {
         setReaderMisses(storeReaderMiss(lines, sockets));
-        flashRead('un objeto que no reconocí', false);
+        flashRead('un objeto que no reconocí', false, 'No reconocí este objeto · queda en Leído del juego');
         setMessage('Modo lector: vi un recuadro de objeto pero no reconocí la pieza. Lo que leí está en Equipo › Leído del juego.');
         return;
       }
       {
         setReadItems(storeItemRead(item));
-        flashRead(item.name);
         const shards = item.sockets.filter(socket => socket.shard).length;
+        flashRead(item.name, true, `Leído: ${item.name}${shards ? ` · ${shards} engarce${shards === 1 ? '' : 's'}` : ''}`);
         setMessage(`Modo lector: leída «${item.name}»${shards ? ` con ${shards} engarce${shards === 1 ? '' : 's'}` : ''}. Está en Equipo › Leído del juego.`);
       }
     }).then(fn => { if (cancelled) fn(); else stop = fn; }).catch(() => {});
@@ -1789,6 +1791,14 @@ export default function Builder() {
             onMergeInventory={mergeInventoryResources}
             onReplaceInventory={replaceInventory}
             onStatus={setMessage}
+            knownPrices={forgePrices}
+            craftPrices={workspace.craftPrices}
+            onSetPrice={(itemId, kamas) => update(current => {
+              const next = { ...current.craftPrices };
+              if (kamas > 0) next[itemId] = kamas;
+              else delete next[itemId];
+              return { ...current, craftPrices: next };
+            })}
           />
         )}
 
@@ -1818,6 +1828,10 @@ export default function Builder() {
                 void importLog(pendingLogImport.notices, pendingLogImport.dateIso, pendingLogImport.offset, true);
               }
             }}
+            onSavePrices={prices => update(current => ({
+              ...current,
+              craftPrices: { ...current.craftPrices, ...Object.fromEntries(prices.map(price => [price.itemId, price.unit])) },
+            }))}
             onCancelShiftedLogImport={() => {
               setPendingLogImport(null);
               setMessage('Importación de avisos cancelada. Ajusta la fecha final del log antes de reintentar.');

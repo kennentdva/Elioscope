@@ -71,7 +71,9 @@ export function MarketPanel({
   pendingLogImport,
   onConfirmShiftedLogImport,
   onCancelShiftedLogImport,
+  onSavePrices,
 }: {
+  onSavePrices?: (prices: { itemId: number; unit: number }[]) => void;
   records: Movement[];
   buildTitle: string;
   catalog: Catalog;
@@ -190,7 +192,7 @@ export function MarketPanel({
       </div>
 
       <div className="columns">
-        <MarketReview catalog={catalog} marketItems={marketItems} desktop={desktop} confirm={onTrade} inventory={inventory} notices={records.filter(record => record.kind === 'sale_notice')} />
+        <MarketReview catalog={catalog} marketItems={marketItems} desktop={desktop} confirm={onTrade} onSavePrices={onSavePrices} inventory={inventory} notices={records.filter(record => record.kind === 'sale_notice')} />
         <section className="panel">
           <div className="section-heading"><h2>Más vendidos por unidades</h2></div>
           {ranking.length ? <ol className="item-list">{ranking.slice(0, 10).map(row => <li className="result-item" key={row.item_id}>
