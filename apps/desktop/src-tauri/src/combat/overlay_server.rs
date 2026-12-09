@@ -47,6 +47,8 @@ pub enum HudRequest {
     Layout(String),
     Drag,
     Recap,
+    /// Open the guide of the dungeon being fought (the web side knows which one).
+    Guide,
     /// Read the enemy card shown in the Wakfu window.
     Card,
     /// Turn the automatic card reading (right click in a fight) on or off.
@@ -321,6 +323,7 @@ async fn handle_connection(
                 }
             }
             "/hud/recap" => Some(HudRequest::Recap),
+            "/hud/guide" => Some(HudRequest::Guide),
             "/hud/card" => Some(HudRequest::Card),
             "/hud/auto-card" => param(query, "on").map(|on| HudRequest::AutoCard(on == "1")),
             "/hud/counter" => param(query, "mode").map(HudRequest::CounterMode),

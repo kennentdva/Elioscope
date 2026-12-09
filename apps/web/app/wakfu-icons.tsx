@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getTauriBridge } from './combat-native';
 import { Coins, Gem, Package } from 'lucide-react';
 import { lootKind } from './journal-logic';
 
@@ -256,11 +257,36 @@ export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
   );
 }
 
-/** The job's own badge from the game, by job id (Campesino 64, Panadero 40…). Hidden if it fails. */
+// One lookup for every job icon on screen: where the desktop app serves pictures from the
+// player's own Wakfu install (null on the web or without an install).
+let localBase: Promise<string | null> | null = null;
+function useLocalIconBase(): string | null | undefined {
+  const [base, setBase] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const bridge = getTauriBridge();
+    if (!bridge) { setBase(null); return; }
+    localBase ??= bridge.core.invoke<string | null>('combat_portrait_base').catch(() => null);
+    let alive = true;
+    void localBase.then(value => { if (alive) setBase(value); });
+    return () => { alive = false; };
+  }, []);
+  return base;
+}
+
+/**
+ * The job's coloured picture as in the game's Oficios list (Peletero's fleece, Minero's rock…),
+ * cut from the player's own Wakfu install by the desktop app; never bundled. Without it, the
+ * job badge from the community CDN. Hidden if both fail.
+ */
 export function WakfuJobIcon({ jobId, size = 20, title }: { jobId: number; size?: number; title?: string }) {
+  const base = useLocalIconBase();
+  const [localFailed, setLocalFailed] = useState(false);
+  if (base === undefined) return <span className="wakfu-icon job-icon" style={{ display: 'inline-block', width: size, height: size }} aria-hidden="true" />;
+  const local = base && !localFailed;
   return (
     <img
-      src={`${WAKASSETS}/jobs/${jobId}.png`}
+      key={local ? 'local' : 'cdn'}
+      src={local ? `${base}/icons/job/${jobId}.png` : `${WAKASSETS}/jobs/${jobId}.png`}
       alt={title ?? ''}
       title={title}
       width={size}
@@ -269,7 +295,7 @@ export function WakfuJobIcon({ jobId, size = 20, title }: { jobId: number; size?
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={event => { event.currentTarget.style.display = 'none'; }}
+      onError={event => { if (local) setLocalFailed(true); else event.currentTarget.style.display = 'none'; }}
     />
   );
 }

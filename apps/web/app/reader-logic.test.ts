@@ -95,3 +95,11 @@ test('the glow goes around the game box, not around stray text in the read area'
   assert.deepEqual(readBoxBounds(lines), { x: 600, y: 300, w: 220, h: 120 });
   assert.equal(readBoxBounds([line('solo', 0, 0)]), null);
 });
+
+test('text far below the item box (chat, another window) is not read as part of the piece', () => {
+  // An orange chat line 300 px under the box looked like a fifth shard before.
+  const withChat = [...amulet, { ...line('19 Dominio de melé', 618, 1040), tint: 'orange' }];
+  const read = findItemBox(withChat, [], items, shardDefinitions, shardValue);
+  assert.equal(read?.shardLines.length, 4);
+  assert.equal(read?.sockets.length, 4);
+});

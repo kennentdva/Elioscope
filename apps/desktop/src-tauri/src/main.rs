@@ -8,6 +8,8 @@ use std::{fs::File, io::Read};
 
 const MAX_BYTES: u64 = 25_000_000;
 mod combat;
+mod launch;
+mod links;
 #[cfg(windows)]
 mod ocr;
 mod reader;
@@ -390,7 +392,12 @@ fn main() {
             let _ = shell::apply(app.handle(), "orb", true);
             shell::spawn_orb_follow(app.handle().clone());
             reader::init(app.handle());
-            updater::spawn_startup_check(app.handle().clone());
+            app.manage(launch::LaunchState::new(app.handle()));
+            // Started by Windows at login (only if the player chose it): wait hidden for Wakfu.
+            let with_windows = std::env::args().any(|arg| arg == launch::WATCH_ARG);
+            launch::start(app.handle(), with_windows);
+            // Checks at start and every few hours; installs on its own only if the player allows it.
+            launch::spawn_update_loop(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -426,6 +433,11 @@ fn main() {
         reader::reader_set_enabled,
         updater::updater_get_status,
         updater::updater_check,
+        launch::launch_get,
+        launch::launch_set,
+        launch::launch_take_update_notice,
+            links::open_dungeon_guide,
+            links::open_dungeon_window,
         updater::updater_install_and_restart,
         combat::combat_get_state,
         combat::combat_get_diagnostics,
@@ -440,6 +452,7 @@ fn main() {
         combat::combat_apply_hud_preset,
         combat::combat_reset_hud_size,
         combat::combat_set_character_sex,
+        combat::combat_set_combo,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
         combat::combat_portrait_base,
@@ -463,6 +476,11 @@ fn main() {
         reader::reader_set_enabled,
         updater::updater_get_status,
         updater::updater_check,
+        launch::launch_get,
+        launch::launch_set,
+        launch::launch_take_update_notice,
+            links::open_dungeon_guide,
+            links::open_dungeon_window,
         updater::updater_install_and_restart,
         combat::combat_get_state,
         combat::combat_get_diagnostics,
@@ -477,6 +495,7 @@ fn main() {
         combat::combat_apply_hud_preset,
         combat::combat_reset_hud_size,
         combat::combat_set_character_sex,
+        combat::combat_set_combo,
         combat::combat_download_icon_pack,
         combat::combat_icon_cache_status,
         combat::combat_portrait_base,

@@ -93,7 +93,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
+export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, owner, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
   buildId: string;
   index: CatalogIndex | null;
   level: number;
@@ -115,7 +115,9 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   inventory: Record<number, number>;
   prices: Map<number, number>;
   /** Pieces read from the game: counted as owned. */
-  onInventory: (ids: number[]) => void;
+  onInventory: (ids: number[], where: 'character' | 'bank') => void;
+  /** Active character (bag or shared bank for read pieces). */
+  owner?: { name: string; bank: string };
   onSaveAsSet: (equipped: Record<number, number>, title: string) => void;
   onSendMissing: (equipped: Record<number, number>, title: string) => void;
   identity: { job?: number; roles?: PlayRole[] };
@@ -581,7 +583,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
       )}
 
       <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
-        onSave={onInventory} onKamas={kamas => patch({ budget: kamas })} />
+        onSave={onInventory} owner={owner} onKamas={kamas => patch({ budget: kamas })} />
 
     </section>
   );

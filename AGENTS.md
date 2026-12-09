@@ -2,7 +2,7 @@
 
 Claude, Codex, Gemini y otras IA leen este archivo antes de trabajar. Si un cambio choca con algo de aquí, **para y pregunta al dueño**. No lo rodees.
 
-`CORE.md` describe la estructura y los comandos de datos. **Trabajo pendiente acordado:** `docs/plan-personajes.md` (el personaje en el centro de la app); léelo antes de seguir. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
+`CORE.md` describe la estructura y los comandos de datos. **Trabajo pendiente acordado:** `docs/plan-personajes.md` (el personaje en el centro de la app) y `docs/plan-arranque-y-actualizaciones.md` (abrirse con Wakfu y actualizarse sola); léelos antes de seguir. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
 
 ## 1. Reglas que no se negocian
 
@@ -58,6 +58,7 @@ Ejecuta todo esto y confirma que pasa. Si algo falla, dilo con la salida real.
 | `ocr.rs`, `market-ocr.ps1` | Lectura bajo demanda de la ventana de Wakfu (mercado e inventario) con el OCR de Windows. |
 | `reader.rs`, `reader-ocr.ps1` | **Modo lector**: con el ratón quieto sobre Wakfu, lee el recuadro de hechizo o de pieza que muestra el juego. Apagado por defecto. |
 | `updater.rs` | Actualizaciones desde GitHub Releases. |
+| `launch.rs` | Arranque: iniciar con Windows (entrada `Run` de HKCU, solo si el jugador lo activa), mostrarse y ocultarse con Wakfu (solo mira la lista de procesos), comprobar actualizaciones cada 4 h e instalarlas solas fuera de combate si el jugador lo permite. |
 
 ### Web (Next.js, `apps/web/app`)
 La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los componentes, en `*.tsx`. **Pon la lógica nueva en un `.ts` con prueba, no dentro de un componente.**
@@ -76,6 +77,14 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | `guide-logic.ts`, `guide-panel.tsx` | Guía «¿Qué hago ahora?»: pasos siguientes a partir de la build, el inventario y el diario. Solo usa datos que la app ya tiene; no inventa mazmorras ni niveles del juego. |
 | `farm-session*.ts(x)`, `combat/farm_session.rs` | Sesión de farmeo (kamas, XP de personaje y oficio, recolección) y su vista en el HUD. |
 | `wakfu-skin*.ts(x)`, `combat/wakfu_theme.rs` | Aspecto de Wakfu: colores del tema de interfaz que el jugador tiene instalado (solo se leen sus colores) y los mobs animados con CSS. Las imágenes de mobs se cargan del CDN comunitario, nunca se empaquetan. |
+| `characters-logic.ts`, `characters-panel.tsx` | Cuentas, servidores, bancos y personajes. Los oficios, los bonos y el inventario del personaje activo viven en los campos de arriba del `Workspace` (como la build activa); los demás, en `characters[].progress`. Las builds sin `characterId` son «Otras builds». |
+| `job-window*.ts(x)` | Oficios › ventana como la del juego (recetas, cultivos, ✕ y !, XP con bonos). |
+| `rare-piece-logic.ts` | ¿Vale la pena una reliquia o un épico? Compara la ficha con la mejor pieza normal del hueco y avisa de PA/PM que se pierden al equipar. |
+| `dungeon-guide*.ts(x)`, `links.rs` | Guía › Mazmorras y Combate: reconoce la mazmorra por los monstruos y abre su sección de wakfu.guide traducida por Google (`wakfu-guide.translate.goog`) en la ventana `dungeon-guide` (no se puede incrustar: su CSP lo prohíbe). La ventana lleva el marco de libro de `guide-frame.js` (solo estilo; el texto de la página se lee con `textContent`) y su capacidad `capabilities/dungeon-guide.json` solo permite arrastrar, minimizar y cerrar esa ventana: ningún comando de Elioscope. Solo se abren direcciones de esos dos sitios. **No copiar su texto en la app**: es de sus autores, no de Ankama. |
+| `combo-logic.ts`, `combo-editor.tsx` | Combate › Combos: orden de hechizos del turno por personaje, guardado en los ajustes del combate (`combos`, comando `combat_set_combo`). Hasta 4 por personaje, por nombre. El HUD repite `comboProgress` y `pickCombo` en JS (`hud_assets.rs`): cambia los dos a la vez. |
+| `dungeon-notes-logic.ts` | «Lo que aprendiste aquí»: notas de una mazmorra sacadas del Diario del jugador, sin inventar nada. |
+| `item-origin*.ts(x)` | De dónde sale cada pieza: quién la tiene, botín (tabla del CDN comunitario, cargada al usarla), Diario, precio y receta. |
+| `launch-settings.tsx` | Botón de arranque y actualizaciones de la barra superior. |
 | `combat-history*.ts(x)` | Diario › Historial (gráfico por personaje) y la cuadrícula «Hechizo × turno» de Combate. |
 
 ## 4. Trampas conocidas (no las «arregles» sin entenderlas)
@@ -95,6 +104,7 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 - **CSP de la ventana principal** (`tauri.conf.json`, `app.security.csp`): si la web empieza a cargar algo de un dominio nuevo, añádelo a la directiva que toque (`img-src`, `connect-src`…); no quites la CSP. `style-src` queda fuera de la modificación automática de Tauri porque sus hashes anularían `'unsafe-inline'` y romperían los estilos de React.
 - **Texto del registro en el HUD:** siempre con `textContent`, nunca con `innerHTML`, porque los nombres vienen del juego.
 - **Lector y píxeles:** las comprobaciones de color están en C# dentro de `reader-ocr.ps1`. En PowerShell puro, con `GetPixel`, tardaban segundos por lectura.
+- **Iconos de oficio:** el desktop los recorta del atlas `Craft-Icons-Big.tga` de `gui.jar` del jugador (`job_png`, orden fijo `JOB_ATLAS_ORDER`). Si el atlas cambia de forma no devuelve nada y la web usa la insignia del CDN.
 - **Retratos de clase:** salen de la instalación de Wakfu del jugador (`combat_portrait_base`) y nunca se empaquetan con la app. Sin instalación se usa el emblema del CDN.
 - **Iconos de clase y objeto:** vienen del CDN de Ankama con `referrerPolicy="no-referrer"`. Si fallan, se ocultan sin romper la vista.
 - **Mazmorras:** el registro no dice cuándo entras. La prueba fuerte es el cofre del jefe en el botín («Cofre de la Mazmorra X», `dungeon_of_chest`), que da el nombre y marca las salas anteriores seguidas (`claimRoomsForChests`). La insignia de pantalla puede fallar; un «no la vi» nunca borra un «sí».

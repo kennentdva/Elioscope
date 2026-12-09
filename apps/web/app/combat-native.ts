@@ -43,6 +43,8 @@ export interface NativeCombatSettings {
   iconMode: 'cloud' | 'local' | string;
   /** Characters whose class portrait is the female one. */
   femaleCharacters?: string[];
+  /** Spell order planned for each character's turn, lit in the HUD (`combo-logic.ts`). */
+  combos?: { fighter: string; name: string; steps: string[]; icons: string[] }[];
 }
 
 export interface NativeIconCacheStatus {

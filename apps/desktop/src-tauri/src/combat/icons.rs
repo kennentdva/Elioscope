@@ -368,6 +368,14 @@ impl IconCatalog {
                 .unwrap_or_else(PoisonError::into_inner)
                 .portrait_png(breed_id, sex, &self.cache_dir);
         }
+        if kind == "job" {
+            let id: u32 = stem.parse().ok()?;
+            return self
+                .game
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .job_png(id, &self.cache_dir);
+        }
         if kind == "state" {
             let id: u32 = stem.parse().ok()?;
             return self

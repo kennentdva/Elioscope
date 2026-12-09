@@ -14,6 +14,10 @@
 //!   Together they turn a state name from the log into its icon. Not every state has
 //!   a file under its own id (the rest are only linked in the binary data).
 //!
+//! - **Job icons.** The coloured job pictures of the game's Oficios list sit stacked in one
+//!   atlas, `theme/images/pictos/Craft-Icons-Big.tga`, in a fixed order (`JOB_ATLAS_ORDER`).
+//!   Each one is cut out by its transparent gaps and cached as PNG.
+//!
 //! Only the zip directory and single entries are read; the game files are never changed.
 
 use std::collections::HashMap;
@@ -116,6 +120,66 @@ impl GameAssets {
         let _ = fs::write(&cached, &png);
         Some(png)
     }
+}
+
+/// Jobs in the atlas, top to bottom, as checked against the game's Oficios window:
+/// Herbolario, Pescador, Leñador, Campesino, Minero, Peletero, Joyero, Sastre,
+/// Maestro de armas, Marroquinero, Armero, Cocinero, Ebanista, Panadero.
+const JOB_ATLAS_ORDER: [u32; 14] = [72, 75, 71, 64, 73, 74, 78, 79, 83, 80, 77, 76, 81, 40];
+const JOB_ATLAS: &str = "theme/images/pictos/Craft-Icons-Big.tga";
+
+impl GameAssets {
+    /// PNG of a job's list icon, from the cache or cut out of the game's atlas.
+    pub fn job_png(&self, job_id: u32, cache_dir: &Path) -> Option<Vec<u8>> {
+        let index = JOB_ATLAS_ORDER.iter().position(|&id| id == job_id)?;
+        let cached = cache_dir.join("jobs").join(format!("{job_id}.png"));
+        if let Ok(bytes) = fs::read(&cached) {
+            return Some(bytes);
+        }
+        let jar = self.gui_jar.as_ref()?;
+        let entries = zip_entries(jar).ok()?;
+        let entry = entries.iter().find(|e| e.name == JOB_ATLAS)?;
+        let (width, height, rgba) = tga_rgba(&read_entry(jar, entry).ok()?)?;
+        let png = atlas_cell(width, height, &rgba, index, JOB_ATLAS_ORDER.len())?;
+        if let Some(dir) = cached.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fs::write(&cached, &png);
+        Some(png)
+    }
+}
+
+/// Cuts icon `index` out of a vertical atlas: icons are the runs of rows with visible pixels.
+/// If the atlas does not have exactly `count` icons (the game changed it), nothing is returned
+/// rather than a wrong picture.
+fn atlas_cell(width: usize, height: usize, rgba: &[u8], index: usize, count: usize) -> Option<Vec<u8>> {
+    let visible = |y: usize| (0..width).any(|x| rgba[(y * width + x) * 4 + 3] > 10);
+    let mut runs = Vec::new();
+    let mut start = None;
+    for y in 0..=height {
+        match (y < height && visible(y), start) {
+            (true, None) => start = Some(y),
+            (false, Some(from)) => {
+                runs.push((from, y));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if runs.len() != count {
+        return None;
+    }
+    let (top, bottom) = runs[index];
+    // A square cell with the icon centred, so every job icon has the same size.
+    let side = width.max(bottom - top);
+    let (dx, dy) = ((side - width) / 2, (side - (bottom - top)) / 2);
+    let mut cell = vec![0u8; side * side * 4];
+    for y in top..bottom {
+        let src = y * width * 4;
+        let dst = ((y - top + dy) * side + dx) * 4;
+        cell[dst..dst + width * 4].copy_from_slice(&rgba[src..src + width * 4]);
+    }
+    rgba_png(side, side, &cell)
 }
 
 fn normalize_state(name: &str) -> String {
@@ -278,6 +342,12 @@ fn read_entry(path: &Path, entry: &ZipEntry) -> std::io::Result<Vec<u8>> {
 
 /// Uncompressed 24/32-bit true-colour TGA → RGBA PNG.
 fn tga_to_png(tga: &[u8]) -> Option<Vec<u8>> {
+    let (width, height, rgba) = tga_rgba(tga)?;
+    rgba_png(width, height, &rgba)
+}
+
+/// Uncompressed true-colour TGA to RGBA rows, top row first.
+fn tga_rgba(tga: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     if tga.len() < 18 || tga[1] != 0 || tga[2] != 2 {
         return None;
     }
@@ -302,13 +372,17 @@ fn tga_to_png(tga: &[u8]) -> Option<Vec<u8>> {
             rgba[d + 3] = if bpp == 4 { pixels[s + 3] } else { 255 };
         }
     }
+    Some((width, height, rgba))
+}
+
+fn rgba_png(width: usize, height: usize, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(&rgba).ok()?;
+        writer.write_image_data(rgba).ok()?;
     }
     Some(out)
 }
@@ -336,6 +410,27 @@ mod tests {
         assert_eq!(map.get("baliza afilada"), Some(&8897));
         assert_eq!(map.get("escaldado"), None, "no icon file for 752");
         assert_eq!(decode_properties(b"Jalat\\u00f3 y Jalat\xf3n"), "Jalató y Jalatón");
+    }
+
+    #[test]
+    fn atlas_cells_are_cut_at_the_transparent_gaps() {
+        // 2 px wide, 7 rows: icon A in rows 1..3, icon B in rows 4..7 (3 rows).
+        let (width, height) = (2, 7);
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in [1, 2, 4, 5, 6] {
+            for x in 0..width {
+                rgba[(y * width + x) * 4 + 3] = 255;
+            }
+        }
+        let decode = |png: Vec<u8>| {
+            let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+            let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut buf).unwrap();
+            (info.width, info.height)
+        };
+        assert_eq!(decode(atlas_cell(width, height, &rgba, 0, 2).unwrap()), (2, 2));
+        assert_eq!(decode(atlas_cell(width, height, &rgba, 1, 2).unwrap()), (3, 3), "square cell");
+        assert!(atlas_cell(width, height, &rgba, 0, 14).is_none(), "an atlas that changed shape gives nothing");
     }
 
     #[test]
@@ -370,5 +465,10 @@ mod tests {
         assert_eq!(&png[1..4], b"PNG");
         fs::write(dir.join("iop.png"), &png).unwrap();
         println!("portrait: {}", dir.join("iop.png").display());
+        for job in JOB_ATLAS_ORDER {
+            let png = assets.job_png(job, &dir).unwrap_or_else(|| panic!("job icon {job}"));
+            assert_eq!(&png[1..4], b"PNG");
+        }
+        println!("job icons: {}", dir.join("jobs").display());
     }
 }

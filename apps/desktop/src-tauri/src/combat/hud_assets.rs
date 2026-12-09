@@ -355,6 +355,23 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .cast-tile img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
   .cast-fb { font: 700 calc(10px * var(--font-scale)) / 1 "IBM Plex Mono", monospace; color: #b4c2c9; }
 
+  /* Planned combo: the steps of this turn, done ones dimmed, the next one lit in gold. */
+  .plan-strip { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; width: var(--panel-w); }
+  .plan-strip[hidden] { display: none; }
+  .plan-strip .plan-label { margin-right: auto; font: 700 calc(10px * var(--font-scale)) / 1.1 "IBM Plex Sans", sans-serif;
+    color: #f2d48e; text-shadow: 0 1px 2px #000; letter-spacing: .03em; text-transform: uppercase; }
+  .plan-strip .plan-label b { display: block; font-size: calc(11px * var(--font-scale)); color: #fff3cf; text-transform: none; letter-spacing: 0; }
+  .plan-strip .cast-tile { width: calc(30px * var(--icon-scale)); height: calc(30px * var(--icon-scale)); border-color: rgba(180, 194, 201, 0.45); }
+  .plan-strip .cast-tile.done { opacity: calc(var(--hud-opacity) * 0.38); filter: grayscale(0.85); }
+  .plan-strip .cast-tile.done::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center;
+    font: 800 calc(16px * var(--font-scale)) / 1 sans-serif; color: #7be3a0; text-shadow: 0 1px 3px #000; }
+  .plan-strip .cast-tile.next { width: calc(38px * var(--icon-scale)); height: calc(38px * var(--icon-scale)); opacity: 1;
+    border: 2px solid #f2d48e; box-shadow: 0 0 0 2px rgba(242, 212, 142, 0.35), 0 0 14px rgba(242, 190, 90, 0.85); }
+  .plan-strip .plan-step { position: absolute; left: 2px; top: 1px; font: 800 calc(9px * var(--font-scale)) / 1 sans-serif;
+    color: #fff; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
+  .plan-strip .plan-alt { display: block; margin-top: 1px; font-weight: 500; font-size: calc(9px * var(--font-scale)); color: #c9b88e; text-transform: none; letter-spacing: 0; }
+  .plan-strip .plan-done { font: 700 calc(11px * var(--font-scale)) / 1 "IBM Plex Sans", sans-serif; color: #7be3a0; }
+
   /* Click-through-safe hover spell tooltip */
   .spell-tip {
     position: absolute;
@@ -489,7 +506,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
   /* Farming view: outside fights, only the bar and the session numbers. */
   body.farm-mode #root > :not(#bar):not(#farm):not(#reader-note) { display: none !important; }
-  body.farm-mode #bar .pill:not(#btn-recap), body.farm-mode #bar .sep + .sep { display: none !important; }
+  body.farm-mode #bar .pill:not(#btn-recap):not(#btn-guide), body.farm-mode #bar .sep + .sep { display: none !important; }
   .farm {
     width: var(--panel-w);
     padding: 5px 8px;
@@ -524,6 +541,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     <button id="btn-layout" class="pill" title="Diseño: Compacto o Clásico (como antes: chips, nombres de estados y dos filas de hechizos)">Compacto</button>
     <button id="btn-card" class="pill ico" title="Leer ahora la tarjeta del enemigo abierta en Wakfu" aria-label="Leer tarjeta">▣</button>
     <button id="btn-auto-card" class="pill" title="Lector de tarjetas: con «Auto», la tarjeta se lee sola al hacer clic derecho sobre un luchador en combate" aria-pressed="true">Auto</button>
+    <button id="btn-guide" class="pill ico" title="Guía de la mazmorra en la que estás (wakfu.guide)" aria-label="Guía de la mazmorra">📖</button>
     <button id="btn-recap" class="pill ico" title="Abrir el Recap en Elioscope" aria-label="Abrir Recap">☰</button>
   </div>
 
@@ -567,6 +585,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       </span>
   <div id="card" class="card" hidden></div>
   <div id="states" class="states" hidden></div>
+  <div id="plan" class="plan-strip" hidden aria-live="polite"></div>
   <div id="combo" class="combo-strip" hidden></div>
   <div id="meter" class="meter-list" hidden></div>
   <div id="spell-tip" class="spell-tip" hidden></div>
@@ -593,6 +612,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const valArmor = document.getElementById('val-armor');
   const leadIcon = document.getElementById('lead-icon');
   const comboEl = document.getElementById('combo');
+  const planEl = document.getElementById('plan');
   const spellTip = document.getElementById('spell-tip');
   const elStrip = document.getElementById('el-strip');
   const splitEl = document.getElementById('split');
@@ -915,6 +935,82 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     supportEl.hidden = !(showH || showA);
     if (showH) valHeal.textContent = fmt.format(healAmt);
     if (showA) valArmor.textContent = fmt.format(armorAmt);
+
+    // Planned combo of the character whose turn it is (Combate › Combos in Elioscope).
+    // Same rules as `comboProgress` and `pickCombo` in apps/web/app/combo-logic.ts: change both together.
+    const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const owner = latestSnapshot && latestSnapshot.turnOwner;
+    const plans = fight && fight.live !== false && latestSnapshot.turnActive
+      ? (cfg.combos || []).filter((c) => c.fighter === owner && Array.isArray(c.steps) && c.steps.length)
+      : [];
+    // The combo the turn follows: most steps done so far; on a tie the first (the main one).
+    const turnCasts = recentCasts.filter((c) => c.fighter === owner && c.turnId === latestSnapshot.turnId).map((c) => c.spell);
+    let plan = null;
+    let done = 0;
+    for (const candidate of plans) {
+      let n = 0;
+      for (const spell of turnCasts) {
+        if (n < candidate.steps.length && fold(spell) === fold(candidate.steps[n])) n += 1;
+      }
+      if (!plan || n > done) { plan = candidate; done = n; }
+    }
+    const comboName = (c) => (c.name || '').trim() || 'Principal';
+    if (plan) {
+      const others = plans.filter((c) => c !== plan).map(comboName);
+      const signature = owner + '|' + latestSnapshot.turnId + '|' + done + '|' + comboName(plan) + '|' + plan.steps.join('|') + '|' + others.join('|');
+      if (planEl.dataset.sig !== signature) {
+        planEl.dataset.sig = signature;
+        planEl.replaceChildren();
+        const label = document.createElement('span');
+        label.className = 'plan-label';
+        label.textContent = plans.length > 1 ? 'Combo · ' + comboName(plan) + ' ' : 'Combo ';
+        const who = document.createElement('b');
+        who.textContent = done < plan.steps.length ? (plan.steps[done] || '') : owner;
+        label.appendChild(who);
+        if (others.length) {
+          const alt = document.createElement('small');
+          alt.className = 'plan-alt';
+          alt.textContent = 'o: ' + others.join(', ');
+          label.appendChild(alt);
+        }
+        planEl.appendChild(label);
+        plan.steps.forEach((step, idx) => {
+          const tile = document.createElement('div');
+          tile.className = 'cast-tile' + (idx < done ? ' done' : idx === done ? ' next' : '');
+          tile.title = (idx + 1) + '. ' + step;
+          const icon = (plan.icons || [])[idx];
+          const initials = () => {
+            const fb = document.createElement('span');
+            fb.className = 'cast-fb';
+            fb.textContent = step.slice(0, 2).toUpperCase();
+            tile.appendChild(fb);
+          };
+          if (icon) {
+            const img = document.createElement('img');
+            img.src = icon;
+            img.alt = step;
+            img.referrerPolicy = 'no-referrer';
+            img.onerror = () => { img.remove(); initials(); };
+            tile.appendChild(img);
+          } else initials();
+          const n = document.createElement('span');
+          n.className = 'plan-step';
+          n.textContent = String(idx + 1);
+          tile.appendChild(n);
+          planEl.appendChild(tile);
+        });
+        if (done >= plan.steps.length) {
+          const ok = document.createElement('span');
+          ok.className = 'plan-done';
+          ok.textContent = '✓ Combo hecho';
+          planEl.appendChild(ok);
+        }
+      }
+      planEl.hidden = false;
+    } else {
+      planEl.hidden = true;
+      planEl.dataset.sig = '';
+    }
 
     // Floating spell combo strip
     // A wider HUD shows more spells: as many as fit in two rows.
@@ -1322,6 +1418,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     hudCall('/hud/preset?name=' + next);
   });
   btnRecap.addEventListener('click', () => hudCall('/hud/recap'));
+  document.getElementById('btn-guide').addEventListener('click', () => hudCall('/hud/guide'));
   btnLayout.addEventListener('click', () => {
     hudCall('/hud/layout?name=' + (cfg.hudLayout === 'classic' ? 'compact' : 'classic'));
   });

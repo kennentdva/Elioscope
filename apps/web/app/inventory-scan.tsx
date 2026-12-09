@@ -23,13 +23,15 @@ type Entry = {
  * open, recognises every icon of the Equipables list and lets the player
  * confirm before the pieces are counted as owned.
  */
-export function InventoryScan({ index, level, name, graphics, owned, onSave, onKamas }: {
+export function InventoryScan({ index, level, name, graphics, owned, onSave, onKamas, owner }: {
+  /** Active character, to offer saving into its own bag or into the shared bank. */
+  owner?: { name: string; bank: string };
   index: CatalogIndex | null;
   level: number;
   name: (id: number) => string;
   graphics: Map<number, number | undefined>;
   owned: Record<number, number>;
-  onSave: (ids: number[]) => void;
+  onSave: (ids: number[], where: 'character' | 'bank') => void;
   onKamas: (kamas: number) => void;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -136,10 +138,14 @@ export function InventoryScan({ index, level, name, graphics, owned, onSave, onK
               </li>
             ))}
           </ul>
-          <button type="button" className="button primary compact" disabled={!chosen.length}
-            onClick={() => onSave(chosen)}>
-            <Check size={15} /> Guardar {fmt(chosen.length)} piezas como mías{fresh.length < chosen.length ? ` (${fmt(fresh.length)} nuevas)` : ''}
-          </button>
+          <div className="sheet-actions">
+            <button type="button" className="button primary compact" disabled={!chosen.length}
+              onClick={() => onSave(chosen, 'character')}>
+              <Check size={15} /> Guardar {fmt(chosen.length)} piezas {owner ? `en ${owner.name}` : 'como mías'}{fresh.length < chosen.length ? ` (${fmt(fresh.length)} nuevas)` : ''}
+            </button>
+            {owner && <button type="button" className="button secondary compact" disabled={!chosen.length} title={owner.bank}
+              onClick={() => onSave(chosen, 'bank')}>Guardar en el banco</button>}
+          </div>
         </>
       )}
     </details>

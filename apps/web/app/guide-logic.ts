@@ -13,7 +13,7 @@ export type GuideStep = {
   title: string;
   detail: string;
   /** Where the button goes; `view` opens a part of the open build (Armador, ficha, hechizos). */
-  action?: { tab: GuideTab; label: string; view?: 'optimizer' | 'characteristics' | 'spells' };
+  action?: { tab: GuideTab; label: string; view?: 'gear' | 'optimizer' | 'characteristics' | 'spells' };
 };
 
 export type GuideInput = {
@@ -75,7 +75,7 @@ export function guideSteps(input: GuideInput): GuideStep[] {
     });
   }
 
-  const floor = levelBracket(level) - OUTGROWN;
+  const floor = outgrownFloor(level);
   const outgrown = level >= 50 ? input.equippedLevels.filter(pieceLevel => pieceLevel <= floor).length : 0;
   if (outgrown > 0) {
     steps.push({
@@ -156,4 +156,16 @@ export function guideSteps(input: GuideInput): GuideStep[] {
 
 function finish(steps: GuideStep[]): GuideStep[] {
   return steps.sort((a, b) => a.priority - b.priority);
+}
+
+/** Pieces at or under this level fell behind the character's gear bracket. */
+export function outgrownFloor(level: number): number {
+  return levelBracket(level) - OUTGROWN;
+}
+
+/** Equipped pieces that fell behind (the Guía's «Tu equipo» page lists them). */
+export function outgrownPieces<T extends { level: number }>(level: number, pieces: readonly T[]): T[] {
+  if (level < 50) return [];
+  const floor = outgrownFloor(level);
+  return pieces.filter(piece => piece.level <= floor).sort((a, b) => a.level - b.level);
 }

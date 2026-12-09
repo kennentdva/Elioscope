@@ -167,7 +167,9 @@ pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
     let _ = window.set_size(LogicalSize::new(layout.width, layout.height));
     let _ = window.set_position(PhysicalPosition::new(x, y));
     let _ = window.set_always_on_top(on_top);
-    let _ = window.set_skip_taskbar(false);
+    // The orb (and its menu) floats like the HUD, out of the taskbar; the panel is a normal
+    // window there, so Alt+Tab and the taskbar can bring it back.
+    let _ = window.set_skip_taskbar(mode != "panel");
     let _ = window.show();
     if mode != "orb" {
         let _ = window.set_focus();

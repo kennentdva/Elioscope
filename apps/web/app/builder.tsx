@@ -31,7 +31,7 @@ import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida,
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
-import { RunningJalato, palettes, type Palette } from './armory';
+import { EquipmentIcon, RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
 import {
   exampleCatalog,
@@ -108,9 +108,15 @@ import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } fro
 import { CharacteristicsPanel } from './characteristics-panel';
 import { countEnchantedSlots, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
 import { EnchantmentsPanel } from './enchantments-panel';
-import { EquipmentForge, type ForgeView } from './equipment-forge';
+import { EquipmentForge, qualityStyle, type ForgeView } from './equipment-forge';
+import { ComboEditor } from './combo-editor';
+import { FightDungeonGuide, openDungeonGuide, useDungeons, useGuideAutoOpen } from './dungeon-guide';
+import { dungeonForFight, findDungeon } from './dungeon-guide-logic';
 import { GuidePanel } from './guide-panel';
 import { MobParade, SkinControls, useGameTheme, useMobsEnabled } from './wakfu-skin';
+import { CharacterSwitcher, CharactersManager } from './characters-panel';
+import { LaunchSettings } from './launch-settings';
+import { activeCharacter, fightCharacter, whoHas, addCharacter, bankKey, editCharacter, scopedInventory, storeStock, removeCharacter, suggestCharacterNames, switchCharacter, type CharacterDraft } from './characters-logic';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
 import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
@@ -171,6 +177,10 @@ export default function Builder() {
   // Desktop: the window is an orb that opens a radial menu and a panel.
   const [shellMode, setShellMode] = useState<ShellMode>('panel');
   const openPanelRef = useRef<(next: Tab) => void>(() => {});
+  const openGuideRef = useRef<() => void>(() => {});
+  const collapseRef = useRef<() => void>(() => {});
+  // The panel fades out before the window shrinks back to the orb.
+  const [shellClosing, setShellClosing] = useState(false);
   const [workspace, setWorkspace] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const pendingWrite = useRef<Promise<unknown>>(Promise.resolve());
@@ -211,6 +221,11 @@ export default function Builder() {
   useEffect(() => setReaderMisses(storedReaderMisses()), []);
   const [desktopApp, setDesktopApp] = useState(false);
   const usualTeam = useMemo(() => usualClasses(workspace.journal ?? [], breedOfClassKey), [workspace.journal]);
+  // Names of players in your fights (not monsters), to suggest when adding a character.
+  const characterSuggestions = useMemo(() => suggestCharacterNames(
+    (workspace.journal ?? []).flatMap(entry => [...(entry.party ?? []), ...(entry.allies ?? []).map(ally => ally.name)]),
+    workspace.characters ?? [],
+  ), [workspace.journal, workspace.characters]);
   // What the reader just read, shown for a moment on the orb (the player is looking at Wakfu).
   const [readFlash, setReadFlash] = useState<{ label: string; ok: boolean } | null>(null);
   const readFlashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -349,6 +364,29 @@ export default function Builder() {
     } catch { /* The default palette is available without local storage. */ }
   }, []);
 
+  // Desktop: leaving Elioscope (Alt+Tab, a click on Wakfu) folds the panel back into the orb,
+  // unless it is pinned on top. A short wait skips blurs that come straight back, and an open
+  // file picker (the window loses focus to it) does not count.
+  useEffect(() => {
+    if (!desktop || shellMode !== 'panel' || pinnedOnTop) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const picker = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'file';
+        if (!document.hasFocus() && !picker) collapseRef.current();
+      }, 350);
+    };
+    const onFocus = () => clearTimeout(timer);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [desktop, shellMode, pinnedOnTop]);
+
   // Native Rust combat engine subscription (push events + safe fallback sync).
   useEffect(() => {
     if (!desktop) return;
@@ -357,6 +395,7 @@ export default function Builder() {
     let cancelled = false;
     let unlistenUpdate: (() => void) | undefined;
     let unlistenFocus: (() => void) | undefined;
+    let unlistenGuide: (() => void) | undefined;
     let unlistenAppUpdate: (() => void) | undefined;
 
     const refresh = async () => {
@@ -391,6 +430,16 @@ export default function Builder() {
           else unlistenUpdate = fn;
         })
         .catch(() => { /* fallback timer covers updates */ });
+
+      bridge.event
+        .listen('combat:open-guide', () => {
+          if (!cancelled) openGuideRef.current();
+        })
+        .then(fn => {
+          if (cancelled) fn();
+          else unlistenGuide = fn;
+        })
+        .catch(() => {});
 
       bridge.event
         .listen('combat:focus-tab', () => {
@@ -438,6 +487,7 @@ export default function Builder() {
       window.clearInterval(timer);
       if (unlistenUpdate) unlistenUpdate();
       if (unlistenFocus) unlistenFocus();
+      if (unlistenGuide) unlistenGuide();
       if (unlistenAppUpdate) unlistenAppUpdate();
     };
   }, [desktop]);
@@ -567,6 +617,9 @@ export default function Builder() {
 
   const catalog = workspace.catalog ?? exampleCatalog;
   const activeBuildId = workspace.activeBuildId ?? legacyBuildId;
+  const activeChar = activeCharacter(workspace);
+  // «Tengo» in Oficios and the Guía: this character, plus its bank, server or account if chosen.
+  const professionsInventory = useMemo(() => scopedInventory(workspace), [workspace]);
   const builds = listBuilds(workspace);
   const names = useMemo(() => new Map([
     ...(equipmentIndex?.items ?? []).map(item => [item.item_id, item.name] as const),
@@ -631,6 +684,14 @@ export default function Builder() {
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
   // Pieces whose equip conditions a person checked (the reviewed catalog).
   const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog), [workspace.records, workspace.catalog]);
+  // Where build pieces come from: this character's jobs and stock, the Diario, prices and who holds what.
+  const originContext = useMemo(() => ({
+    jobLevels: workspace.jobLevels ?? {},
+    inventory: professionsInventory,
+    journal: workspace.journal ?? [],
+    prices: forgePrices,
+    holders: (itemId: number) => whoHas(workspace, itemId),
+  }), [workspace, professionsInventory, forgePrices]);
 
   // Job level ups the game announced ("+1 nivel") raise the saved job levels, once each.
   const jobLevelUps = nativeCombat?.session?.jobLevelUps;
@@ -777,11 +838,46 @@ export default function Builder() {
     void updateAsync(change).catch(error => setMessage(`Cambios sin guardar. ${errorText(error)}`));
   }
 
-  async function selectBuild(id: string, title?: string, setup?: Pick<Workspace, 'level' | 'job' | 'roles' | 'sex'>) {
+  /**
+   * Plays another character (or none): its job levels and inventory come up, and if the open build
+   * is someone else's, that character's last build opens.
+   */
+  async function chooseCharacter(id: string | undefined) {
+    setSwitchingBuild(true);
+    try {
+      await persist(current => {
+        let next = switchCharacter(current, id);
+        if (id && next.characterId !== id) {
+          const own = Object.entries(next.savedBuilds ?? {}).find(([, plan]) => plan.characterId === id)?.[0];
+          if (own) next = switchCharacter(openBuild(next, own), id);
+        }
+        return next;
+      });
+      const who = workspace.characters?.find(character => character.id === id);
+      setMessage(who ? `Jugando con ${who.name}.` : 'Sin personaje: builds para otros o de prueba.');
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setSwitchingBuild(false);
+    }
+  }
+
+  function addMyCharacter(draft: CharacterDraft, takeShown: boolean) {
+    void persist(current => {
+      // Existing builds stay in «Otras builds» until the player says whose they are.
+      return addCharacter(current, draft, crypto.randomUUID(), takeShown);
+    }).then(() => setMessage(`${draft.name.trim()} añadido.`)).catch(error => setMessage(errorText(error)));
+  }
+
+  async function selectBuild(id: string, title?: string, setup?: Pick<Workspace, 'level' | 'job' | 'roles' | 'sex' | 'characterId'>) {
     setSwitchingBuild(true);
     try {
       // A new build starts from what the player told: level, class and roles.
-      await persist(current => setup ? { ...openBuild(current, id, title), ...setup, deck: undefined } : openBuild(current, id, title));
+      await persist(current => {
+        const opened = setup ? { ...openBuild(current, id, title), ...setup, deck: undefined } : openBuild(current, id, title);
+        // Opening a character's build means playing that character: its jobs and inventory follow.
+        return opened.characterId ? switchCharacter(opened, opened.characterId) : opened;
+      });
       setNewBuild('');
       setPurchase(0);
       setPurchaseSlot(0);
@@ -1208,6 +1304,32 @@ export default function Builder() {
     { id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined },
   ];
   const fightLive = nativeCombat?.reader?.status === 'receiving';
+  // Monsters of the fight going on (or the last one, for the walk between dungeon rooms),
+  // to open its dungeon guide without searching.
+  const liveFight = nativeCombat?.fights.find(fight => fight.live)
+    ?? [...(nativeCombat?.fights ?? [])].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+      .find(fight => fight.endedAt && Date.now() - fight.endedAt < 15 * 60_000);
+  const fightFoes = liveFight ? { badge: liveFight.dungeon?.name, enemies: liveFight.enemies.map(enemy => enemy.name) } : undefined;
+  useGuideAutoOpen(fightFoes, Boolean(liveFight?.live));
+  const dungeons = useDungeons();
+  const recentDungeon = [...workspace.journal].sort((a, b) => b.occurred_at - a.occurred_at).find(entry => entry.dungeon)?.dungeon;
+  // «Estás jugando con X»: one of the player's characters alone in the fight, not the active one.
+  const [skippedSuggestion, setSkippedSuggestion] = useState<string | null>(null);
+  const fightAllies = liveFight ? liveFight.fighters.filter(fighter => fighter.isAlly).map(fighter => fighter.name) : [];
+  const playing = liveFight ? fightCharacter(workspace.characters ?? [], workspace.activeCharacterId, fightAllies) : undefined;
+  const suggestion = playing && skippedSuggestion !== `${liveFight?.id}|${playing.id}` ? playing : undefined;
+  const [guideRequest, setGuideRequest] = useState<{ chapter: number; at: number } | undefined>();
+  // HUD's guide button: the fight's dungeon (or the Diario's last one) straight to its guide;
+  // with none known, the Guía › Mazmorras chapter to pick it.
+  openGuideRef.current = () => {
+    const dungeon = dungeons ? (fightFoes && dungeonForFight(dungeons, fightFoes)) || (recentDungeon ? findDungeon(dungeons, recentDungeon) : undefined) : undefined;
+    if (dungeon) {
+      void openDungeonGuide(dungeon);
+      return;
+    }
+    setGuideRequest({ chapter: 3, at: Date.now() });
+    openPanelRef.current('guide');
+  };
   const updateWaiting = Boolean(updateStatus && updateStatus.state === 'available' && !updateDismissed);
 
   /** Grow the window before showing bigger content; shrink it after hiding it. */
@@ -1222,11 +1344,19 @@ export default function Builder() {
     if (order[mode] > order[shellMode]) {
       await call();
       setShellMode(mode);
+    } else if (shellMode === 'panel' && mode === 'orb') {
+      setShellClosing(true);
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      await new Promise(resolve => setTimeout(resolve, still ? 0 : 160));
+      setShellMode(mode);
+      setShellClosing(false);
+      requestAnimationFrame(() => void call());
     } else {
       setShellMode(mode);
       requestAnimationFrame(() => void call());
     }
   }
+  collapseRef.current = () => void goShell('orb');
   openPanelRef.current = (next: Tab) => {
     setTab(next);
     void goShell('panel');
@@ -1292,7 +1422,7 @@ export default function Builder() {
               ], level, plan?.points ?? {}, plan?.elements ?? []);
               const v = sheet.values;
               return {
-                ...build, active, level, pieces: Object.keys(pieces).length, job: plan?.job, roles: plan?.roles, sex: plan?.sex,
+                ...build, active, level, pieces: Object.keys(pieces).length, job: plan?.job, roles: plan?.roles, sex: plan?.sex, characterId: plan?.characterId,
                 stats: {
                   ap: v.ap ?? 0, mp: v.mp ?? 0, range: v.range ?? 0, wp: v.wp ?? 0, hp: v.hp ?? 0, mastery: totalMastery(sheet),
                   heal: v.mastery_heal ?? 0, resistance: Math.min(...sheet.resistance), critical: v.critical ?? 0, block: v.block ?? 0,
@@ -1331,7 +1461,7 @@ export default function Builder() {
   const activeSection = shellSections.find(section => section.id === tab);
 
   return (
-    <div className={desktop ? 'app-shell framed' : 'app-shell'} data-theme={shellTheme} data-game-theme={gameTheme.chosen ? 'on' : undefined} style={shellStyle}>
+    <div className={`${desktop ? 'app-shell framed' : 'app-shell'}${shellClosing ? ' closing' : ''}`} data-theme={shellTheme} data-game-theme={gameTheme.chosen ? 'on' : undefined} style={shellStyle}>
       <MobParade enabled={mobsOn} />
       {!desktop && shellMode === 'menu' && (
         <RadialMenu
@@ -1374,6 +1504,9 @@ export default function Builder() {
               </button>
             ))}
           </nav>
+          <CharacterSwitcher characters={workspace.characters ?? []} activeId={workspace.activeCharacterId}
+            disabled={!ready || recording || switchingBuild} onChoose={id => void chooseCharacter(id)}
+            onManage={() => { setTab('builder'); setBuildOpen(false); }} />
           <SkinControls themes={gameTheme.themes} chosenId={gameTheme.chosen?.id ?? null} onTheme={gameTheme.choose} mobs={mobsOn} onMobs={setMobsOn} />
           <label className="theme-picker" title={gameTheme.chosen ? 'Estás usando los colores de tu tema de Wakfu' : undefined}><PaletteIcon size={17} /><span className="sr-only">Paleta</span>
             <select aria-label="Paleta" value={palette} disabled={Boolean(gameTheme.chosen)} onChange={event => changePalette(event.target.value as Palette)}>
@@ -1383,6 +1516,7 @@ export default function Builder() {
           {desktop && (
             <>
               <ReaderToggle compact />
+              <LaunchSettings onMessage={setMessage} />
               <button
                 type="button"
                 className="icon-button"
@@ -1427,7 +1561,14 @@ export default function Builder() {
         </div>
       </header>
 
-      <main className={`page${tab === 'builder' ? ' workbench-page' : ''}`}>
+      <main className={`page${tab === 'builder' ? ' workbench-page' : ''}${tab === 'guide' ? ' guide-page' : ''}`}>
+        {suggestion && (
+          <div className="character-suggest" role="status">
+            <span>Estás jugando con <b>{suggestion.name}</b>, pero Elioscope muestra otro personaje.</span>
+            <button type="button" className="button primary compact" onClick={() => void chooseCharacter(suggestion.id)}>Cambiar a {suggestion.name}</button>
+            <button type="button" className="button ghost compact" onClick={() => setSkippedSuggestion(`${liveFight?.id}|${suggestion.id}`)}>Ahora no</button>
+          </div>
+        )}
         {desktop &&
           updateStatus &&
           !updateDismissed &&
@@ -1489,8 +1630,24 @@ export default function Builder() {
             <button type="submit" className="button secondary" disabled={!ready || recording || switchingBuild || !newBuild.trim()}>Crear conjunto</button>
           </form>
         )}
-        {tab === 'builder' && !buildOpen && (
+        {tab === 'builder' && !buildOpen && (<>
+          <CharactersManager characters={workspace.characters ?? []} activeId={workspace.activeCharacterId}
+            disabled={!ready || recording || switchingBuild}
+            suggestions={characterSuggestions}
+            hasLooseProgress={Boolean(Object.keys(workspace.jobLevels ?? {}).length || Object.keys(workspace.inventory).length)}
+            onAdd={addMyCharacter}
+            onEdit={(id, draft) => update(current => editCharacter(current, id, draft))}
+            onRemove={id => update(current => removeCharacter(current, id))}
+            onChoose={id => void chooseCharacter(id)} />
           <BuildsHome disabled={!ready || recording || switchingBuild} usual={usualTeam}
+            characters={workspace.characters ?? []} activeCharacterId={workspace.activeCharacterId}
+            onAssign={(id, characterId) => {
+              if (id === activeBuildId) update(current => (characterId ? switchCharacter({ ...current, characterId }, characterId) : { ...current, characterId: undefined }));
+              else update(current => {
+                const plan = current.savedBuilds?.[id];
+                return plan ? { ...current, savedBuilds: { ...current.savedBuilds, [id]: { ...plan, characterId } } } : current;
+              });
+            }}
             builds={buildCards}
             onSex={(id, sex) => {
               if (id === activeBuildId) update(current => ({ ...current, sex }));
@@ -1506,9 +1663,9 @@ export default function Builder() {
                 .then(() => setMessage(`${title} borrada. Las compras del Libro se conservan.`))
                 .catch(error => setMessage(errorText(error)));
             }}
-            onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles, sex: setup.sex })
+            onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles, sex: setup.sex, characterId: setup.characterId })
               .then(() => { setForgeView('optimizer'); setBuildOpen(true); })} />
-        )}
+        </>)}
         {tab === 'builder' && buildOpen && (
           <div className="forge-bar">
             <button type="button" className="button ghost compact builds-back" onClick={() => setBuildOpen(false)}
@@ -1612,6 +1769,7 @@ export default function Builder() {
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               inventory={workspace.inventory} onPin={toggleForgePin} equipmentTypes={equipmentIndex?.equipment_types}
+              originContext={originContext}
               onCraft={itemId => { setCraftHandoff({ title: name(itemId), items: [{ itemId, quantity: 1 }] }); setTab('professions'); }}
               name={name} graphics={graphics} qualityOf={id => qualities.get(id)} characteristicsOf={id => characteristicsById.get(id)} pieceStats={pieceStats}
               view={forgeView} onView={setForgeView}
@@ -1639,7 +1797,7 @@ export default function Builder() {
                   })}
                 />
               }
-              sheetFor={sheetForEquipment} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
+              sheetFor={sheetForEquipment} slotRows={position => listSetEquipment(workspace.catalog, equipmentIndex, workspace.level, position, '')} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
@@ -1688,13 +1846,14 @@ export default function Builder() {
             onSendMissing={sendMissingToProfessions}
             identity={{ job: workspace.job, roles: workspace.roles }} onProposals={setForgedSets}
             onIdentity={setBuildIdentity}
-            onInventory={ids => {
+            owner={activeChar ? { name: activeChar.name, bank: `Banco de ${activeChar.account} en ${activeChar.server}` } : undefined}
+            onInventory={(ids, where) => {
               update(value => {
-                const inventory = { ...value.inventory };
-                for (const id of ids) inventory[id] = Math.max(inventory[id] ?? 0, 1);
-                return { ...value, inventory };
+                const me = activeCharacter(value);
+                const held = where === 'bank' && me ? value.banks?.[bankKey(me.account, me.server)] ?? {} : value.inventory;
+                return storeStock(value, Object.fromEntries(ids.map(id => [id, Math.max(held[id] ?? 0, 1)])), where);
               });
-              setMessage(`${ids.length} piezas guardadas como tuyas.`);
+              setMessage(where === 'bank' ? `${ids.length} piezas guardadas en el banco.` : `${ids.length} piezas guardadas como tuyas.`);
             }}
             onSaveAsSet={(pieces, title) => void (async () => {
               setSwitchingBuild(true);
@@ -1856,6 +2015,10 @@ export default function Builder() {
             craftHandoff={craftHandoff}
             jobLevels={workspace.jobLevels ?? {}}
             inventory={workspace.inventory}
+            windowInventory={professionsInventory}
+            scope={workspace.inventoryScope ?? 'character'}
+            onScope={scope => update(current => ({ ...current, inventoryScope: scope }))}
+            hasCharacter={Boolean(activeChar)}
             onSetJobLevel={setJobLevel}
             onSetAllJobLevels={setAllJobLevels}
             onSetInventoryItem={setInventoryItem}
@@ -1912,6 +2075,10 @@ export default function Builder() {
           />
         )}
 
+        {tab === 'combat' && <FightDungeonGuide fight={fightFoes} journal={workspace.journal} />}
+        {tab === 'combat' && desktop && (
+          <ComboEditor fights={nativeCombat?.fights ?? []} combos={nativeCombat?.settings.combos ?? []} onSaved={setNativeCombat} onStatus={setMessage} />
+        )}
         {tab === 'combat' && (
           <CombatAnalyzer
             desktop={desktop}
@@ -1928,9 +2095,25 @@ export default function Builder() {
 
         {tab === 'guide' && (
           <GuidePanel
-            title={workspace.title}
+            characters={workspace.characters ?? []}
+            activeCharacterId={workspace.activeCharacterId}
+            onChooseCharacter={id => void chooseCharacter(id)}
+            equipped={workspace.equipped ?? {}}
+            itemName={name}
+            origin={originContext}
+            foreignBuild={Boolean(workspace.activeCharacterId && workspace.characterId !== workspace.activeCharacterId)}
+            onClaimBuild={workspace.activeCharacterId && !workspace.characterId
+              ? () => { const owner = workspace.activeCharacterId; update(current => ({ ...current, characterId: owner })); setMessage('Build asignada a tu personaje.'); }
+              : undefined}
+            itemLevel={id => itemsMetaById.get(id)?.level}
+            fightFoes={fightFoes}
+            recentDungeon={recentDungeon}
+            journal={workspace.journal}
+            chapterRequest={guideRequest}
+            itemIcon={(id, position) => <span className="item-frame" style={qualityStyle(qualities.get(id))}><EquipmentIcon itemId={id} slot={position} graphic={graphics.get(id)} /></span>}
+            title={[workspace.characters?.find(character => character.id === workspace.activeCharacterId)?.name, workspace.title].filter(Boolean).join(' · ')}
             sex={workspace.sex}
-            inventory={workspace.inventory}
+            inventory={professionsInventory}
             knownPrices={forgePrices}
             craftPrices={workspace.craftPrices}
             input={{

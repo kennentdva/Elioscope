@@ -6,8 +6,9 @@ import { getTauriBridge } from './combat-native';
 import { playRoleIcons, playRoleNames, playRoles, type PlayRole } from './builder-data';
 import { BREED_NAMES, WakfuCharacteristicIcon, WakfuClassPortrait } from './wakfu-icons';
 import { teamNeeds } from './team-comp';
+import type { Character } from './characters-logic';
 
-export type NewBuild = { title: string; level: number; job: number; roles: PlayRole[]; sex?: 0 | 1 };
+export type NewBuild = { title: string; level: number; job: number; roles: PlayRole[]; sex?: 0 | 1; characterId?: string };
 const classesByName = Object.entries(BREED_NAMES).map(([id, name]) => ({ id: Number(id), name }))
   .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 const fold = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -19,7 +20,7 @@ export type BuildCardStats = {
 };
 export type BuildCard = {
   id: string; title: string; level: number; pieces: number; active: boolean;
-  job?: number; roles?: PlayRole[]; sex?: 0 | 1; stats?: BuildCardStats;
+  job?: number; roles?: PlayRole[]; sex?: 0 | 1; stats?: BuildCardStats; characterId?: string;
 };
 
 const n = (value: number) => Math.round(value).toLocaleString('es');
@@ -31,8 +32,12 @@ const statLine = (icon: string, label: string, value: string) =>
  * Entry of the Constructor, like the «Builds» column of Wakfu: the player picks a build
  * (or makes a new one) before the equipment, spells and characteristics open.
  */
-export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onSex, onDelete }: {
+export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onSex, onDelete, characters = [], activeCharacterId, onAssign }: {
   builds: BuildCard[];
+  /** The player's characters: builds are grouped by owner, the rest are «Otras builds». */
+  characters?: Character[];
+  activeCharacterId?: string;
+  onAssign?: (id: string, characterId: string | undefined) => void;
   /** Classes you usually fight with (Diario), to show who in your group fills a need. */
   usual?: number[];
   disabled: boolean;
@@ -59,7 +64,7 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
   useEffect(() => {
     getTauriBridge()?.core.invoke<string | null>('combat_portrait_base').then(setPortraitBase).catch(() => {});
   }, []);
-  const [draft, setDraft] = useState<{ title: string; level: string; job?: number; roles: PlayRole[]; sex?: 0 | 1; classQuery: string } | null>(null);
+  const [draft, setDraft] = useState<{ title: string; level: string; job?: number; roles: PlayRole[]; sex?: 0 | 1; classQuery: string; characterId?: string } | null>(null);
   const draftLevel = Number(draft?.level);
   const levelOk = Number.isInteger(draftLevel) && draftLevel >= 1 && draftLevel <= 245;
   const canCreate = Boolean(draft && levelOk && draft.job && draft.roles.length);
@@ -71,19 +76,7 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
     while (taken.has(`Build ${n}`)) n++;
     return `Build ${n}`;
   };
-  return (
-    <section className="builds-home panel" aria-label="Builds">
-      <header className="builds-home-head">
-        <h2>Builds <small>({builds.length})</small></h2>
-        <label className="search builds-search">
-          <Search size={15} aria-hidden="true" />
-          <input type="search" aria-label="Buscar build" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
-      </header>
-      {compared.length === 2 && <BuildCompare a={compared[0]} b={compared[1]} onClose={() => setCompare([])} />}
-      {compared.length === 1 && <p className="sheet-note">Elige otra build con <GitCompare size={13} aria-hidden="true" /> para compararlas.</p>}
-      <ul className="builds-grid">
-        {shown.map(build => {
+  const card = (build: BuildCard) => {
           const stats = build.stats;
           const needs = teamNeeds(build.roles, build.job, usual);
           return <li key={build.id} className="build-row">
@@ -113,6 +106,12 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
               </span>
             </button>
             <span className="build-card-sex" role="group" aria-label={`Sexo de ${build.title}`}>
+              {characters.length > 0 && onAssign && <select className="build-owner" aria-label={`Personaje de ${build.title}`} title="¿De quién es esta build?"
+                value={build.characterId && known.has(build.characterId) ? build.characterId : ''} disabled={disabled}
+                onChange={event => onAssign(build.id, event.target.value || undefined)}>
+                <option value="">Otras builds</option>
+                {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
+              </select>}
               <button type="button" className="chip" aria-pressed={compare.includes(build.id)} title="Comparar con otra build"
                 aria-label={`Comparar ${build.title}`} onClick={() => toggleCompare(build.id)}><GitCompare size={14} /></button>
               {([0, 1] as const).map(sex => <button key={sex} type="button" className="chip" aria-pressed={build.sex === sex} disabled={disabled}
@@ -125,15 +124,53 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
                 <Trash2 size={14} /></button>}
             </span>
           </li>;
-        })}
-        {!shown.length && <li className="sheet-note">No hay builds con ese nombre.</li>}
-      </ul>
+  };
+  const known = new Set(characters.map(character => character.id));
+  const groups = characters.length
+    ? [
+      ...characters.map(character => ({ key: character.id, label: character.name, builds: shown.filter(build => build.characterId === character.id) }))
+        .filter(group => group.builds.length || group.key === activeCharacterId),
+      { key: 'loose', label: 'Otras builds', builds: shown.filter(build => !build.characterId || !known.has(build.characterId)) },
+    ]
+    : [{ key: 'all', label: 'Builds', builds: shown }];
+  return (
+    <section className="builds-home panel" aria-label="Builds">
+      <header className="builds-home-head">
+        <h2>Builds <small>({builds.length})</small></h2>
+        <label className="search builds-search">
+          <Search size={15} aria-hidden="true" />
+          <input type="search" aria-label="Buscar build" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+      </header>
+      {compared.length === 2 && <BuildCompare a={compared[0]} b={compared[1]} onClose={() => setCompare([])} />}
+      {compared.length === 1 && <p className="sheet-note">Elige otra build con <GitCompare size={13} aria-hidden="true" /> para compararlas.</p>}
+      {groups.map(group => (
+        <div key={group.key} className="builds-group">
+          {groups.length > 1 && <h3 className="builds-group-head">{group.label}</h3>}
+          <ul className="builds-grid">
+            {group.builds.map(card)}
+            {!group.builds.length && <li className="sheet-note">Sin builds todavía.</li>}
+          </ul>
+        </div>
+      ))}
+      {!shown.length && <p className="sheet-note">No hay builds con ese nombre.</p>}
       {draft ? (
         <form className="build-setup" aria-label="Nueva build" onSubmit={event => {
           event.preventDefault();
-          if (canCreate && draft?.job) onCreate({ title: draft.title.trim() || nextTitle(), level: draftLevel, job: draft.job, roles: draft.roles, sex: draft.sex });
+          if (canCreate && draft?.job) onCreate({ title: draft.title.trim() || nextTitle(), level: draftLevel, job: draft.job, roles: draft.roles, sex: draft.sex, characterId: draft.characterId });
         }}>
           <h3>Nueva build</h3>
+          {characters.length > 0 && (
+            <label className="field"><span>¿Para quién?</span>
+              <select value={draft.characterId ?? ''} onChange={event => {
+                const owner = characters.find(character => character.id === event.target.value);
+                setDraft({ ...draft, characterId: owner?.id, ...(owner ? { job: owner.job ?? draft.job, sex: owner.sex ?? draft.sex, level: owner.level ? String(owner.level) : draft.level } : {}) });
+              }}>
+                <option value="">Sin personaje (para otro o de prueba)</option>
+                {characters.map(character => <option key={character.id} value={character.id}>{character.name} · {character.server}</option>)}
+              </select>
+            </label>
+          )}
           <div className="build-setup-row">
             <label className="field"><span>Nombre</span>
               <input value={draft.title} placeholder={nextTitle()} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
@@ -180,7 +217,10 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
           </div>
         </form>
       ) : (
-        <button type="button" className="button primary builds-new" disabled={disabled} onClick={() => setDraft({ title: '', level: '', roles: [], classQuery: '' })}>
+        <button type="button" className="button primary builds-new" disabled={disabled} onClick={() => {
+          const owner = characters.find(character => character.id === activeCharacterId);
+          setDraft({ title: '', level: owner?.level ? String(owner.level) : '', roles: [], classQuery: '', characterId: owner?.id, job: owner?.job, sex: owner?.sex });
+        }}>
           <Plus size={16} /> Nuevo
         </button>
       )}

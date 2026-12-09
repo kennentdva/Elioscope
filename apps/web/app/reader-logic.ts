@@ -120,7 +120,17 @@ export function findItemBox(
       .find(other => Math.abs(other.x - line.x) < 40 && line.y - other.y < 60 && rarityWords[fold(other.text)] !== undefined);
     if (!above) continue;
     const quality = rarityWords[fold(above.text)];
-    const box = sorted.filter(other => other.y > line.y && other.x >= line.x - 20 && other.x <= line.x + 320);
+    // The box is the column under the name and ends where the column breaks: text further
+    // down (chat, inventory, another window) is not part of this piece.
+    const box: ReadLine[] = [];
+    let bottom = line.y + line.h;
+    const lineHeight = Math.max(10, line.h * 0.8);
+    for (const other of sorted.filter(entry => entry.y > line.y && entry.x >= line.x - 20 && entry.x <= line.x + 320)) {
+      // Under the name the game draws the icon and the sockets: the first gap can be large.
+      if (other.y - bottom > (box.length ? lineHeight * 6 : 140)) break;
+      box.push(other);
+      bottom = Math.max(bottom, other.y + other.h);
+    }
     const levelText = box.map(other => /^\d{1,3}$/.exec(other.text.trim())?.[0]).find(Boolean);
     const level = levelText ? Number(levelText) : undefined;
     const pick = candidates.filter(item => item.quality === undefined || item.quality === quality)

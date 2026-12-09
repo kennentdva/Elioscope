@@ -203,6 +203,11 @@ test('all six sections have a usable entry point and basic flows work with a new
   await text(page, helmet.name);
   await screenshot(page, 'catalogo');
   await tab(page, 'Oficios');
+  // Oficios opens on the game-like window; the older tools stay one tab away.
+  await page.getByRole('heading', { name: 'Oficios', exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Recetas', exact: true }).waitFor();
+  await text(page, 'resultados');
+  await page.getByRole('tab', { name: /Stock, rutas y plan/ }).click();
   await page.getByRole('tab', { name: /Plan paso a paso/ }).waitFor();
   await tab(page, 'Libro');
   await page.getByRole('heading', { name: /Historial confirmado/ }).waitFor();

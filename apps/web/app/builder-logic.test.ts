@@ -593,3 +593,27 @@ test('Oficios prices survive a reload and a build switch, bad entries are droppe
   assert.deepEqual(loaded.craftPrices, { 1: 150 });
   assert.deepEqual(openBuild(loaded, 'otra', 'Otra').craftPrices, { 1: 150 });
 });
+
+test('characters, banks and the owner of each build survive saving and switching builds', () => {
+  const saved = normalizeWorkspace({
+    title: 'Mi build', characterId: 'a', inventory: { 1: 2 },
+    characters: [{ id: 'a', name: 'Alfa', account: 'A', server: 'Ogrest' }, { id: 'b', name: 'Beta', account: 'A', server: 'Ogrest', progress: { inventory: { 3: 1 }, jobLevels: { 64: 50 } } }],
+    activeCharacterId: 'a', banks: { 'a|ogrest': { 9: 4 } }, inventoryScope: 'bank',
+    savedBuilds: { otra: { title: 'Otra', characterId: 'b' } },
+  });
+  assert.equal(saved.characterId, 'a');
+  assert.equal(saved.activeCharacterId, 'a');
+  assert.deepEqual(saved.characters?.[1].progress?.jobLevels, { 64: 50 });
+  assert.deepEqual(saved.banks, { 'a|ogrest': { 9: 4 } });
+  assert.equal(saved.inventoryScope, 'bank');
+  assert.equal(saved.savedBuilds?.otra.characterId, 'b');
+  const switched = openBuild(saved, 'otra');
+  assert.equal(switched.characterId, 'b');
+  assert.ok(Object.values(switched.savedBuilds ?? {}).some(plan => plan.title === 'Mi build' && plan.characterId === 'a'), 'the build left behind keeps its owner');
+  // Old saves without characters keep working: nothing is invented.
+  const old = normalizeWorkspace({ title: 'Vieja', inventory: { 1: 1 } });
+  assert.equal(old.characters, undefined);
+  assert.equal(old.activeCharacterId, undefined);
+  assert.equal(old.characterId, undefined);
+  assert.equal(normalizeWorkspace({ activeCharacterId: 'fantasma' }).activeCharacterId, undefined, 'active must exist');
+});

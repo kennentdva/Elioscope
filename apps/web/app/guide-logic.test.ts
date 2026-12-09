@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { guideSteps, nextBracket, type GuideInput } from './guide-logic.ts';
+import { guideSteps, nextBracket, outgrownPieces, type GuideInput } from './guide-logic.ts';
 
 const base: GuideInput = {
   level: 175, job: 9, roles: ['dmg_melee'], equippedLevels: Array(10).fill(170), equippedSlots: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -42,4 +42,10 @@ test('desktop hints: first fight and reader mode', () => {
   assert.ok(!ids({ ...base, fights: 0, desktop: false }).includes('fight'));
   assert.ok(ids({ ...base, readerOn: false, equippedSlots: [1, 3] }).includes('reader'));
   assert.ok(!ids({ ...base, readerOn: false }).includes('reader'), 'full gear: no reader hint');
+});
+
+test('«Tu equipo» lists the pieces that fell behind, oldest first', () => {
+  const pieces = [{ id: 1, level: 200 }, { id: 2, level: 140 }, { id: 3, level: 95 }, { id: 4, level: 185 }];
+  assert.deepEqual(outgrownPieces(200, pieces).map(piece => piece.id), [3, 2]);
+  assert.deepEqual(outgrownPieces(40, [{ id: 9, level: 1 }]), [], 'low characters change gear too often to nag');
 });

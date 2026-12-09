@@ -4,7 +4,8 @@ import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Pin, Search, Shirt, Slid
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
-import type { CharacterSheet } from './character-sheet-logic';
+import { signedAmount, type CharacterSheet } from './character-sheet-logic';
+import { isRareQuality, keyLosses, rarePieceCheck, summarizeSheet, type RareCheck } from './rare-piece-logic';
 import { CharacterSheetView } from './character-sheet';
 import {
   equipmentStatFilters, equipWith, equipmentTypeGroups, excludableMasteries, filterSetEquipment, fmt, sortByStat, noEquipmentFilters,
@@ -25,7 +26,7 @@ export const qualities = [
   { id: 7, label: 'Épico', color: 'var(--q7)' },
 ] as const;
 
-const qualityStyle = (quality?: number) => (quality === undefined ? undefined
+export const qualityStyle = (quality?: number) => (quality === undefined ? undefined
   : { '--q': qualities[quality]?.color ?? 'var(--line)' } as CSSProperties);
 
 /** Slots in the order of Wakfu's character sheet: head to feet, then hands and extras. */
@@ -50,6 +51,27 @@ const characteristicLabels: [keyof Omit<Characteristics, 'random_masteries' | 'r
   ['res_rear', 'Resistencia por la espalda', 'RES_BACKSTAB'], ['armor_given', 'Armadura dada', 'ARMOR_GIVEN', '%'], ['armor_received', 'Armadura recibida', 'ARMOR_RECEIVED', '%'],
   ['wisdom', 'Sabiduría', 'WISDOM'], ['prospecting', 'Prospección', 'PROSPECTION'],
 ];
+
+const verdictText: Record<RareCheck['verdict'], string> = {
+  worse: 'No te compensa: la otra da lo mismo o más.',
+  trade: 'Decide si te compensa el cambio.',
+  better: 'Te compensa: no pierdes nada.',
+};
+
+/** Relic or epic against the best ordinary piece of its slot (only one of each per build). */
+function RareVerdict({ check, quality, name, slot }: { check: RareCheck; quality?: number; name: (id: number) => string; slot: number }) {
+  const rows: [keyof RareCheck['diff'], string][] = [['ap', 'PA'], ['mp', 'PM'], ['range', 'alcance'], ['wp', 'PW'],
+    ['mastery', 'dominio'], ['resistance', 'resistencia'], ['critical', '% crítico'], ['hp', 'PdV']];
+  const parts = rows.filter(([key]) => check.diff[key]).map(([key, label]) => ({ key, text: `${signedAmount(check.diff[key], fmt)} ${label}`, sign: Math.sign(check.diff[key]) }));
+  return (
+    <div className="rare-verdict" data-verdict={check.verdict} role="note">
+      <p><strong>¿Vale la pena {quality === 7 ? 'este épico' : 'esta reliquia'}?</strong> Solo puedes llevar {quality === 7 ? 'un épico' : 'una reliquia'}.
+        Frente a <b>{name(check.alternative)}</b>, la mejor {slot === 10 ? 'coraza' : 'pieza'} normal de tu nivel:</p>
+      <p className="rare-diff">{parts.length ? parts.map(part => <span key={part.key} className="delta" data-sign={part.sign}>{part.text}</span>) : 'Lo mismo.'}</p>
+      <p className="rare-say">{verdictText[check.verdict]}{slot === 10 ? ' Las corazas dan PA o PM; casi solo las reliquias y los épicos dan los dos.' : ''}</p>
+    </div>
+  );
+}
 
 function CharacteristicList({ value }: { value?: Characteristics }) {
   if (!value) return null;
@@ -94,8 +116,12 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows,
 }: {
+  /** Every piece of a slot (no search), to check whether a relic or epic is worth it. */
+  slotRows?: (slot: number) => SetEquipmentRow[];
+  /** What the player has, to say where each piece comes from. */
+  originContext?: import('./item-origin').OriginContext;
   /** Rows already narrowed by slot and search. */
   rows: SetEquipmentRow[];
   slot: number;
@@ -177,6 +203,16 @@ export function EquipmentForge({
   const equippedRow = slot && equipped[slot] !== undefined ? find({ id: equipped[slot], slot }) : undefined;
   const shownRow = (view === 'gear' ? find(hovered) : undefined) ?? inspectedRow ?? equippedRow;
   const detailPreview = view === 'gear' && shownRow ? preview(shownRow.slot, shownRow.id) : null;
+  // What equipping the shown piece takes away, and whether a relic/epic beats the best ordinary piece.
+  const advice = (() => {
+    if (!shownRow || view !== 'gear') return null;
+    const withPiece = (id: number) => summarizeSheet(sheetFor(equipWith(equipped, shownRow.slot, id, preview(shownRow.slot, id).conflicts)));
+    const losses = equipped[shownRow.slot] === shownRow.id ? [] : keyLosses(summarizeSheet(sheet), withPiece(shownRow.id));
+    // Only relics and epics need the whole slot compared.
+    const rare = slotRows && isRareQuality(shownRow.quality)
+      ? rarePieceCheck(shownRow, slotRows(shownRow.slot), level, withPiece) : null;
+    return { losses, rare };
+  })();
   const emptyDetail = view === 'gear' && !shownRow && (
     <aside className="sheet-item workbench-inspector inspector-empty" aria-label="Detalle de la pieza">
       <p><strong>{slot ? slotNames[slot] : 'Ficha de la pieza'}</strong></p>
@@ -199,6 +235,8 @@ export function EquipmentForge({
               <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Al equiparla se quita {detailPreview.conflicts
                 .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: en Wakfu no pueden ir juntas.</p>
             )}
+            {advice && advice.losses.length > 0 && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Con esta pieza pierdes {advice.losses.join(' y ')}.</p>}
+            {advice?.rare && <RareVerdict check={advice.rare} quality={shownRow.quality} name={name} slot={shownRow.slot} />}
             {detailPreview.reason === 'level' && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Supera el nivel {level} del conjunto.</p>}
             {detailPreview.reason === 'unverified' && <p className="sheet-note">El total con esta pieza queda pendiente: revisa sus datos en el catálogo.</p>}
               <div className="sheet-actions">
@@ -211,7 +249,7 @@ export function EquipmentForge({
                     onClick={() => onEquip(shownRow.slot, shownRow.id)}>{detailPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}
                 {itemTools(shownRow)}
               </div>
-            <ItemSource itemId={shownRow.id} owned={inventory[shownRow.id] ?? 0} onCraft={onCraft} />
+            <ItemSource itemId={shownRow.id} owned={inventory[shownRow.id] ?? 0} onCraft={onCraft} itemName={name(shownRow.id)} origin={originContext} />
           </aside>
         );
 

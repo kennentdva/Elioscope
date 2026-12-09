@@ -1,5 +1,6 @@
 import { aptitudesFromPoints, characteristicLines, clampPoints } from './characteristics-logic.ts';
 import { normalizeCraftBonuses } from './professions-logic.ts';
+import { normalizeBanks, normalizeCharacters, normalizeInventoryScope, normalizeProgress } from './characters-logic.ts';
 import { normalizeEnchantments } from './enchantments-logic.ts';
 import {
   initialAptitudes,
@@ -184,6 +185,7 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     : rawAptitudes;
   return {
     title: typeof data.title === 'string' ? data.title.slice(0, 60) : initialWorkspace.title,
+    ...(typeof data.characterId === 'string' && data.characterId ? { characterId: data.characterId.slice(0, 40) } : {}),
     level,
     ap: clampInt(data.ap, initialWorkspace.ap, 0, 99),
     mp: clampInt(data.mp, initialWorkspace.mp, 0, 99),
@@ -261,6 +263,12 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       : undefined,
     activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
     savedBuilds,
+    characters: normalizeCharacters(data.characters),
+    activeCharacterId: typeof data.activeCharacterId === 'string' && normalizeCharacters(data.characters)?.some(c => c.id === data.activeCharacterId)
+      ? data.activeCharacterId : undefined,
+    looseProgress: normalizeProgress(data.looseProgress),
+    banks: normalizeBanks(data.banks),
+    inventoryScope: normalizeInventoryScope(data.inventoryScope),
     hiddenBuilds: Array.isArray(data.hiddenBuilds)
       ? data.hiddenBuilds.filter((id): id is string => typeof id === 'string').slice(-500)
       : undefined,

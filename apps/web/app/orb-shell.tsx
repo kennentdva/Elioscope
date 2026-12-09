@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 /** Elioscope's mark: an isometric battle cell (Eliatrope cube) with a lens on top. */
 export function EliaCube({ size = 24 }: { size?: number }) {
@@ -99,22 +99,33 @@ type RadialProps = {
 };
 
 /** Sections around the orb; the orb in the centre closes the menu. */
-export function RadialMenu({ sections, active, live, alert, floating, onPick, onClose }: RadialProps) {
+export function RadialMenu({ sections, active, live, alert, floating, onPick, onClose: close }: RadialProps) {
+  // The sections fold back into the orb before the menu goes away (a pick opens at once).
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const onClose = useRef(() => {});
+  onClose.current = () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(close, still ? 0 : 170);
+  };
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose.current(); };
     // On the desktop the menu is its own small window: clicking elsewhere closes it.
-    const onBlur = () => { if (!floating) onClose(); };
+    const onBlur = () => { if (!floating) onClose.current(); };
     window.addEventListener('keydown', onKey);
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('blur', onBlur);
     };
-  }, [floating, onClose]);
+  }, [floating]);
 
   const radius = 112;
   const menu = (
-    <nav className="radial" aria-label="Secciones de Elioscope">
+    <nav className={closing ? 'radial closing' : 'radial'} aria-label="Secciones de Elioscope">
       {sections.map((section, index) => {
         const angle = -Math.PI / 2 + (index * 2 * Math.PI) / sections.length;
         const style = {
@@ -138,14 +149,14 @@ export function RadialMenu({ sections, active, live, alert, floating, onPick, on
         );
       })}
       <div className="radial-center">
-        <Orb live={live} alert={alert} size={64} title="Cerrar menú" onActivate={onClose} />
+        <Orb live={live} alert={alert} size={64} title="Cerrar menú" onActivate={() => onClose.current()} />
       </div>
     </nav>
   );
 
   if (!floating) return <div className="radial-window">{menu}</div>;
   return (
-    <div className="radial-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="radial-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose.current(); }}>
       {menu}
     </div>
   );

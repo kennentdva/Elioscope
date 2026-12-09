@@ -68,7 +68,36 @@ pub struct CombatSettings {
     /// Characters marked as female: the log doesn't say the sex, so the player
     /// picks it once and the class portrait follows.
     pub female_characters: Vec<String>,
+    /// Spell order planned for one turn of each character, shown in the HUD with the next one
+    /// lit. Spell names as the log writes them, so casts can be matched.
+    pub combos: Vec<ComboPlan>,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ComboPlan {
+    /// The character's name in the game (as the log writes it).
+    pub fighter: String,
+    /// The player's name for it («Un enemigo», «Grupo»…); empty for the main one of old files.
+    pub name: String,
+    pub steps: Vec<String>,
+    /// Icon address of each step (empty when unknown): the HUD hasn't seen spells not cast yet.
+    pub icons: Vec<String>,
+}
+
+/// Only web or local icon addresses reach the HUD's `<img>`.
+fn clean_icon(icon: &str) -> String {
+    let icon = icon.trim();
+    let allowed = icon.len() <= 400
+        && (icon.starts_with("https://") || icon.starts_with("http://127.0.0.1:"))
+        && !icon.contains(['"', '\'', '<', '>', ' ']);
+    if allowed { icon.to_string() } else { String::new() }
+}
+
+/// Longest combo kept: more than a turn's worth of spells is a mistake, not a plan.
+pub const COMBO_MAX_STEPS: usize = 12;
+/// Combos per character: enough for one target, a group and a boss; more is noise in the HUD.
+pub const COMBO_MAX_PER_FIGHTER: usize = 4;
 
 impl Default for CombatSettings {
     fn default() -> Self {
@@ -106,6 +135,7 @@ impl Default for CombatSettings {
             obs_port: 17420,
             icon_mode: "cloud".to_string(),
             female_characters: Vec::new(),
+            combos: Vec::new(),
         }
     }
 }
@@ -177,6 +207,7 @@ impl SettingsStore {
         next.hud_width = self.settings.hud_width;
         next.hud_height = self.settings.hud_height;
         next.female_characters = self.settings.female_characters.clone();
+        next.combos = self.settings.combos.clone();
         self.settings = next;
         self.settings.hud_opacity = self.settings.hud_opacity.clamp(0.35, 1.0);
         self.settings.hud_scale = self.settings.hud_scale.clamp(0.75, 1.4);
@@ -214,6 +245,41 @@ impl SettingsStore {
             list.sort();
         }
         let _ = self.persist();
+    }
+
+    /// Replaces one of a character's combos (by name); no steps removes it. A new one past the
+    /// limit is refused, so `false` tells the player why nothing changed.
+    pub fn set_combo(&mut self, fighter: &str, name: &str, steps: &[String], icons: &[String]) -> bool {
+        let fighter = fighter.trim();
+        let name: String = name.trim().chars().take(30).collect();
+        let (steps, icons): (Vec<String>, Vec<String>) = steps
+            .iter()
+            .enumerate()
+            .map(|(i, step)| (step.trim().chars().take(60).collect::<String>(), clean_icon(icons.get(i).map_or("", String::as_str))))
+            .filter(|(step, _)| !step.is_empty())
+            .take(COMBO_MAX_STEPS)
+            .unzip();
+        let list = &mut self.settings.combos;
+        let at = list.iter().position(|combo| combo.fighter == fighter && combo.name == name);
+        match (at, fighter.is_empty() || steps.is_empty()) {
+            (Some(at), true) => {
+                list.remove(at);
+            }
+            (Some(at), false) => {
+                list[at].steps = steps;
+                list[at].icons = icons;
+            }
+            (None, true) => return true,
+            (None, false) => {
+                if list.iter().filter(|combo| combo.fighter == fighter).count() >= COMBO_MAX_PER_FIGHTER {
+                    return false;
+                }
+                // Kept in creation order: the first one is what the HUD shows before any cast.
+                list.push(ComboPlan { fighter: fighter.chars().take(40).collect(), name, steps, icons });
+            }
+        }
+        let _ = self.persist();
+        true
     }
 
     pub fn set_log_directory(&mut self, directory: Option<PathBuf>) -> Result<(), String> {
@@ -277,6 +343,44 @@ mod tests {
 
         let reopened = SettingsStore::open(path);
         assert!(!reopened.get().hud_in_captures, "the player's later choice stays");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn combos_are_kept_by_their_own_setter_and_survive_a_settings_update() {
+        let dir = std::env::temp_dir().join(format!("elioscope-combos-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("combat_settings.json");
+        let mut store = SettingsStore::open(path.clone());
+        let steps: Vec<String> = ["Flecha  ", "", "Lluvia"].iter().map(|s| s.to_string()).chain((0..20).map(|i| format!("H{i}"))).collect();
+        let icons = vec!["https://cdn.example/a.png".to_string(), "x".into(), "javascript:alert(1)".into()];
+        assert!(store.set_combo(" Pruebo ", "", &steps, &icons));
+        let combo = &store.get().combos[0];
+        assert_eq!(combo.icons[0], "https://cdn.example/a.png");
+        assert_eq!(combo.icons[1], "", "the empty step's icon goes with it; only web icons stay");
+        assert_eq!(combo.fighter, "Pruebo");
+        assert_eq!(combo.steps.len(), COMBO_MAX_STEPS, "capped");
+        assert_eq!(&combo.steps[..2], ["Flecha", "Lluvia"], "trimmed, empty dropped");
+
+        let mut stale = store.get();
+        stale.combos.clear();
+        store.update(stale);
+        assert_eq!(store.get().combos.len(), 1, "a stale copy from the main window doesn't erase it");
+        assert_eq!(SettingsStore::open(path).get().combos.len(), 1, "saved");
+
+        let one = vec!["Flecha".to_string()];
+        for name in ["Grupo", "Jefe", "Uno"] {
+            assert!(store.set_combo("Pruebo", name, &one, &[]));
+        }
+        assert!(!store.set_combo("Pruebo", "Quinto", &one, &[]), "four per character at most");
+        assert!(store.set_combo("Otro", "Quinto", &one, &[]), "the limit is per character");
+        assert!(store.set_combo("Pruebo", "Jefe", &["Lluvia".to_string()], &[]), "editing one at the limit works");
+        let names: Vec<_> = store.get().combos.iter().filter(|c| c.fighter == "Pruebo").map(|c| c.name.clone()).collect();
+        assert_eq!(names, ["", "Grupo", "Jefe", "Uno"], "creation order kept");
+
+        store.set_combo("Pruebo", "", &[], &[]);
+        assert_eq!(store.get().combos.iter().filter(|c| c.fighter == "Pruebo").count(), 3, "no steps removes only that one");
         let _ = fs::remove_dir_all(&dir);
     }
 }

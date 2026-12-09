@@ -220,6 +220,16 @@ export type Workspace = {
   craftPrices?: Record<number, number>;
   activeBuildId?: string;
   savedBuilds?: Record<string, BuildPlan>;
+  /** The player's characters (see characters-logic.ts). The active one's progress is in the fields above. */
+  characters?: import('./characters-logic.ts').Character[];
+  activeCharacterId?: string;
+  /** Job levels and inventory of «Sin personaje» while a character is open. */
+  looseProgress?: import('./characters-logic.ts').Progress;
+  /** Bank stock per account and server (`bankKey`). */
+  banks?: Record<string, Record<number, number>>;
+  inventoryScope?: import('./characters-logic.ts').InventoryScope;
+  /** Character this build belongs to; none for «Otras builds». */
+  characterId?: string;
   /** Deleted builds: their Libro purchases stay but the build is not listed again. */
   hiddenBuilds?: string[];
   ledgerScope?: { server: string; profile: string };
@@ -255,7 +265,7 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'sex' | 'elements' | 'deck' | 'points' | 'enchantments'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'characterId' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'sex' | 'elements' | 'deck' | 'points' | 'enchantments'>;
 
 /** What a set does in a group. */
 export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;

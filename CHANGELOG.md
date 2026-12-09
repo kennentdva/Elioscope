@@ -2,6 +2,51 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## Sin publicar
+
+### Pulido de la ventana, la Guía y el armador
+- **El panel se recoge solo en el orbe** al cambiar de ventana (Alt+Tab o clic en Wakfu), salvo si lo fijaste encima. El menú y el panel ahora se cierran con animación.
+- **Guía por capítulos:** pasa de página entre Misiones, Tu equipo (de dónde sale cada pieza y cuáles se quedaron atrás) y Oficios. El libro se ajusta a la altura de la ventana y sus páginas se desplazan por dentro.
+- **Una build sin dueño se asigna desde la Guía** con un clic («Sí, es de…»).
+- **¿Vale la pena esta reliquia o este épico?** La ficha de la pieza compara tu personaje con ella y con la mejor pieza normal de su hueco: ganas y pierdes, con veredicto. Avisa también cuando equipar una pieza te quita PA, PM, alcance o PW. (En 1.94 las corazas dan PA *o* PM; casi solo las reliquias y épicas dan las dos.)
+- **Guía › Mazmorras:** busca cualquier mazmorra (nombre en cualquier idioma o nivel) y abre su guía de [wakfu.guide](https://wakfu.guide/donjons/) (de Jaivujesus y Ennano, sitio de fans no oficial) **en español** (traducida por Google) y ya colocada en su sección, en una ventana junto a Wakfu. Elioscope no copia su texto.
+- **Combos:** en Combate › Combos eliges el orden de hechizos del turno de cada personaje (con los hechizos que el registro le ha visto lanzar, o «Usar mi turno habitual»). En su turno, el HUD muestra el combo con lo hecho tachado y **el siguiente hechizo iluminado**; avanza solo al leer cada lanzamiento en el registro. Hasta **4 combos por personaje con nombre** («Un enemigo», «Grupo», «Jefe»): el HUD empieza con el primero y **cambia solo** al que mejor siga lo que lanzas, indicando las otras opciones.
+- **Lo que aprendiste aquí:** junto a la guía de cada mazmorra, notas sacadas de tu Diario: combates ganados y perdidos, tiempo habitual y récord, estasis que más usas, retos que fallas (y con qué hechizo), consumibles por combate y los monstruos que salen en tus derrotas.
+- **«Estás jugando con X»:** si un combate muestra uno solo de tus personajes y no es el activo, Elioscope propone cambiar a él (con varios tuyos en el combate no adivina).
+- **Nombres de las pestañas siempre visibles:** en ventanas estrechas salen en pequeño debajo del icono.
+- **La esfera ya no sale en la barra de tareas:** solo el panel abierto aparece ahí (y en Alt+Tab).
+- **Botón 📖 en el HUD:** abre la guía de la mazmorra del combate (o de la última del Diario) sin pasar por el panel; si no sabe cuál es, abre Guía › Mazmorras para elegirla.
+- **La ventana de la guía es un libro:** marco de cuero y metal propio (sin el de Windows), contenido sobre pergamino sin los menús de la web, el título del capítulo que estás leyendo arriba y un botón «Mi mazmorra» para volver a la del combate.
+- **La guía sale sola en combate:** Elioscope reconoce la mazmorra por los monstruos (Kaníbola → Mazmorra kanibola) o por la insignia del juego y, en el primer combate de cada mazmorra, abre su guía sin quitarle el teclado al juego (se puede apagar). En Combate queda a un clic: «Ver la guía».
+- **Guía › Tu equipo** muestra cada pieza con su icono, nivel y de dónde sale.
+- **Oficios › Cultivos del Peletero:** sus recursos los sueltan los monstruos, así que se listan los de sus recetas con cuántos monstruos los sueltan y la mejor probabilidad.
+- **Oficios con sus iconos del juego** (vellón del Peletero, roca del Minero…), recortados de tu instalación de Wakfu y nunca empaquetados; sin instalación, la insignia del CDN. Ordenados de mayor a menor nivel y, a igual nivel, por nombre.
+
+### Tus personajes en el centro
+- **Mis personajes** (en Builds): añade los personajes con los que juegas, agrupados por cuenta y servidor. Se sugieren los nombres que ya aparecen en tu Diario.
+- **Selector de personaje** en la barra superior: al cambiar, cambian sus oficios, su inventario y su última build.
+- **Cada personaje tiene sus oficios e inventario.** El primero que crees se queda con lo que ya tenías apuntado.
+- **Banco compartido** por cuenta y servidor, como en Wakfu: al leer piezas puedes guardarlas en el PJ o en el banco.
+- **Builds de cada personaje y «Otras builds»** (para un amigo o de prueba). Al crear una build eliges para quién; cada build se puede pasar a otro personaje. Tus builds de antes quedan en «Otras builds».
+- **La Guía** tiene un marcapáginas por personaje y avisa si el elegido aún no tiene build.
+
+### Oficios como en el juego
+- **Ventana de oficios** igual que la del juego: oficios de recolección y artesanía a la izquierda; Recetas y Cultivos a la derecha, con buscador, niveles mínimo y máximo, «Recetas posibles», ingredientes con ✕ (no tienes) o ! (te faltan) y páginas de 10.
+- **La XP sale con tus bonos** y en color según la regla 1.94.
+- **«Recetas posibles» con alcance:** este PJ, + banco, servidor o cuenta.
+- Las herramientas de antes (stock, rutas y plan) siguen en «Stock, rutas y plan».
+
+### De dónde sale cada pieza
+- **En la ficha de cada pieza:** quién la tiene (tus PJ o el banco), cuántos monstruos la sueltan y con qué probabilidad, dónde te cayó según tu Diario y su precio conocido.
+- **En la Guía, «De dónde sale tu build»:** cuántas piezas te faltan y si son para fabricar ya, fabricar, botín o comprar.
+
+### Arranque y actualizaciones
+- **Nuevo botón de arranque** en la barra superior, con tres opciones apagadas por defecto:
+  - **Iniciar con Windows.**
+  - **Abrirse y cerrarse con Wakfu.**
+  - **Actualizar sola:** instala y se reinicia al terminar un combate, nunca en mitad de uno.
+- **Busca actualizaciones** al arrancar y cada 4 horas.
+
 ## 0.1.17
 
 ### Aspecto de Wakfu

@@ -1,16 +1,43 @@
 'use client';
 
-import { ArrowRight, CheckCircle2, Lightbulb } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MobBuddy, usePortraitBase } from './wakfu-skin';
+import type { Character } from './characters-logic';
+import { CharacterFace } from './characters-panel';
+import { DungeonGuide } from './dungeon-guide';
+import { BuildOrigins, type OriginContext } from './item-origin';
 import { loadProfessionsIndex, playRoleNames, type PlayRole, type ProfessionsIndex } from './builder-data';
-import { guideSteps, type GuideInput, type GuideStep } from './guide-logic';
-import { findInventoryOpportunities, mergePrices } from './professions-logic';
-import { BREED_NAMES, WakfuClassPortrait } from './wakfu-icons';
+import { guideSteps, outgrownPieces, type GuideInput, type GuideStep } from './guide-logic';
+import { jobsByLevel } from './job-window-logic';
+import { findInventoryOpportunities, mergePrices, PROFESSIONS } from './professions-logic';
+import { BREED_NAMES, WakfuClassPortrait, WakfuJobIcon } from './wakfu-icons';
 
 
 /** «¿Qué hago ahora?»: the player's next steps, each with a button to the right place. */
-export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPrices, onGo }: {
+export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPrices, onGo, characters = [], activeCharacterId, onChooseCharacter, foreignBuild, onClaimBuild, equipped, itemName, itemLevel, itemIcon, origin, recentDungeon, fightFoes, chapterRequest, journal }: {
+  /** Dungeon fights of the Diario, for «Lo que aprendiste aquí». */
+  journal?: import('./builder-data').DungeonEntry[];
+  /** Turn to a chapter from outside (the HUD's guide button); `at` makes each request new. */
+  chapterRequest?: { chapter: number; at: number };
+  /** Monsters of the fight going on: the «Mazmorras» chapter opens on their dungeon. */
+  fightFoes?: import('./dungeon-guide').FightFoes;
+  /** Last dungeon in the Diario: the «Mazmorras» chapter opens on its guide. */
+  recentDungeon?: string;
+  itemIcon?: (id: number, slot: number) => ReactNode;
+  /** The open build has no owner yet: make it the chosen character's in one click. */
+  onClaimBuild?: () => void;
+  itemLevel?: (id: number) => number | undefined;
+  /** Bookmarks: one per character, to read another character's quests. */
+  characters?: Character[];
+  activeCharacterId?: string;
+  onChooseCharacter?: (id: string) => void;
+  /** The chosen character has no build of its own: the open build is someone else's. */
+  foreignBuild?: boolean;
+  /** The open build's pieces and where each comes from. */
+  equipped?: Record<number, number>;
+  itemName?: (id: number) => string;
+  origin?: OriginContext;
   /** Character sex for the portrait (0 male, 1 female). */
   sex?: 0 | 1;
   input: Omit<GuideInput, 'readyRecipes' | 'bestProfit'>;
@@ -46,13 +73,57 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
   const steps = guideSteps({ ...input, ...crafting });
   const roles = input.roles.map(role => playRoleNames[role as PlayRole] ?? role).join(', ');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [chapter, setChapter] = useState(chapterRequest?.chapter ?? 0);
+  useEffect(() => { if (chapterRequest) setChapter(chapterRequest.chapter); }, [chapterRequest]);
+  const turn = (by: number) => setChapter(current => (current + by + chapters.length) % chapters.length);
+  const behind = itemLevel ? outgrownPieces(input.level, Object.values(equipped ?? {}).flatMap(id => {
+    const level = itemLevel(id);
+    return level === undefined ? [] : [{ id, level }];
+  })) : [];
+  const known = jobsByLevel(PROFESSIONS, input.jobLevels).filter(job => (input.jobLevels[job.id] ?? 0) > 0);
+  const characterName = characters.find(character => character.id === activeCharacterId)?.name;
   const open = steps.find(step => step.id === openId) ?? steps[0];
   const groups = ([1, 2, 3] as const).map(priority => ({ priority, steps: steps.filter(step => step.priority === priority) }))
     .filter(group => group.steps.length);
   return (
+    <div className="wk-book-wrap">
+    {characters.length > 0 && onChooseCharacter && (
+      <nav className="wk-bookmarks" aria-label="Personaje de la guía">
+        {characters.map(character => (
+          <button key={character.id} type="button" className="wk-bookmark" aria-pressed={character.id === activeCharacterId}
+            title={`${character.name} · ${character.server}`} onClick={() => onChooseCharacter(character.id)}>
+            <CharacterFace character={character} base={portraitBase} size={30} />
+            <span>{character.name}</span>
+          </button>
+        ))}
+      </nav>
+    )}
+    {foreignBuild && (
+      <p className="wk-foreign" role="note">
+        {onClaimBuild
+          ? <>«{title.split(' · ').at(-1)}» aún no es de nadie. ¿Es de {characterName ?? 'este personaje'}?</>
+          : <>{characterName ?? 'Este personaje'} aún no tiene build propia: la guía usa «{title.split(' · ').at(-1)}».</>}
+        <span className="wk-foreign-actions">
+          {onClaimBuild && <button type="button" className="button primary compact" onClick={onClaimBuild}>Sí, es de {characterName ?? 'este personaje'}</button>}
+          <button type="button" className="button secondary compact" onClick={() => onGo({ tab: 'builder', label: 'Builds' })}>{onClaimBuild ? 'No, crear otra' : 'Crear o asignar una build'}</button>
+        </span>
+      </p>
+    )}
     <section className="wk-book" aria-labelledby="guide-title">
       <BookCorners />
-      <div className="wk-page wk-page-left">
+      {chapter === 3 ? (
+        <div className="wk-page wk-page-wide" key="dungeons">
+          <p className="wk-chapter">Capítulo 4 de {chapters.length} · Mazmorras</p>
+          <DungeonGuide recent={recentDungeon} fight={fightFoes} journal={journal} />
+          <button type="button" className="wk-turn wk-turn-prev" onClick={() => turn(-1)} aria-label={`Página anterior: ${chapters[2]}`}>
+            <ChevronLeft size={16} aria-hidden="true" /> {chapters[2]}
+          </button>
+          <button type="button" className="wk-turn wk-turn-next" onClick={() => turn(1)} aria-label={`Página siguiente: ${chapters[0]}`}>
+            {chapters[0]} <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      ) : <>
+      <div className="wk-page wk-page-left" key={`l${chapter}`}>
         <header className="wk-book-head">
           {input.job ? <span className="wk-portrait"><WakfuClassPortrait breedId={input.job} sex={sex ?? 0} base={portraitBase} size={64} /></span> : <Lightbulb size={36} aria-hidden="true" />}
           <div>
@@ -62,6 +133,8 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
               : 'Empieza por decirle a Elioscope quién es tu personaje.'}</p>
           </div>
         </header>
+        <p className="wk-chapter">Capítulo {chapter + 1} de {chapters.length} · {chapters[chapter]}</p>
+        {chapter === 0 && <>
         {groups.map(group => (
           <div key={group.priority} className="wk-quest-group">
             <h3>{questGroupLabel[group.priority]}</h3>
@@ -78,8 +151,21 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
           </div>
         ))}
         {!steps.length && <p className="wk-ink-note">No tienes misiones pendientes.</p>}
+        </>}
+        {chapter === 1 && (equipped && itemName && origin && Object.keys(equipped).length
+          ? <BuildOrigins equipped={equipped} name={itemName} index={professions} ctx={origin} icon={itemIcon} levelOf={itemLevel} />
+          : <p className="wk-ink-note">Tu build aún no lleva piezas. Equípala en el Constructor y aquí verás de dónde sale cada una.</p>)}
+        {chapter === 2 && (known.length ? (
+          <ul className="wk-jobs">
+            {known.map(job => <li key={job.id}><WakfuJobIcon jobId={job.id} size={28} title={job.name} /><span>{job.name}</span><b>Niv. {input.jobLevels[job.id]}</b></li>)}
+          </ul>
+        ) : <p className="wk-ink-note">Aún no tienes oficios apuntados. Juega con Elioscope abierto o apúntalos en Oficios.</p>)}
+        <button type="button" className="wk-turn wk-turn-prev" onClick={() => turn(-1)} aria-label={`Página anterior: ${chapters[(chapter + chapters.length - 1) % chapters.length]}`}>
+          <ChevronLeft size={16} aria-hidden="true" /> {chapters[(chapter + chapters.length - 1) % chapters.length]}
+        </button>
       </div>
-      <div className="wk-page wk-page-right">
+      <div className="wk-page wk-page-right" key={`r${chapter}`}>
+        {chapter === 0 && <>
         {open ? (
           <article className="wk-quest-detail" aria-live="polite">
             <p className="wk-quest-kind">{questGroupLabel[open.priority]}</p>
@@ -100,14 +186,49 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
             <p>Juega con Elioscope abierto: el Diario y la sesión de farmeo te dirán cómo te va.</p>
           </article>
         )}
+        </>}
+        {chapter === 1 && (
+          <article className="wk-quest-detail">
+            <p className="wk-quest-kind">Mejoras</p>
+            <h3>{behind.length ? `${behind.length} pieza${behind.length === 1 ? ' se quedó' : 's se quedaron'} atrás` : 'Tu equipo está a tu altura'}</h3>
+            {behind.length > 0 ? (
+              <ul className="wk-behind">
+                {behind.map(piece => <li key={piece.id}><span>{itemName?.(piece.id)}</span><b>Niv. {piece.level}</b></li>)}
+              </ul>
+            ) : <p>Ninguna pieza se ha quedado muy por debajo de tu nivel {input.level}.</p>}
+            <p className="wk-ink-note">Las reliquias y los épicos se comparan con la mejor pieza normal de su hueco en la ficha de cada pieza.</p>
+            <button type="button" className="wk-book-button" onClick={() => onGo({ tab: 'builder', label: 'Equipo', view: 'gear' })}>
+              Abrir el equipo <ArrowRight size={14} />
+            </button>
+          </article>
+        )}
+        {chapter === 2 && (
+          <article className="wk-quest-detail">
+            <p className="wk-quest-kind">Con lo que tienes</p>
+            <h3>{crafting.readyRecipes ? `Puedes fabricar ${crafting.readyRecipes} receta${crafting.readyRecipes === 1 ? '' : 's'} ya` : 'Nada listo para fabricar'}</h3>
+            {crafting.bestProfit
+              ? <p>Lo que más deja: <b>{crafting.bestProfit.name}</b>, unos {crafting.bestProfit.kamas.toLocaleString('es')} kamas con lo que tienes.</p>
+              : <p>{hasStock ? 'Con los precios que conoces ninguna receta deja ganancia.' : 'Pasa tu inventario a Elioscope para ver qué puedes fabricar.'}</p>}
+            <button type="button" className="wk-book-button" onClick={() => onGo({ tab: 'professions', label: 'Oficios' })}>
+              Abrir Oficios <ArrowRight size={14} />
+            </button>
+          </article>
+        )}
         <div className="wk-page-foot">
-          <MobBuddy seed={steps.length * 31 + (input.level || 1)} size={64} count={2} />
-          <p>La guía se basa en tu build activa, tu inventario y tu diario. Cambia de build en el Constructor para ver la de otro personaje.</p>
+          <MobBuddy seed={steps.length * 31 + (input.level || 1) + chapter} size={64} count={2} />
+          <p>La guía se basa en la build de {characterName ?? 'tu personaje'}, su inventario y tu diario.</p>
         </div>
+        <button type="button" className="wk-turn wk-turn-next" onClick={() => turn(1)} aria-label={`Página siguiente: ${chapters[(chapter + 1) % chapters.length]}`}>
+          {chapters[(chapter + 1) % chapters.length]} <ChevronRight size={16} aria-hidden="true" />
+        </button>
       </div>
+      </>}
     </section>
+    </div>
   );
 }
+
+const chapters = ['Misiones', 'Tu equipo', 'Oficios', 'Mazmorras'] as const;
 
 const questGroupLabel: Record<GuideStep['priority'], string> = { 1: 'Misiones principales', 2: 'Misiones secundarias', 3: 'Cuando tengas tiempo' };
 

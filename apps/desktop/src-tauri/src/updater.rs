@@ -1,9 +1,9 @@
 //! Signed auto-updater powered by Tauri v2 + GitHub Releases (`latest.json`).
-//! Checks silently in the background on startup and lets the user update & restart with 1 click.
+//! `launch.rs` checks at startup and every few hours; the player updates & restarts with 1 click,
+//! or on its own after a fight if they turned on «Actualizar sola».
 
 use serde::Serialize;
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -50,16 +50,6 @@ impl UpdaterState {
         *self.status.lock().unwrap_or_else(PoisonError::into_inner) = next.clone();
         let _ = app.emit("updater:status", next);
     }
-}
-
-pub fn spawn_startup_check(app: AppHandle) {
-    if cfg!(debug_assertions) {
-        return;
-    }
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(4)).await;
-        let _ = perform_check(&app, false).await;
-    });
 }
 
 pub async fn perform_check(app: &AppHandle, manual: bool) -> UpdateStatus {

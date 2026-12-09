@@ -1,6 +1,6 @@
-# Plan: el personaje en el centro (pendiente)
+# Plan: el personaje en el centro (hecho, sin commit)
 
-Acordado con el dueño el 2026-12-09. Nada de esto está hecho todavía. Si continúas el trabajo (Claude, Codex, Gemini u otra IA), lee antes `AGENTS.md` y sigue este orden. Enseña al dueño los pasos 1 y 2 antes de seguir con el resto.
+Acordado con el dueño el 2026-12-09. **Hecho el mismo día, sin commit** (ver `CHANGELOG.md` › «Sin publicar»). La detección del personaje por el registro también está hecha (`fightCharacter`): solo sugiere, nunca cambia sola. Si continúas el trabajo (Claude, Codex, Gemini u otra IA), lee antes `AGENTS.md` y sigue este orden. Enseña al dueño los pasos 1 y 2 antes de seguir con el resto.
 
 ## El problema
 

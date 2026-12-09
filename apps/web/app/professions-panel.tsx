@@ -44,7 +44,10 @@ import {
   type RecipeProfit,
 } from './professions-logic';
 import { WakfuJobIcon } from './wakfu-icons';
+import { jobsByLevel } from './job-window-logic';
 import { ItemPicture } from './armory';
+import { JobWindow } from './job-window';
+import type { InventoryScope } from './characters-logic';
 
 /** Kamas per unit the player types in; saved on blur or Enter, 0 clears it. */
 function PriceInput({ label, value, onChange }: { label: string; value?: number; onChange: (kamas: number) => void }) {
@@ -122,7 +125,7 @@ function JobPicker({ value, onChange, jobLevels, allLabel }: {
       )}
       {(['harvest', 'craft'] as const).map(kind => (
         <span key={kind} className="job-picker-group">
-          {PROFESSIONS.filter(job => job.kind === kind).map(job => {
+          {jobsByLevel(PROFESSIONS.filter(job => job.kind === kind), jobLevels).map(job => {
             const label = `${job.name}${jobLevels[job.id] ? ` (Nv. ${jobLevels[job.id]})` : ''}`;
             return (
               <button key={job.id} type="button" role="radio" aria-checked={value === job.id} aria-label={label} title={label}
@@ -209,7 +212,17 @@ export function ProfessionsPanel({
   onSetPrice,
   craftBonuses,
   onSetCraftBonuses,
+  scope,
+  onScope,
+  hasCharacter,
+  windowInventory,
 }: {
+  /** Stock in the chosen scope, for the window's «Recetas posibles» (editing stays on the character). */
+  windowInventory?: Record<number, number>;
+  /** Which stock counts as «tengo» (character, + bank, server, account). */
+  scope?: InventoryScope;
+  onScope?: (scope: InventoryScope) => void;
+  hasCharacter?: boolean;
   craftBonuses?: CraftBonuses;
   onSetCraftBonuses?: (bonuses: CraftBonuses) => void;
   /** Prices from the Libro (trades) and the catalog, by item id. */
@@ -232,6 +245,8 @@ export function ProfessionsPanel({
   const xpUnit = xpMultiplier === 1 ? 'XP' : 'XP con bonos';
   const [loadError, setLoadError] = useState('');
   const [view, setView] = useState<SubView>(craftHandoff ? 'plan' : 'opportunities');
+  // The game-like window first; the old tools (stock, routes, plan) one click away.
+  const [mode, setMode] = useState<'window' | 'tools'>(craftHandoff ? 'tools' : 'window');
 
   // Stock search & paste
   const [resourceQuery, setResourceQuery] = useState('');
@@ -495,6 +510,19 @@ export function ProfessionsPanel({
         />
       </div>
 
+      <div className="prof-mode" role="tablist" aria-label="Oficios">
+        <button type="button" role="tab" aria-selected={mode === 'window'} className={mode === 'window' ? 'tab active' : 'tab'} onClick={() => setMode('window')}>
+          <Hammer size={14} /> Ventana de oficios</button>
+        <button type="button" role="tab" aria-selected={mode === 'tools'} className={mode === 'tools' ? 'tab active' : 'tab'} onClick={() => setMode('tools')}>
+          <Route size={14} /> Stock, rutas y plan</button>
+      </div>
+
+      {mode === 'window' ? (
+        <JobWindow index={index} jobLevels={jobLevels} inventory={windowInventory ?? inventory} bonuses={craftBonuses}
+          onSetJobLevel={onSetJobLevel} scope={scope} onScope={onScope} hasCharacter={hasCharacter}
+          onInspect={id => { setInspectItemId(id); setView('opportunities'); setMode('tools'); }}
+          bonusSlot={onSetCraftBonuses ? <div className="jw-bonus"><CraftBonusBar value={craftBonuses ?? NO_CRAFT_BONUSES} onChange={onSetCraftBonuses} /></div> : undefined} />
+      ) : (
       <div className="columns professions-columns">
         <div className="professions-sidebar">
           <section className="panel">
@@ -1244,6 +1272,7 @@ export function ProfessionsPanel({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

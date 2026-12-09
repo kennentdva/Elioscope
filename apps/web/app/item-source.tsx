@@ -6,13 +6,14 @@ import { useEffect, useState } from 'react';
 import { loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
 import { fmt } from './builder-logic';
 import { professionName } from './professions-logic';
+import { ItemOrigin, type OriginContext } from './item-origin';
 
 /**
  * «Cómo se obtiene» in the piece card: the game's recipes (profession, level and materials)
  * with a hand-off to Oficios. Pieces without a recipe come from drops, quests or shops; Elioscope
  * has no monster drop table yet, so it says so instead of guessing.
  */
-export function ItemSource({ itemId, owned, onCraft }: { itemId: number; owned: number; onCraft?: (itemId: number) => void }) {
+export function ItemSource({ itemId, owned, onCraft, itemName: pieceName, origin }: { itemId: number; owned: number; onCraft?: (itemId: number) => void; itemName?: string; origin?: OriginContext }) {
   const [index, setIndex] = useState<ProfessionsIndex | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -39,8 +40,9 @@ export function ItemSource({ itemId, owned, onCraft }: { itemId: number; owned: 
         ))}
         {onCraft && <button type="button" className="button secondary compact" onClick={() => onCraft(itemId)}>Planificar en Oficios</button>}
       </> : (
-        <p className="sheet-note"><Skull size={13} /> No se fabrica: se consigue como botín, en misiones o en tiendas. Si te cae en combate, Elioscope lo suma solo a tus copias al leer el log.</p>
+        <p className="sheet-note"><Skull size={13} /> No se fabrica: se consigue como botín, en misiones o en tiendas.</p>
       )}
+      {origin && <ItemOrigin itemId={itemId} itemName={pieceName ?? index.items.find(item => item.id === itemId)?.name ?? ''} ctx={origin} />}
     </section>
   );
 }

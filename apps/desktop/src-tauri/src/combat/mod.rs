@@ -848,12 +848,12 @@ impl CombatState {
             .as_array()
             .and_then(|arr| arr.first())
             .cloned();
-        let (turn_owner, turn_damage, turn_heal, turn_armor, turn_active) = match core
+        let (turn_owner, turn_id, turn_damage, turn_heal, turn_armor, turn_active) = match core
             .tracker
             .display_turn_state()
         {
-            Some((owner, _, dmg, heal, armor, active)) => (Some(owner), dmg, heal, armor, active),
-            None => (None, 0, 0, 0, false),
+            Some((owner, id, dmg, heal, armor, active)) => (Some(owner), Some(id), dmg, heal, armor, active),
+            None => (None, None, 0, 0, 0, false),
         };
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
         let reader = core.reader_json(Instant::now());
@@ -864,6 +864,8 @@ impl CombatState {
         self.hub.broadcast_snapshot(&json!({
             "fight": latest,
             "turnOwner": turn_owner,
+            // The HUD's combo counts only the casts of this turn.
+            "turnId": turn_id,
             "turnDamage": turn_damage,
             "turnHeal": turn_heal,
             "turnArmor": turn_armor,
@@ -906,6 +908,9 @@ impl CombatState {
                 }
                 HudRequest::Card => {
                     app_hud.state::<CombatState>().read_enemy_card(&app_hud, false);
+                }
+                HudRequest::Guide => {
+                    let _ = app_hud.emit("combat:open-guide", ());
                 }
                 HudRequest::Recap => {
                     ingame_window::focus_main_window(&app_hud);
@@ -1441,6 +1446,29 @@ pub async fn combat_set_character_sex(
     };
     state.icons.set_female_characters(&list);
     state.push_overlay_snapshot();
+    let snap = state.full_state_json();
+    let _ = app.emit("combat:update", snap.clone());
+    Ok(snap)
+}
+
+/// Saves the spell order planned for a character's turn; the HUD lights the next one.
+#[tauri::command]
+pub async fn combat_set_combo(
+    app: AppHandle,
+    state: State<'_, CombatState>,
+    fighter: String,
+    name: String,
+    steps: Vec<String>,
+    icons: Vec<String>,
+) -> Result<Value, String> {
+    let updated = {
+        let mut core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+        if !core.settings.set_combo(&fighter, &name, &steps, &icons) {
+            return Err(format!("{fighter} ya tiene {} combos: borra uno antes de crear otro.", settings::COMBO_MAX_PER_FIGHTER));
+        }
+        core.settings.get()
+    };
+    state.hub.broadcast_config(&updated);
     let snap = state.full_state_json();
     let _ = app.emit("combat:update", snap.clone());
     Ok(snap)
