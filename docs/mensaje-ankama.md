@@ -1,9 +1,10 @@
 # Mensaje para Ankama
 
-Texto para pedir a Ankama que revise Elioscope. Hay dos sitios donde enviarlo:
+Texto para pedir a Ankama que revise Elioscope.
 
-1. **Soporte de Ankama (recomendado):** <https://support.ankama.com/hc/es>. Abre un ticket de Wakfu en la categoría de preguntas sobre las reglas del juego y pega el mensaje. Es la vía que da una respuesta oficial y por escrito.
-2. **Foro oficial de Wakfu:** <https://www.wakfu.com/es/foro> en español, o la categoría *Community › Tools* del foro en inglés (<https://www.wakfu.com/en/forum>). Ahí lo ven otros jugadores y los community managers, pero una respuesta en el foro no sustituye a la de Soporte.
+**Dónde enviarlo:** por correo a **contact@ankama.com**. Es lo que la administración de Wakfu indicó en el foro el 19 de agosto de 2026 para estos casos: el departamento legal de Ankama analiza el proyecto. Usa el asunto y el texto de abajo tal cual.
+
+Opcional: publicar el mismo texto en el foro oficial (<https://www.wakfu.com/es/foro>, o *Community › Tools* en <https://www.wakfu.com/en/forum>) para que lo vean otros jugadores. La respuesta válida es la del correo, no la del foro.
 
 Antes de enviarlo, cambia `[tu nombre de cuenta o personaje]` y `[tu servidor]`.
 
