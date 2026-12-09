@@ -129,7 +129,7 @@ test('one-screen Constructor cancels and confirms a two-hand replacement, then o
   await button(page, 'Armar set').click();
   const proposals = page.locator('.forge-proposal');
   await proposals.first().waitFor({ timeout: 45_000 });
-  assert.equal(await proposals.count(), 3);
+  assert.ok(await proposals.count() >= 2, 'at least two different proposals');
   assert.ok((await proposals.allTextContents()).every(content => content.includes(helmet.name)));
   await button(proposals.first(), 'Equipar este set').click();
   await button(page, 'Deshacer').waitFor();

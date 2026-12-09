@@ -1,5 +1,6 @@
 'use client';
 
+import { describePassiveStats, passiveStats } from './passive-stats';
 import { ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ClipboardCopy, ClipboardPaste, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { loadEngine } from './builder-data';
@@ -29,7 +30,8 @@ function SpellIcon({ id, name = '' }: { id: number; name?: string }) {
     src={`https://static.ankama.com/wakfu/portal/game/spell/${id}.png`} />;
 }
 
-export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready }: {
+export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready, level = 200 }: {
+  level?: number;
   job?: number;
   deck?: BuildDeck;
   onJob: (job?: number) => void;
@@ -73,7 +75,8 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
       elemental: own.filter(spell => spell.kind === 'e').sort((a, b) => a.element - b.element || a.spell - b.spell),
       neutral: own.filter(spell => spell.kind === 'n'),
       passive: own.filter(spell => spell.kind === 'p'),
-      common: (deckIds.commun ?? []).map(row),
+      // Belíade can't equip the common passives in the game.
+      common: classKey === 'bellaphone' ? [] : (deckIds.commun ?? []).map(row),
     };
   }, [classKey]);
   const byIcon = useMemo(() => new Map([...library.elemental, ...library.neutral, ...library.passive, ...library.common].map(spell => [spell.icon, spell])), [library]);
@@ -176,6 +179,11 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
             {active !== undefined ? <>
               <strong>{nameOf(active)}</strong>
               <p>{describe(active)}</p>
+              {(() => {
+                const stats = passiveStats(table.byIcon.get(active)?.spell ?? active, level);
+                return stats ? <p className="passive-stats">En la ficha (nv. {level}): <b>{describePassiveStats(stats)}</b>{deck.passives.includes(active) ? ' — ya sumado' : ' — se suma al ponerlo en la baraja'}</p>
+                  : byIcon.get(active)?.kind === 'p' ? <p className="hint">Sus efectos dependen de condiciones del combate: no cambian la ficha fija.</p> : null;
+              })()}
               {byIcon.get(active)?.kind !== 'p' && library.common.every(spell => spell.icon !== active)
                 && <SpellHit key={active} spellId={table.byIcon.get(active)?.spell ?? active} element={byIcon.get(active)?.element ?? -1} sheet={sheet} />}
               {lane ? <div className="sheet-actions">
@@ -196,8 +204,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
           {library.elemental.length > 0 && <><h4>Hechizos elementales</h4>{libraryGrid(shown(library.elemental))}</>}
           {library.neutral.length > 0 && <><h4>Hechizos neutros</h4>{libraryGrid(shown(library.neutral))}</>}
           {library.passive.length > 0 && <><h4>Pasivos</h4>{libraryGrid(shown(library.passive))}</>}
-          <h4>Pasivos comunes</h4>
-          {libraryGrid(shown(library.common))}
+          {library.common.length > 0 && <><h4>Pasivos comunes</h4>{libraryGrid(shown(library.common))}</>}
           <small className="hint">Secciones según los datos públicos de WakForge y los textos del juego: en clases recién cambiadas puede haber algún hechizo antiguo o mal colocado.</small>
         </aside>
       </div>}

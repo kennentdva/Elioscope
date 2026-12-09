@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
+  levelBracket,
   applyTemplate, baseCharacter, buildForgeRequest, costLine, genericClass, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
   type ClassRole, type ForgeForm, type ForgeResult,
 } from './set-forge-logic.ts';
@@ -24,7 +25,7 @@ test('resistance percent and flat points convert both ways like the game', () =>
 test('the request carries the in-game base, characteristics and only the minimums asked for', async () => {
   const index = await loadIndex();
   const aptitudes = { ap: 1, mp: 1, critical: 20, resistance: 40 };
-  const request = buildForgeRequest({ ...defaultForm, targets: { ap: 12, mp: 0, range: 0, wp: 0, critical: 40, resistance: 50 } }, index,
+  const request = buildForgeRequest({ ...defaultForm, floor: 30, targets: { ap: 12, mp: 0, range: 0, wp: 0, critical: 40, resistance: 50 } }, index,
     { level: 200, aptitudes, pinned: { 1: 26494 }, banned: [3608] });
   assert.deepEqual(request.base, { hp: 2050, ap: 7, mp: 4, wp: 6, critical: 23, res_elemental: 40 });
   assert.deepEqual(request.minimums, [
@@ -126,6 +127,7 @@ test('characteristic points feed SetForge base stats without unknown WASM keys a
 
   const form = {
     ...defaultForm,
+    floor: 30,
     elements: [0, 2],
     reach: 'melee' as const,
     extras: [],
@@ -152,7 +154,7 @@ test('characteristic points feed SetForge base stats without unknown WASM keys a
   // End-to-end Sacrier tank lv 170: template + forged pieces + shards + sublimations -> CharacterSheet
   const templates = JSON.parse(await readFile(new URL('./class-templates.json', import.meta.url), 'utf8'));
   const sacrierTank: ClassRole = templates.classes.find((c: { id: number }) => c.id === 11).roles.find((r: ClassRole) => r.role === 'defensive');
-  const tankForm = applyTemplate(defaultForm, sacrierTank, 170);
+  const tankForm = { ...applyTemplate(defaultForm, sacrierTank, 170), floor: 30 };
   const tankReq = buildForgeRequest(tankForm, index, {
     level: 170,
     aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 },
@@ -243,4 +245,13 @@ test('a class without public builds gets generic roles from the typical values',
   assert.ok(tank.targets.every(t => t.ap >= 7 && t.mp >= 3 && t.critical === 0));
   const form = applyTemplate(defaultForm, tank, 170);
   assert.equal(form.priorities[0], 'resistance');
+});
+
+test('pieces start at the gear step of the build level, minus the margin asked', () => {
+  assert.equal(levelBracket(170), 170);
+  assert.equal(levelBracket(175), 170);
+  assert.equal(levelBracket(184), 170);
+  assert.equal(levelBracket(185), 185);
+  assert.equal(levelBracket(245), 245);
+  assert.equal(levelBracket(10), 0);
 });

@@ -561,6 +561,11 @@ mod process {
 #[cfg(windows)]
 pub use process::executable_path;
 
+/// Is a Wakfu client running right now?
+pub fn wakfu_running() -> bool {
+    !process::running_wakfu_installs().is_empty()
+}
+
 fn kind_for_launcher_folder(name: &str) -> SourceKind {
     let name = name.to_ascii_lowercase();
     if name.starts_with("zaapi") {

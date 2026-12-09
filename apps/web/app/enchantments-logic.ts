@@ -294,3 +294,43 @@ export function countEnchantedSlots(
     return Boolean(enc && (enc.sockets.some(s => s.shard) || enc.sublimation || enc.specialSublimation));
   }).length;
 }
+
+export type ShardFocus = 'mastery_melee' | 'mastery_distance' | 'mastery_heal' | 'hp';
+export type ShardPlanSlot = { slot: number; shardId: number; key: string; perSocket: number; doubled: boolean };
+
+/**
+ * The usual shard plan: in every piece the rune that Wakfu doubles there and the build wants
+ * (main mastery first, then the extras), otherwise the resistance doubled there, so the four
+ * elements end up balanced. Four sockets per piece, at the best shard level for `level`.
+ */
+export function planShards(level: number, focus: ShardFocus, extras: string[] = []): { slots: ShardPlanSlot[]; totals: Record<string, number> } {
+  const wanted = [focus, ...extras.filter(key => key !== focus)];
+  const resistances = ['res_fire', 'res_water', 'res_earth', 'res_air'];
+  const byKey = new Map<string, ShardDefinition>(shardDefinitions.map(shard => [shard.key, shard]));
+  const totals: Record<string, number> = {};
+  const slots: ShardPlanSlot[] = [];
+  const resCount: Record<string, number> = {};
+  // First the wanted runes where they are doubled; the free pieces take resistances afterwards.
+  const chosen = new Map<number, ShardDefinition | undefined>(
+    socketableSlots.map(slot => [slot, wanted.map(key => byKey.get(key)).find(def => def?.doubleSlots.includes(slot))]));
+  const free = socketableSlots.filter(slot => !chosen.get(slot));
+  // Pieces with fewer doubled resistances choose first, so a rare element is not taken by a common one.
+  const resHere = (slot: number) => resistances.map(key => byKey.get(key)!).filter(def => def.doubleSlots.includes(slot));
+  const freeLeft = (def: ShardDefinition, done: Set<number>) => def.doubleSlots.filter(other => free.includes(other as never) && !done.has(other)).length;
+  const done = new Set<number>();
+  for (const slot of [...free].sort((a, b) => resHere(a).length - resHere(b).length)) {
+    done.add(slot);
+    const options = resHere(slot).sort((a, b) => (resCount[a.key] ?? 0) - (resCount[b.key] ?? 0) || freeLeft(a, done) - freeLeft(b, done));
+    const pick = options[0] ?? byKey.get(focus);
+    if (pick && resistances.includes(pick.key)) resCount[pick.key] = (resCount[pick.key] ?? 0) + 1;
+    chosen.set(slot, pick);
+  }
+  for (const slot of socketableSlots) {
+    const shard = chosen.get(slot);
+    if (!shard) continue;
+    const perSocket = shardValue(shard.id, maxShardLevel(level), slot);
+    slots.push({ slot, shardId: shard.id, key: shard.key, perSocket, doubled: shard.doubleSlots.includes(slot) });
+    totals[shard.key] = (totals[shard.key] ?? 0) + perSocket * 4;
+  }
+  return { slots, totals };
+}

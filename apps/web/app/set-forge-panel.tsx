@@ -1,17 +1,18 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, CopyPlus, Hammer, Plus, SlidersHorizontal, Undo2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Ban, CopyPlus, Hammer, Pin, Plus, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { NumberField } from './builder-controls';
 import { slotNames, type CatalogIndex, type Characteristics, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSummary, typicalPoints, type Points } from './characteristics-logic';
-import { enchantmentSummaryBonus } from './enchantments-logic';
+import { enchantmentSummaryBonus, maxShardLevel, planShards, shardDefinitions, type ShardFocus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
 import { BREED_NAMES, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import {
+  levelBracket, targetsAtLevel,
   applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
   missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
@@ -92,7 +93,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
+export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
   buildId: string;
   index: CatalogIndex | null;
   level: number;
@@ -103,6 +104,8 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   extraCharacteristics?: Characteristics[];
   pins: Record<number, number>;
   excluded: number[];
+  onTogglePin?: (slot: number, id: number) => void;
+  onToggleExclude?: (id: number) => void;
   verified: Set<number>;
   equipped: Record<number, number>;
   name: (id: number) => string;
@@ -136,10 +139,14 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   /** Prices the player typed for pieces nobody had priced; they win over everything else. */
   const [typedPrices, setTypedPrices] = useState<Record<number, number>>({});
   const preferencesKey = `${formKey}:${buildId}`;
+  /** This build never opened the Armador: it starts from its class and role. */
+  const fresh = useRef(false);
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(preferencesKey) ?? localStorage.getItem(formKey) ?? 'null');
+      const own = localStorage.getItem(preferencesKey);
+      fresh.current = own === null;
+      const saved = JSON.parse(own ?? localStorage.getItem(formKey) ?? 'null');
       if (saved && typeof saved === 'object') setForm({ ...defaultForm, ...saved.form, targets: { ...defaultForm.targets, ...saved.form?.targets }, bonus: { ...defaultForm.bonus, ...saved.form?.bonus } });
       if (saved?.role) setRole(saved.role);
     } catch { /* a broken saved form starts fresh */ }
@@ -161,8 +168,16 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   const shown = result?.form ?? form;
   const clampedPoints = useMemo(() => clampPoints(points, level), [points, level]);
   const charBonus = useMemo(() => characteristicBonus(clampedPoints), [clampedPoints]);
-  const [shardMode, setShardMode] = useState<'none' | 'mine' | 'manual'>(() =>
+  const [shardMode, setShardMode] = useState<'none' | 'auto' | 'mine' | 'manual'>(() =>
     form.bonus.mastery || form.bonus.resistance || form.bonus.hp || form.bonus.critical ? 'manual' : 'none');
+  const shardFocus: ShardFocus = role === 'defensive' ? 'hp' : role === 'healing' ? 'mastery_heal' : form.reach === 'distance' ? 'mastery_distance' : 'mastery_melee';
+  const shardPlan = useMemo(() => planShards(level, shardFocus, form.extras), [level, shardFocus, form.extras]);
+  // «Los mejores»: the usual plan follows level, role and reach while it is chosen.
+  useEffect(() => {
+    if (shardMode !== 'auto') return;
+    const bonus = enchantmentSummaryBonus([shardPlan.totals as Characteristics]);
+    setForm(value => ({ ...value, bonus: { ...value.bonus, ...bonus } }));
+  }, [shardMode, shardPlan]);
   const aptitudes = useMemo(() => aptitudesFromPoints(clampedPoints), [clampedPoints]);
   const pointsSummary = useMemo(() => totalPointsSummary(clampedPoints, level), [clampedPoints, level]);
   const equippedShardBonus = useMemo(() => enchantmentSummaryBonus(extraCharacteristics), [extraCharacteristics]);
@@ -170,7 +185,27 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   const hpPercent = charBonus.hp_percent ?? 0;
   const base = baseCharacter(level, aptitudes, shown.bonus, clampedPoints);
   const allPrices = useMemo(() => new Map([...prices, ...Object.entries(typedPrices).map(([id, kamas]) => [Number(id), kamas] as const)]), [prices, typedPrices]);
-  const inputs = JSON.stringify([form, clampedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]);
+  const [filledNote, setFilledNote] = useState('');
+  // Closest level with public builds for this class and role: a guide before typing goals.
+  const reference = roleTemplate?.targets.length ? targetsAtLevel(roleTemplate.targets, level) : null;
+  // Changing the build level moves the goals to what that level usually looks for.
+  const lastLevel = useRef(level);
+  // First open of a build made with class and role: goals, elements and characteristics from its template.
+  useEffect(() => {
+    if (!loaded || !fresh.current || !identity.job) return;
+    fresh.current = false;
+    const first = identity.roles?.[0];
+    const wanted: Role = first === 'tank' ? 'defensive' : first === 'heal' ? 'healing' : first === 'support' || first === 'placement' ? 'support' : 'damage';
+    setRole(wanted);
+    useTemplate(identity.job, wanted);
+    if (first === 'dmg_melee' || first === 'dmg_distance') setForm(value => ({ ...value, reach: first === 'dmg_melee' ? 'melee' : 'distance' }));
+  }, [loaded, identity.job]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (lastLevel.current === level) return;
+    lastLevel.current = level;
+    if (reference) setForm(value => ({ ...value, targets: { ...value.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } }));
+  }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inputs = JSON.stringify([level, form, clampedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]);
   const stale = result !== null && result.inputs !== inputs;
   useEffect(() => {
     const heading = proposalsHeading.current;
@@ -227,11 +262,19 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     setRunning(true);
     setError('');
     try {
-      const request = buildForgeRequest(form, index, { level, aptitudes, points: clampedPoints, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
+      // Free characteristic points would leave the solver short: fill them with the role's typical split first.
+      let usedPoints = clampedPoints;
+      setFilledNote('');
+      if (pointsSummary.spent < pointsSummary.total) {
+        usedPoints = clampPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: form.reach, extras: form.extras }), level);
+        onPoints(usedPoints);
+        setFilledNote(`Tenías ${fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir: se aplicó el reparto típico de ${roleNames[role].toLowerCase()} (${form.reach === 'melee' ? 'melé' : 'distancia'}). Puedes cambiarlo en Características.`);
+      }
+      const request = buildForgeRequest(form, index, { level, aptitudes, points: usedPoints, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
       const answer = await forgeInWorker(request);
       const proposals = answer.proposals.filter(proposal => Object.entries(request.pinned).every(([slot, id]) =>
         proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
-      setResult({ proposals, form, inputs });
+      setResult({ proposals, form, inputs: JSON.stringify([level, form, usedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]) });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -350,6 +393,21 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           ))}
         </div>
         <small className="hint">Totales como en la ficha del juego: base + características + equipo{shardMode !== 'none' ? ' + engarces' : ''}. 0 = sin mínimo.</small>
+        {reference && (
+          <div className="goal-reference">
+            <p><b>Lo que busca la gente</b> · {jobTemplates?.name} {roleNames[role].toLowerCase()} a nv. {level}{roleTemplate?.builds ? ` (${fmt(roleTemplate.builds)} builds; ${reference.from})` : ''}:</p>
+            <p className="goal-reference-values">
+              <span><WakfuCharacteristicIcon code="AP" size={14} />{reference.ap} PA</span>
+              <span><WakfuCharacteristicIcon code="MP" size={14} />{reference.mp} PM</span>
+              <span><WakfuCharacteristicIcon code="RANGE" size={14} />{reference.range} alc.</span>
+              <span><WakfuCharacteristicIcon code="WP" size={14} />{reference.wp} PW</span>
+              <span><WakfuCharacteristicIcon code="FEROCITY" size={14} />{reference.critical} % crít.</span>
+            </p>
+            {typical && <p className="hint">Media de todas las clases cerca del nv. {typical.level}: {fmt(Math.round(typical.hp))} PdV · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res.</p>}
+            <button type="button" className="button ghost compact" onClick={() => patch({ targets: { ...form.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } })}>Usar estos objetivos</button>
+          </div>
+        )}
+        {!reference && <small className="hint">Elige clase y rol en «Qué buscas» para ver lo que suele buscar la gente a tu nivel.</small>}
       </section>
 
       <section className="forge-card" aria-label="Contar con">
@@ -362,12 +420,28 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         <div className="field compact-field"><span>Engarces</span>
           <div className="chip-row" role="group" aria-label="Engarces">
             <button type="button" className="chip" aria-pressed={shardMode === 'none'} onClick={() => { setShardMode('none'); patch({ bonus: { mastery: 0, resistance: 0, hp: 0, critical: 0 } }); }}>Sin engarces</button>
+            <button type="button" className="chip" aria-pressed={shardMode === 'auto'} title="Las runas que el juego duplica en cada pieza para tu rol; en el resto, resistencias" onClick={() => setShardMode('auto')}>Los mejores</button>
             <button type="button" className="chip" aria-pressed={shardMode === 'mine'} disabled={!hasEquippedShards}
               title={hasEquippedShards ? 'Suma los engarces que pusiste en Encantamientos' : 'Aún no hay engarces en Encantamientos'}
               onClick={() => { setShardMode('mine'); patch({ bonus: { ...form.bonus, ...equippedShardBonus } }); }}>Mis engarces actuales</button>
-            <button type="button" className="chip" aria-pressed={shardMode === 'manual'} onClick={() => setShardMode('manual')}>Estimarlos</button>
+            <button type="button" className="chip" aria-pressed={shardMode === 'manual'} onClick={() => setShardMode('manual')}>A mano</button>
           </div>
         </div>
+        {shardMode === 'auto' && (
+          <div className="shard-plan">
+            <ul>
+              {shardPlan.slots.map(entry => {
+                const def = shardDefinitions.find(shard => shard.id === entry.shardId);
+                return <li key={entry.slot} title={`${slotNames[entry.slot]}: 4 × ${def?.label} (${fmt(entry.perSocket)} c/u${entry.doubled ? ', duplicado' : ''})`}>
+                  <span className="shard-plan-slot">{slotNames[entry.slot]}</span>
+                  {def && <WakfuCharacteristicIcon code={def.icon} size={14} />}
+                  <b>{fmt(entry.perSocket * 4)}</b>{entry.doubled && <em className="shard-double">×2</em>}
+                </li>;
+              })}
+            </ul>
+            <small className="hint">4 runas nv. {maxShardLevel(level)} por pieza. Dominio principal donde el juego lo duplica, luego {form.extras.length ? 'tus dominios extra, ' : ''}y en el resto la resistencia duplicada, repartida entre los 4 elementos. Los colores de ranura se consiguen reforjando.</small>
+          </div>
+        )}
         {shardMode === 'manual' && <div className="mini-grid">
           <NumberField label="+Dominio" value={form.bonus.mastery} max={5000} change={v => patch({ bonus: { ...form.bonus, mastery: v ?? 0 } })} />
           <NumberField label="+Res. pts" value={form.bonus.resistance} max={2000} change={v => patch({ bonus: { ...form.bonus, resistance: v ?? 0 } })} />
@@ -377,14 +451,8 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         <small className="hint">Sublimaciones: el armador aún no las recomienda; las que pongas en Encantamientos se suman a la ficha.</small>
         <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
       </section>
-      </div>
-
-      <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
-        {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
-      </button>
-
-      <details className="forge-advanced">
-        <summary>Ajustes avanzados</summary>
+      <section className="forge-card forge-settings" aria-label="Ajustes">
+        <h3>Ajustes</h3>
       <div className="set-forge-form">
         <fieldset>
           <legend>Prioridad</legend>
@@ -422,15 +490,32 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           </label>
           <small className="hint">Con precio: {fmt(allPrices.size)} piezas.{form.budget != null ? ' Con presupuesto, las legendarias, reliquias y épicas sin precio se descartan: contarían como gratis.' : ''}</small>
           <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
+          <small className="hint">0 = solo piezas de tu tramo (nv. {levelBracket(level)}–{level}). Si no llega a los objetivos, prueba con 15 o 30.</small>
         </fieldset>
       </div>
 
-      </details>
+        <div className="forge-locks">
+          <b>Fijadas ({Object.keys(pins).length})</b>
+          {Object.entries(pins).map(([slot, id]) => <button key={slot} type="button" className="chip" aria-pressed="true" title="Quitar: el armador podrá cambiarla"
+            onClick={() => onTogglePin?.(Number(slot), id)}><Pin size={12} /> {name(id)} <X size={11} /></button>)}
+          <b>Descartadas ({excluded.length})</b>
+          {excluded.map(id => <button key={id} type="button" className="chip" title="Volver a permitirla"
+            onClick={() => onToggleExclude?.(id)}><Ban size={12} /> {name(id)} <X size={11} /></button>)}
+          {!Object.keys(pins).length && !excluded.length && <small className="hint">Fija una pieza que ya tienes para que salga en todos los sets, o descarta las imposibles o carísimas, con <Pin size={11} /> y <Ban size={11} /> en cada propuesta o en la ficha de Equipo.</small>}
+        </div>
+      </section>
+      </div>
+
+      <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
+        {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
+      </button>
+
 
       <div className="set-forge-run">
         {typical && role === 'damage' && <small className="hint">Media de {typical.builds} builds de daño, nv. {typical.level}: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
         {Object.keys(pins).length > 0 && <small className="hint">Respeta las {Object.keys(pins).length} piezas fijadas.</small>}
       </div>
+      {filledNote && <p className="notice" role="status">{filledNote}</p>}
       {error && <p className="callout" role="alert">{error}</p>}
       {undo && (
         <p className="notice forge-undo" role="status">Set equipado. <button type="button" className="button ghost compact" disabled={applying} onClick={() => void applySet(undo.pieces, true)}><Undo2 size={14} /> Deshacer</button></p>
@@ -463,6 +548,12 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
                       <li key={item.slot} title={item.unverified ? 'Condiciones de uso sin verificar' : undefined}>
                         <span className="item-frame"><EquipmentIcon itemId={item.item_id} slot={item.slot} graphic={graphics.get(item.item_id)} /></span>
                         <span>{name(item.item_id)}<small>{slotNames[item.slot]} · Nv. {piece?.level ?? '?'}{piece?.rarity === 'epic' ? ' · épica' : piece?.rarity === 'relic' ? ' · reliquia' : ''}</small></span>
+                        <span className="forge-piece-tools">
+                          <button type="button" className="icon-button" aria-pressed={pins[item.slot] === item.item_id} title="Fijar: saldrá en todos los sets"
+                            aria-label={`Fijar ${name(item.item_id)}`} onClick={() => onTogglePin?.(item.slot, item.item_id)}><Pin size={13} /></button>
+                          <button type="button" className="icon-button" title="Descartar: no volverá a salir" aria-label={`Descartar ${name(item.item_id)}`}
+                            onClick={() => onToggleExclude?.(item.item_id)}><Ban size={13} /></button>
+                        </span>
                         {item.owned ? <em className="owned">La tienes</em>
                           : item.kamas ? <em className="priced">{kamasText(item.kamas)}</em>
                           : <input className="price-input" type="number" min={0} step={1000} inputMode="numeric" placeholder="Precio"

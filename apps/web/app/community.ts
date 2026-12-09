@@ -24,6 +24,10 @@ export const communityReady = () => KEY.length > 0;
 export function sharingOn() {
   return typeof localStorage !== 'undefined' && localStorage.getItem(optKey) === '1';
 }
+/** The player already answered (yes or no) whether to share. */
+export function sharingAsked() {
+  return typeof localStorage === 'undefined' || localStorage.getItem(optKey) !== null;
+}
 export function setSharing(on: boolean) {
   localStorage.setItem(optKey, on ? '1' : '0');
 }

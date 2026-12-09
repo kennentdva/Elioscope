@@ -53,6 +53,7 @@ import {
   type TradeCorrection,
   type Stats,
   type Workspace,
+  type Characteristics,
 } from './builder-data';
 import {
   aptitudeLimitWarnings,
@@ -106,7 +107,14 @@ import { knownPrices } from './set-forge-logic';
 import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
 import { ForgeSpells } from './forge-spells';
 import { CommunityBox } from './community-box';
+import { communityReady, setSharing, sharingAsked } from './community';
 import { normalizeBuildDeck } from './build-deck';
+import { deckPassiveCharacteristics } from './passive-stats';
+import deckIdRows from './spell-deck-ids.json';
+
+/** The deck stores icons; passives with sheet effects are listed by spell id. */
+const spellOfIcon = new Map<number, number>(Object.values(deckIdRows as unknown as Record<string, [number, number][]>)
+  .flatMap(rows => rows.map(([spell, icon]) => [icon, spell] as [number, number])));
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -167,6 +175,9 @@ export default function Builder() {
   const [forgeView, setForgeView] = useState<ForgeView>('gear');
   // Like Wakfu, the Constructor opens on the list of builds; a build opens when the player picks it.
   const [buildOpen, setBuildOpen] = useState(false);
+  // First start: ask once whether to share with the community, instead of hiding it in a tab.
+  const [askSharing, setAskSharing] = useState(false);
+  useEffect(() => { setAskSharing(communityReady() && !sharingAsked()); }, []);
   const [forgedSets, setForgedSets] = useState<Record<number, number>[]>([]);
   const [equipConfirm, setEquipConfirm] = useState<{ buildId: string; itemId: number; slot: number; conflicts: { slot: number; item_id: number }[] } | null>(null);
   const [forgeElements, setForgeElements] = useState<number[]>([]);
@@ -535,6 +546,8 @@ export default function Builder() {
   const sheetForPlan = (pieces: Record<number, number>, enchantments: Workspace['enchantments'], level: number, points?: Points, elements?: number[]) => characterSheet([
     ...Object.values(pieces).map(id => characteristicsById.get(id)),
     ...setEnchantmentCharacteristics(pieces, enchantments, id => itemsMetaById.get(id)),
+    // Passives in the deck that change the sheet for good (Sangre tatuada, Virilidad…).
+    deckPassiveCharacteristics(workspace.deck?.passives, level, icon => spellOfIcon.get(icon)) as Characteristics | undefined,
   ], level, points ?? {}, elements ?? forgeElements);
   const sheetForEquipment = (pieces: Record<number, number>) => sheetForPlan(pieces,
     equipmentEnchantmentsAfterChange(equipped, pieces, workspace.enchantments), workspace.level, workspace.points, elementsForSet);
@@ -623,10 +636,11 @@ export default function Builder() {
     void updateAsync(change).catch(error => setMessage(`Cambios sin guardar. ${errorText(error)}`));
   }
 
-  async function selectBuild(id: string, title?: string) {
+  async function selectBuild(id: string, title?: string, setup?: Pick<Workspace, 'level' | 'job' | 'roles'>) {
     setSwitchingBuild(true);
     try {
-      await persist(current => openBuild(current, id, title));
+      // A new build starts from what the player told: level, class and roles.
+      await persist(current => setup ? { ...openBuild(current, id, title), ...setup, deck: undefined } : openBuild(current, id, title));
       setNewBuild('');
       setPurchase(0);
       setPurchaseSlot(0);
@@ -678,6 +692,14 @@ export default function Builder() {
       else pins[position] = id;
       return { ...current, pins, excluded: current.excluded.filter(item => item !== id) };
     });
+  }
+
+  function toggleForgeExclude(id: number) {
+    update(value => ({
+      ...value,
+      excluded: value.excluded.includes(id) ? value.excluded.filter(entry => entry !== id) : [...value.excluded, id],
+      pins: Object.fromEntries(Object.entries(value.pins).filter(([, entry]) => entry !== id)),
+    }));
   }
 
   function setBuildIdentity(job: number | undefined, roles: Workspace['roles']) {
@@ -1253,7 +1275,8 @@ export default function Builder() {
               return { ...build, active, level: plan?.level ?? workspace.level, pieces: Object.keys(plan?.equipped ?? {}).length };
             })}
             onOpen={id => void selectBuild(id).then(() => { setForgeView('gear'); setBuildOpen(true); })}
-            onCreate={title => void selectBuild(crypto.randomUUID(), title).then(() => { setForgeView('gear'); setBuildOpen(true); })} />
+            onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles })
+              .then(() => { setForgeView('optimizer'); setBuildOpen(true); })} />
         )}
         {tab === 'builder' && buildOpen && (
           <div className="forge-bar">
@@ -1292,6 +1315,19 @@ export default function Builder() {
               </label>
             </div>
           </div>
+        )}
+
+        {askSharing && (
+          <aside className="first-share" role="dialog" aria-label="Compartir datos con la comunidad">
+            <div>
+              <strong>¿Compartes datos anónimos con la comunidad?</strong>
+              <p>Se envían resúmenes de tus conjuntos (piezas, nivel, clase) y de combates en grupo, con un identificador aleatorio: nunca tu nombre, tu cuenta ni tus kamas. A cambio ves qué llevan otros jugadores de tu clase y nivel. Puedes cambiarlo cuando quieras en Constructor → Comunidad.</p>
+            </div>
+            <div className="sheet-actions">
+              <button type="button" className="button ghost compact" onClick={() => { setSharing(false); setAskSharing(false); }}>No, gracias</button>
+              <button type="button" className="button primary compact" onClick={() => { setSharing(true); setAskSharing(false); }}>Sí, compartir</button>
+            </div>
+          </aside>
         )}
 
         <p className="notice" role="status">
@@ -1379,12 +1415,13 @@ export default function Builder() {
                   )}
                 </>;
               }}
-              optimizerView={<SetForgePanel key={`${activeBuildId}:${workspace.level}`} buildId={activeBuildId} elements={workspace.elements}
+              optimizerView={<SetForgePanel key={activeBuildId} buildId={activeBuildId} elements={workspace.elements}
             onElements={elements => update(value => ({ ...value, elements }))} index={equipmentIndex} level={workspace.level} points={workspace.points ?? {}}
             onPoints={setPoints}
             onOpenCharacteristics={() => setForgeView('characteristics')}
             extraCharacteristics={equippedEnchantmentChars}
             pins={workspace.pins} excluded={workspace.excluded} verified={verifiedIds} equipped={equipped}
+            onTogglePin={toggleForgePin} onToggleExclude={toggleForgeExclude}
             name={name} graphics={graphics} enchantments={workspace.enchantments ?? {}}
             onEquipSet={(next, restore?: Record<number, PieceEnchantment>) => updateAsync(value => {
               if (!restore && Object.entries(value.pins).some(([slot, id]) => next[Number(slot)] !== id)) {
@@ -1421,7 +1458,7 @@ export default function Builder() {
             })()} />}
               spellsView={forgeView === 'spells' && <ForgeSpells key={activeBuildId} ready={ready} job={workspace.job} deck={workspace.deck}
                 onJob={job => setBuildIdentity(job, [])} onDeck={deck => update(value => ({ ...value, deck: normalizeBuildDeck(deck, value.job) }))}
-                sheet={sheetForEquipment(equipped)} />}
+                sheet={sheetForEquipment(equipped)} level={workspace.level} />}
               communityView={<section className="panel workbench-community" aria-label="Comunidad">
                 <h2>Comunidad</h2>
                 <CommunityBox level={workspace.level} job={workspace.job} roles={workspace.roles} onIdentity={setBuildIdentity}
@@ -1434,6 +1471,11 @@ export default function Builder() {
                   }).then(() => setMessage('Equipado lo más usado por la comunidad.')).catch(error => setMessage(errorText(error)))} />
               </section>}
               summaryView={<div className="workbench-summary">
+              <p className="summary-intro">
+                <strong>Resumen</strong> es la hoja de salida de tu conjunto: aquí <b>copias el código</b> para pasárselo a un amigo o pegarlo en otro conjunto,
+                <b> mandas a Oficios</b> lo que te falta fabricar, <b>comparas</b> este conjunto con otro guardado pieza por pieza y ves
+                <b> cuánto cuesta</b> completarlo y lo que ya compraste.
+              </p>
               <section className="panel workbench-share" aria-label="Compartir conjunto y planificar faltantes">
                 <h2>Compartir y fabricar</h2>
                 <div className="actions">

@@ -547,7 +547,7 @@ mod tests {
     }
 }
 
-mod foreground {
+pub(crate) mod foreground {
     #[cfg(windows)]
     mod imp {
         use super::super::{is_wakfu_executable, is_wakfu_title};

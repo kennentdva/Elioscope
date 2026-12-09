@@ -24,6 +24,19 @@ export const slotItemTypes: Record<number, number> = {
   9: 134, 10: 136, 11: 138, 12: 646, 13: 582, 14: 611, 15: 647,
 };
 
+export const ankamaItemIcon = (gfxId: number) => `https://static.ankama.com/wakfu/portal/game/item/115/${gfxId}.png`;
+
+/** An item picture (sublimation scroll, resource…) from wakassets, then Ankama's CDN. */
+export function ItemPicture({ gfxId, size = 24 }: { gfxId?: number; size?: number }) {
+  if (!gfxId) return null;
+  return <img key={gfxId} className="item-picture" src={`https://vertylo.github.io/wakassets/items/${gfxId}.png`} alt="" width={size} height={size}
+    loading="lazy" decoding="async" onError={event => {
+      const img = event.currentTarget;
+      if (!img.dataset.fallback) { img.dataset.fallback = '1'; img.src = ankamaItemIcon(gfxId); return; }
+      img.hidden = true;
+    }} />;
+}
+
 export function EquipmentIcon({ itemId, slot, graphic }: { itemId?: number; slot: number; graphic?: number }) {
   const Icon = equipmentIcons[slot] ?? Gem;
   const gfxId = typeof graphic === 'number' && Number.isSafeInteger(graphic) && graphic > 0 ? graphic : itemId ? previewIcons[itemId] : undefined;
@@ -35,8 +48,13 @@ export function EquipmentIcon({ itemId, slot, graphic }: { itemId?: number; slot
       : undefined;
   return <span className="gear-glyph" data-empty={Boolean(slotType)} aria-hidden="true">
     <Icon size={20} strokeWidth={1.45} />
-    {src && <img src={src} alt="" width={slotType ? 26 : 38} height={slotType ? 26 : 38}
-      loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true; }} />}
+    {src && <img key={src} src={src} alt="" width={slotType ? 26 : 38} height={slotType ? 26 : 38}
+      loading="lazy" decoding="async" onError={event => {
+        // wakassets lacks some new items (or rate-limits): Ankama's own CDN has every item picture.
+        const img = event.currentTarget;
+        if (gfxId && !img.dataset.fallback) { img.dataset.fallback = '1'; img.src = ankamaItemIcon(gfxId); return; }
+        img.hidden = true;
+      }} />}
   </span>;
 }
 

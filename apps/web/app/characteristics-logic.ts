@@ -33,8 +33,8 @@ export const characteristicLines: CharacteristicLine[] = [
   { id: 'int_heal_received', branch: 'int', label: '% de curas recibidas', icon: 'HEAL_IN_PERCENT', gives: { heals_received: 6 }, per: '+6 %', cap: 5 },
   { id: 'int_armor', branch: 'int', label: '% de puntos de vida en armadura', icon: 'ARMOR_PERCENT', gives: { armor_hp_percent: 4 }, per: '+4 %', cap: 10 },
   { id: 'str_mastery', branch: 'str', label: 'Dominio elemental', icon: 'DMG_IN_PERCENT', gives: { mastery_elemental: 5 }, per: '+5' },
-  { id: 'str_melee', branch: 'str', label: 'Dominio de melé', icon: 'MELEE_DMG', gives: { mastery_melee: 8 }, per: '+8', cap: 20 },
-  { id: 'str_distance', branch: 'str', label: 'Dominio distancia', icon: 'RANGED_DMG', gives: { mastery_distance: 8 }, per: '+8', cap: 20 },
+  { id: 'str_melee', branch: 'str', label: 'Dominio de melé', icon: 'MELEE_DMG', gives: { mastery_melee: 8 }, per: '+8', cap: 40 },
+  { id: 'str_distance', branch: 'str', label: 'Dominio distancia', icon: 'RANGED_DMG', gives: { mastery_distance: 8 }, per: '+8', cap: 40 },
   { id: 'str_hp', branch: 'str', label: 'Puntos de vida', icon: 'HP', gives: { hp: 20 }, per: '+20' },
   { id: 'agi_tackle', branch: 'agi', label: 'Placaje', icon: 'TACKLE', gives: { tackle: 6 }, per: '+6' },
   { id: 'agi_dodge', branch: 'agi', label: 'Esquiva', icon: 'DODGE', gives: { dodge: 6 }, per: '+6' },
@@ -298,7 +298,7 @@ export function typicalPoints(
   if (role === 'defensive') {
     put('str_hp', avail.str);
   } else {
-    const spec = Math.min(20, avail.str);
+    const spec = Math.min(40, avail.str);
     put(reach === 'distance' ? 'str_distance' : 'str_melee', spec);
     put('str_mastery', avail.str - spec);
   }

@@ -93,16 +93,21 @@ Si juegas en un solo monitor, usa **Combate → HUD compacto · 1 pantalla**. El
 
 ![Constructor: equipamiento, lista de piezas y la ficha del personaje con la vista previa de una pieza](docs/img/constructor.png)
 
-- **Builds:** el Constructor abre con tu lista de builds, como en Wakfu. Elige una o pulsa **+ Nuevo**. Cada build guarda su equipo, características, hechizos y encantamientos.
+- **Builds:** el Constructor abre con tu lista de builds, como en Wakfu. Elige una o pulsa **+ Nuevo**: pide nivel, clase (con buscador) y rol, y abre el Armador ya configurado con esa plantilla. Cada build guarda su equipo, características, hechizos y encantamientos.
 - **Equipo:** pulsa una ranura, busca una pieza y abre su ficha para comparar. **Equipar** aplica el cambio. Si afecta otra ranura, puedes confirmar o cancelar antes de guardar. La chincheta conserva una pieza para el armador automático.
-- **Ficha:** PdV, PA, PM y PW, dominios, resistencias y vida efectiva estimada para el elemento más débil. Pasa el ratón por una estadística para ver su origen o por una pieza para comparar el cambio.
+- **Ficha:** PdV, PA, PM y PW, dominios, resistencias, **Dominio total** (con «De dónde sale»: elemento, melé, distancia, crítico, espalda y berserker) y vida efectiva (daño bruto que aguantas con tu resistencia más baja y la anticipación). Pasa el ratón por una estadística para ver su origen o por una pieza para comparar el cambio.
 - **Cómo se obtiene:** la ficha de la pieza muestra su receta (oficio, nivel y materiales) con **Planificar en Oficios**. Si no se fabrica, es botín, misión o tienda. Cuando una pieza de tus builds te cae en combate, Elioscope la suma a tus copias al leer el log.
 - **Filtros:** nivel, «Mi franja», tipo (armas a 1 o 2 manos y segunda mano agrupadas: daga, escudo…), rareza, estadística, existencias y **Sin dominio de** para ocultar dominios que no quieres. Ordena por nivel, nombre o de mayor a menor en cualquier estadística.
-- **Hechizos:** como la ventana del juego: activos, pasivos y la biblioteca dividida en elementales, neutros, pasivos y pasivos comunes, con la descripción del juego. **Código de baraja** copia y pega la baraja con Wakfu. «Cuánto pega con esta build» calcula el golpe normal y crítico contra 0–80 % de resistencia a partir del daño base que indicas (se recuerda por hechizo).
+- **Hechizos:** como la ventana del juego: activos, pasivos y la biblioteca dividida en elementales, neutros, pasivos y pasivos comunes, con la descripción del juego. Los pasivos que cambian la ficha de forma fija (Sangre tatuada, Virilidad…) se suman a la ficha al ponerlos en la baraja; la Belíade no ve los pasivos comunes. **Código de baraja** copia y pega la baraja con Wakfu. «Cuánto pega con esta build» calcula el golpe normal y crítico contra 0–80 % de resistencia a partir del daño base que indicas (se recuerda por hechizo).
 - **Resumen:** compara dos conjuntos guardados y copia o importa el código `e1.`. Comparte clase, roles, nivel, equipo, características, elementos, fijaciones, mazo de hechizos, engarces y sublimaciones. El código omite precios y datos personales.
 - **Enviar faltantes a Oficios:** desde tu set o una propuesta, abre la lista de piezas que faltan según tu inventario. Elige una con receta para calcular sus materiales.
 
 ### Armar set desde cero
+
+- Cuatro tarjetas a la vista: **Qué buscas**, **Objetivos de la ficha** (con «Lo que busca la gente» de tu clase y rol, interpolado a tu nivel), **Contar con** y **Ajustes**.
+- **Engarces → Los mejores:** en cada pieza la runa que el juego duplica allí y tu build quiere (melé o distancia, curas o vida para tanques, luego tus dominios extra); en el resto, la resistencia duplicada repartida entre los cuatro elementos.
+- **Fijar / Descartar** en cada pieza propuesta: la fijada sale en todos los sets; la descartada no vuelve a salir. La lista está en Ajustes.
+- **Piezas hasta N niveles por debajo:** 0 por defecto = solo tu tramo de equipo (170 para un nivel 175).
 
 ![Armar set: clase, rol y elementos, y tres propuestas con sus estadísticas](docs/img/armar-set.png)
 

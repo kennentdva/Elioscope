@@ -1,6 +1,6 @@
 'use client';
 
-import type { CharacterSheet } from './character-sheet-logic';
+import { masteryScenarios, totalMastery, type CharacterSheet } from './character-sheet-logic';
 import { fmt } from './builder-logic';
 import { WakfuCharacteristicIcon, WakfuElementIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
 
@@ -93,9 +93,27 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
           ))}
         </tbody>
       </table>
+      <p className="sheet-total" title="Mejor elemento + melé + distancia + crítico + espalda + berserker (como el «dominio acumulado» de los builders). El dominio de cura va aparte.">
+        <WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={15} /> Dominio total: <strong>{fmt(totalMastery(sheet))}</strong>
+        <Delta now={totalMastery(sheet)} then={after ? totalMastery(after) : undefined} />
+      </p>
+      <details className="sheet-total-parts">
+        <summary>De dónde sale</summary>
+        <ul>
+          {masteryScenarios(sheet).map(part => (
+            <li key={part.key}>
+              <WakfuCharacteristicIcon code={part.icon} size={13} /> <span>{part.label}</span>
+              <b>{part.add ? `+${fmt(part.add)}` : '0'}</b>
+              <small title="Dominio con el que pega un golpe en este caso">= {fmt(part.total)}</small>
+            </li>
+          ))}
+        </ul>
+        <small className="hint">El total suma todo a la vez (crítico por la espalda con poca vida). En un golpe normal cuenta solo el elemento + melé o distancia.</small>
+      </details>
       <dl className="sheet-stats">{rows(fight, true)}</dl>
-      <p className="hint" title="PdV entre la resistencia del elemento más débil y la anticipación, con la misma fórmula del motor. No cuenta armadura ni curas.">
-        Vida efectiva: <strong>{fmt(Math.round(sheet.effectiveHp))}</strong><Delta now={Math.round(sheet.effectiveHp)} then={after ? Math.round(after.effectiveHp) : undefined} />
+      <p className="hint sheet-ehp">
+        <span>Vida efectiva: <strong>{fmt(Math.round(sheet.effectiveHp))}</strong><Delta now={Math.round(sheet.effectiveHp)} then={after ? Math.round(after.effectiveHp) : undefined} /></span>
+        <small>Cuánto daño «bruto» aguantas antes de caer: tus PdV ya contando tu resistencia más baja y la anticipación. Sirve para comparar piezas de defensa; no cuenta armadura ni curas.</small>
       </p>
       {extra.length > 0 && <dl className="sheet-stats">{extra}</dl>}
     </div>

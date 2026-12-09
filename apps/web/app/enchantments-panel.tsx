@@ -2,7 +2,7 @@
 
 import { AlertTriangle, ArrowDown, ArrowUp, Minus, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { EquipmentIcon } from './armory';
+import { EquipmentIcon, ItemPicture } from './armory';
 import {
   slotNames,
   type IndexItem,
@@ -243,8 +243,7 @@ export function EnchantmentsPanel({
                   {shard && <WakfuCharacteristicIcon code={shard.icon} size={13} />}</SocketShape>;
               })}
               <span className="rune-sub" data-on={Boolean(sub || enc?.specialSublimation)}>
-                {sub?.gfx_id ? <img src={`https://vertylo.github.io/wakassets/items/${sub.gfx_id}.png`} alt="" width={22} height={22} loading="lazy"
-                  onError={event => { event.currentTarget.hidden = true; }} /> : <Sparkles size={13} />}
+                {sub?.gfx_id ? <ItemPicture gfxId={sub.gfx_id} size={22} /> : <Sparkles size={13} />}
               </span>
               <span className="enchant-chip-icon"><EquipmentIcon itemId={eqId} slot={id} graphic={graphics.get(eqId)} /></span>
             </button>
@@ -456,16 +455,7 @@ export function EnchantmentsPanel({
 
               {activeSub && (
                 <div className="sub-active">
-                  {activeSub.gfx_id && (
-                    <img
-                      src={`https://vertylo.github.io/wakassets/items/${activeSub.gfx_id}.png`}
-                      alt=""
-                      width={26}
-                      height={26}
-                      loading="lazy"
-                      onError={e => { e.currentTarget.hidden = true; }}
-                    />
-                  )}
+                  <ItemPicture gfxId={activeSub.gfx_id} size={26} />
                   <div className="sub-active-text">
                     <strong>{activeSub.name}</strong>
                     <small>
@@ -484,6 +474,14 @@ export function EnchantmentsPanel({
                   >
                     <X size={13} />
                   </button>
+                </div>
+              )}
+              {activeSub && !matchesSocketPattern(current.sockets, activeSub.pattern) && (
+                <div className="sub-unmet" role="alert">
+                  <strong>Esta pieza no cumple el requisito: en el juego la sublimación no se activará.</strong>
+                  <p>Necesita {current.sockets.length < 3 ? 'al menos 3 ranuras' : 'tres ranuras seguidas'} con los colores {activeSub.pattern.map(c => socketColorNames[c]).join(' · ')}, en ese orden (una ranura blanca vale por cualquier color).
+                    Opciones: cambia los colores con un reforjado, busca otra copia de la pieza con esos colores o elige otro pergamino de la lista que encaje con los que ya tienes.</p>
+                  <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => applySublimationAndColors(activeSub)}>Planificar con estos colores</button>
                 </div>
               )}
 
@@ -505,6 +503,7 @@ export function EnchantmentsPanel({
                           <div className="sub-pattern">
                             {sub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
                           </div>
+                          <ItemPicture gfxId={sub.gfx_id} size={22} />
                           <span className="sub-name">
                             <strong>{sub.name}</strong>
                             <small>+{sub.level} nv.{sub.max_stack ? ` (máx. ${sub.max_stack})` : ''}</small>
@@ -538,16 +537,7 @@ export function EnchantmentsPanel({
                 <h3>Sublimación {piece.rarity === 'epic' ? 'épica' : 'reliquia'}</h3>
               </div>
               <div className="sub-special-row">
-                {activeSpecial?.gfx_id && (
-                  <img
-                    src={`https://vertylo.github.io/wakassets/items/${activeSpecial.gfx_id}.png`}
-                    alt=""
-                    width={26}
-                    height={26}
-                    loading="lazy"
-                    onError={e => { e.currentTarget.hidden = true; }}
-                  />
-                )}
+                <ItemPicture gfxId={activeSpecial?.gfx_id} size={26} />
                 <select
                   aria-label={`Sublimación ${piece.rarity === 'epic' ? 'épica' : 'reliquia'}`}
                   disabled={!ready || busy}

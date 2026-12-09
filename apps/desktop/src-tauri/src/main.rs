@@ -387,6 +387,7 @@ fn main() {
             app.manage(shell::ShellState::new(app.handle()));
             // The main window starts as the orb, where it was left last time.
             let _ = shell::apply(app.handle(), "orb", true);
+            shell::spawn_orb_follow(app.handle().clone());
             updater::spawn_startup_check(app.handle().clone());
             Ok(())
         })

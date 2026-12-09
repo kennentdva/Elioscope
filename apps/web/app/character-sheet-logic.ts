@@ -19,6 +19,32 @@ export type CharacterSheet = {
 };
 
 /** Same maths as `effective_hp` in the engine (formulas.rs): resistance capped at 90 %, a block takes 20 %. */
+/**
+ * «Dominio total» as builders show it (Zenith's «Maîtrise cumulée»): the best element plus the
+ * secondary masteries a damage dealer stacks. Healing mastery stays apart.
+ */
+export function totalMastery(sheet: Pick<CharacterSheet, 'mastery' | 'values'>): number {
+  const v = sheet.values;
+  return Math.max(0, ...sheet.mastery) + (v.mastery_melee ?? 0) + (v.mastery_distance ?? 0) + (v.mastery_critical ?? 0)
+    + (v.mastery_rear ?? 0) + (v.mastery_berserk ?? 0);
+}
+
+/** Where the total comes from, scenario by scenario: what a hit actually adds in each case. */
+export function masteryScenarios(sheet: Pick<CharacterSheet, 'mastery' | 'values'>) {
+  const v = sheet.values;
+  const best = Math.max(0, ...sheet.mastery);
+  const melee = v.mastery_melee ?? 0, distance = v.mastery_distance ?? 0;
+  const critical = v.mastery_critical ?? 0, rear = v.mastery_rear ?? 0, berserk = v.mastery_berserk ?? 0;
+  return [
+    { key: 'element', label: 'Mejor elemento', icon: 'DMG_IN_PERCENT', add: best, total: best },
+    { key: 'melee', label: 'Golpe en melé', icon: 'MELEE_DMG', add: melee, total: best + melee },
+    { key: 'distance', label: 'Golpe a distancia', icon: 'RANGED_DMG', add: distance, total: best + distance },
+    { key: 'critical', label: '+ si es crítico', icon: 'CRITICAL_BONUS', add: critical, total: best + Math.max(melee, distance) + critical },
+    { key: 'rear', label: '+ por la espalda', icon: 'BACKSTAB_BONUS', add: rear, total: best + Math.max(melee, distance) + rear },
+    { key: 'berserk', label: '+ con menos de 50 % PdV', icon: 'BERSERK_DMG', add: berserk, total: best + Math.max(melee, distance) + berserk },
+  ];
+}
+
 export function effectiveHp(hp: number, resistancePercent: number, blockPercent: number): number {
   const taken = (100 - Math.min(resistancePercent, 90)) / 100;
   const blocked = 1 - 0.2 * (Math.min(Math.max(blockPercent, 0), 100) / 100);

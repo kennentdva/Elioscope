@@ -28,11 +28,14 @@ struct Saved {
     orb: Option<(i32, i32)>,
     /// Panel size, logical px.
     panel: (f64, f64),
+    /// Where the player left the panel (top-left, physical px); it reopens there.
+    #[serde(default)]
+    panel_at: Option<(i32, i32)>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { orb: None, panel: PANEL_DEFAULT }
+        Self { orb: None, panel: PANEL_DEFAULT, panel_at: None }
     }
 }
 
@@ -94,8 +97,11 @@ pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
     let previous = state.mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let mut saved = state.saved.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
 
-    // Where the orb is now; the panel's own size is remembered when leaving it.
+    // Where the orb is now; the panel's own size and place are remembered when leaving it.
     if previous == "panel" {
+        if let Ok(pos) = window.outer_position() {
+            saved.panel_at = Some((pos.x, pos.y));
+        }
         if let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
             let logical = size.to_logical::<f64>(scale);
             if logical.width >= PANEL_MIN.0 && logical.height >= PANEL_MIN.1 {
@@ -108,7 +114,9 @@ pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
         (Some(now), Some(at)) => (now.x - at.0).abs() > 2 || (now.y - at.1).abs() > 2,
         _ => true,
     };
-    let orb = if window.is_visible().unwrap_or(false) && previous != "init" && (previous == "orb" || moved_by_user) {
+    // The orb has its own place: only dragging the orb itself moves it.
+    let _ = moved_by_user;
+    let orb = if window.is_visible().unwrap_or(false) && previous == "orb" {
         current_orb(&window, &previous, saved.panel)
     } else {
         None
@@ -138,8 +146,16 @@ pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
     let top = area.position.y;
     let right = left + area.size.width as i32;
     let bottom = top + area.size.height as i32;
-    let x = (orb.0 - (layout.orb_x * scale) as i32).clamp(left, (right - width).max(left));
-    let y = (orb.1 - (layout.orb_y * scale) as i32).clamp(top, (bottom - height).max(top));
+    // The panel goes back where the player left it, if that spot is still on a screen.
+    let panel_spot = (mode == "panel").then_some(saved.panel_at).flatten()
+        .filter(|at| window.monitor_from_point(at.0 as f64 + 40.0, at.1 as f64 + 20.0).ok().flatten().is_some());
+    let (x, y) = match panel_spot {
+        Some(at) => (at.0, at.1),
+        None => (
+            (orb.0 - (layout.orb_x * scale) as i32).clamp(left, (right - width).max(left)),
+            (orb.1 - (layout.orb_y * scale) as i32).clamp(top, (bottom - height).max(top)),
+        ),
+    };
 
     let resizable = mode == "panel";
     let _ = window.set_resizable(resizable);
@@ -161,7 +177,7 @@ pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
     // Remember only where the orb really is (after clamping), not where it was asked.
     if mode == "orb" {
         saved.orb = Some((x + (ORB.orb_x * scale) as i32, y + (ORB.orb_y * scale) as i32));
-    } else if previous == "orb" || moved_by_user {
+    } else if previous == "orb" {
         saved.orb = Some(orb);
     }
     *state.saved.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = saved;
@@ -198,6 +214,13 @@ pub fn remember_position(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else { return };
     let state = app.state::<ShellState>();
     let mode = state.mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    if mode == "panel" {
+        if let Ok(pos) = window.outer_position() {
+            state.saved.lock().unwrap_or_else(std::sync::PoisonError::into_inner).panel_at = Some((pos.x, pos.y));
+            state.save();
+        }
+        return;
+    }
     if mode != "orb" {
         return;
     }
@@ -220,4 +243,30 @@ pub fn shell_mode(app: AppHandle, mode: String, on_top: bool) -> Result<String, 
 #[tauri::command]
 pub fn shell_get_mode(app: AppHandle) -> String {
     app.state::<ShellState>().mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// The orb only floats over Wakfu (or Elioscope itself). Over other programs it hides, and it
+/// stays visible while Wakfu is closed so Elioscope can still be used on its own.
+pub fn spawn_orb_follow(app: AppHandle) {
+    use crate::combat::ingame_window::foreground;
+    std::thread::spawn(move || {
+        let mut wakfu_open = crate::combat::log_reader::wakfu_running();
+        let mut checked = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let Some(window) = app.get_webview_window("main") else { continue };
+            let mode = app.state::<ShellState>().mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            if mode != "orb" {
+                continue;
+            }
+            if checked.elapsed() > std::time::Duration::from_secs(5) {
+                wakfu_open = crate::combat::log_reader::wakfu_running();
+                checked = std::time::Instant::now();
+            }
+            let show = !wakfu_open
+                || foreground::own_in_front(&window)
+                || foreground::wakfu_or_own_in_front(&window).unwrap_or(true);
+            foreground::set_shown(&window, show);
+        }
+    });
 }

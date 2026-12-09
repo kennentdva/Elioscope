@@ -110,7 +110,7 @@ test('typicalPoints spends all available points at level 170 and puts AP, MP and
   assert.equal(distDmg.major_ap, 1);
   assert.equal(distDmg.major_mp, 1);
   assert.equal(distDmg.major_range, 1);
-  assert.equal(distDmg.str_distance, 20);
+  assert.equal(distDmg.str_distance, 40);
   assert.equal(distDmg.luck_crit, 20);
   assert.deepEqual(totalPointsSummary(distDmg, 170), { spent: 172, total: 172 });
   assert.equal(samePoints(tank, { ...tank }), true);

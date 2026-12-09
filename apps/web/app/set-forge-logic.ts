@@ -44,7 +44,7 @@ export const defaultForm: ForgeForm = {
   targets: { ap: 11, mp: 4, range: 0, wp: 0, critical: 0, resistance: 0 },
   priorities: ['mastery', 'resistance', 'hp'],
   allowNation: false,
-  floor: 30,
+  floor: 0,
   budget: null,
   maxQuality: null,
   onlyOwned: false,
@@ -116,6 +116,9 @@ export function flatForPercent(percent: number) {
   if (percent <= 0) return 0;
   return Math.ceil(100 * Math.log(1 - Math.min(percent, 90) / 100) / Math.log(0.8) - 1e-9);
 }
+/** Wakfu gear comes in 15-level steps (20, 35 … 170, 185 … 245): the step a build level falls in. */
+export const levelBracket = (level: number) => level < 20 ? 0 : 20 + Math.floor((Math.min(level, 245) - 20) / 15) * 15;
+
 export const percentForFlat = (flat: number) => Math.min(90, Math.floor(100 * (1 - Math.pow(0.8, flat / 100)) + 1e-9));
 
 type Target = { kind: 'stat'; key: string } | { kind: 'mastery' } | { kind: 'resistance_min' } | { kind: 'owned' } | { kind: 'savings' };
@@ -193,7 +196,7 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
   };
   return {
     level: options.level,
-    min_level: Math.max(0, options.level - form.floor),
+    min_level: Math.max(0, levelBracket(options.level) - form.floor),
     elements: [...form.elements].sort(),
     damage_masteries: damageMasteries(form),
     base: baseCharacter(options.level, options.aptitudes, form.bonus, options.points),
@@ -361,4 +364,19 @@ export function applyTemplate(form: ForgeForm, role: ClassRole, level: number): 
       // Damage and support: mastery first, whatever order was left from a tank set.
       : ['mastery', 'resistance', 'hp'],
   };
+}
+
+/** Goals at `level`: linear between the two closest levels with public builds, or the closest one. */
+export function targetsAtLevel(rows: { level: number; ap: number; mp: number; range: number; wp: number; critical: number }[], level: number) {
+  const sorted = [...rows].sort((a, b) => a.level - b.level);
+  const below = [...sorted].reverse().find(row => row.level <= level);
+  const above = sorted.find(row => row.level >= level);
+  const pick = (a: number, b: number, t: number) => Math.round(a + (b - a) * t);
+  if (below && above && below.level !== above.level) {
+    const t = (level - below.level) / (above.level - below.level);
+    return { ap: pick(below.ap, above.ap, t), mp: pick(below.mp, above.mp, t), range: pick(below.range, above.range, t),
+      wp: pick(below.wp, above.wp, t), critical: pick(below.critical, above.critical, t), from: `entre nv. ${below.level} y ${above.level}` };
+  }
+  const row = below ?? above ?? sorted[0];
+  return { ap: row.ap, mp: row.mp, range: row.range, wp: row.wp, critical: row.critical, from: row.level === level ? `nv. ${row.level}` : `de nv. ${row.level}` };
 }

@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## WakForge
 
-Clasificación de hechizos (activo neutro o pasivo, por id de hechizo) leída de src/models/spells/spell_data.json por scripts/build-spell-deck-ids.mjs para separar la biblioteca de Hechizos.
+Clasificación de hechizos (activo neutro o pasivo, por id de hechizo) leída de src/models/spells/spell_data.json por scripts/build-spell-deck-ids.mjs para separar la biblioteca de Hechizos. Los valores fijos de los pasivos en apps/web/app/passive-stats.ts, el tope de 40 puntos de dominio de melé y distancia y los efectos de pasivos se contrastaron con su copia de la enciclopedia de Ankama.
 https://github.com/Tmktahu/WakForge
 
 MIT License
