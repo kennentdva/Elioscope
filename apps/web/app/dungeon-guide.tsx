@@ -134,7 +134,7 @@ export function DungeonGuide({ recent, fight, journal = [] }: { recent?: string;
         <p className="dungeon-guide-now">{inFight ? 'En combate ahora:' : 'Tu última mazmorra:'} <b>{dungeonLabel(suggested)}</b> (Niv. {suggested.level})</p>
       )}
       <ul className="dungeon-guide-list" aria-label="Mazmorras">
-        {!sorted.length && <li className="dungeon-guide-empty">Cargando mazmorras…</li>}
+        {!sorted.length && <li className="dungeon-guide-empty">{dungeons ? 'No se pudo cargar la lista de mazmorras. ¿Hay internet?' : 'Cargando mazmorras…'}</li>}
         {sorted.length > 0 && !found.length && <li className="dungeon-guide-empty">Ninguna mazmorra con «{query}».</li>}
         {found.map(entry => (
           <li key={entry.id}>

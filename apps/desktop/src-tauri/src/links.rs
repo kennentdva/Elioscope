@@ -79,10 +79,19 @@ fn place_on_screen(window: &tauri::WebviewWindow) {
     let _ = window.set_position(tauri::PhysicalPosition::new(x.max(area.position.x), area.position.y + 40));
 }
 
+/// A Wakfu Wiki page (Guía › Misiones de Wakfu links each questline to it), plain URL characters only.
+pub fn is_wiki_url(url: &str) -> bool {
+    url.len() <= 300
+        && url.strip_prefix("https://wakfu.wiki.gg/wiki/").is_some_and(|path| {
+            !path.is_empty() && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~/#%()".contains(&b))
+        })
+}
+
+/// Opens a guide (wakfu.guide) or wiki (wakfu.wiki.gg) page in the player's browser; nothing else.
 #[tauri::command]
 pub fn open_dungeon_guide(url: String) -> Result<(), String> {
-    if !is_guide_url(&url) {
-        return Err("Solo se abren guías de wakfu.guide.".into());
+    if !is_guide_url(&url) && !is_wiki_url(&url) {
+        return Err("Solo se abren guías de wakfu.guide y páginas de la wiki de Wakfu.".into());
     }
     #[cfg(windows)]
     {
@@ -100,7 +109,7 @@ pub fn open_dungeon_guide(url: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_guide_url;
+    use super::{is_guide_url, is_wiki_url};
 
     #[test]
     fn only_plain_wakfu_guide_addresses_open() {
@@ -108,6 +117,10 @@ mod tests {
         assert!(is_guide_url("https://wakfu.guide/donjons/171-185/#cit%C3%A9-interdite"));
         assert!(is_guide_url("https://wakfu-guide.translate.goog/donjons/171-185/?_x_tr_sl=fr&_x_tr_tl=es&_x_tr_hl=es#donjon-des-kannibouls"));
         assert!(!is_guide_url("https://translate.goog/?u=https://evil.com"));
+        assert!(is_wiki_url("https://wakfu.wiki.gg/wiki/Isla_de_prueba_(questline)"));
+        assert!(!is_wiki_url("https://wakfu.wiki.gg/wiki/"));
+        assert!(!is_wiki_url("https://wakfu.wiki.gg/wiki/a b"), "no spaces: one argument to the browser");
+        assert!(!is_wiki_url("https://wakfu.wiki.gg/wiki/x\"&calc"));
         assert!(!is_guide_url("https://wakfu.guide.evil.com/"));
         assert!(!is_guide_url("http://wakfu.guide/donjons/"));
         assert!(!is_guide_url("https://example.com/?https://wakfu.guide/"));

@@ -163,7 +163,7 @@ export interface NativeFight {
   foes: string[];
   foeTotals: { name: string; damage: number; icon?: string | null }[];
   /** States with a level that are active now, read from the log. */
-  states?: { fighter: string; isAlly: boolean; name: string; level: number; source: string | null; icon?: string | null }[];
+  states?: { fighter: string; isAlly: boolean; name: string; level: number; source: string | null; icon?: string | null; description?: string | null }[];
   enemies: { name: string; breedId: number; count: number; icon?: string | null }[];
   mobCount: number;
   waves: number;

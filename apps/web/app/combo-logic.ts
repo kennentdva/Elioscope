@@ -4,7 +4,8 @@
 import type { NativeFight } from './combat-native';
 
 export type ComboPlan = { fighter: string; name: string; steps: string[]; icons: string[] };
-export type SeenSpell = { name: string; icon: string | null; casts: number };
+/** `description`: what the spell does, from the game's texts (sent with each cast by the desktop). */
+export type SeenSpell = { name: string; icon: string | null; casts: number; description: string | null };
 
 /** The longest combo Elioscope keeps (same limit as `COMBO_MAX_STEPS` in Rust). */
 export const COMBO_MAX_STEPS = 12;
@@ -52,9 +53,10 @@ export function seenSpells(fights: NativeFight[], fighter: string): SeenSpell[] 
     for (const turn of fight.fighters.find(entry => entry.name === fighter)?.turns ?? []) {
       for (const cast of turn.spells) {
         if (cast.summon || !cast.name) continue;
-        const spell = spells.get(cast.name) ?? { name: cast.name, icon: null, casts: 0 };
+        const spell = spells.get(cast.name) ?? { name: cast.name, icon: null, casts: 0, description: null };
         spell.casts += 1;
         spell.icon ??= cast.icon;
+        spell.description ||= cast.description || null;
         spells.set(cast.name, spell);
       }
     }

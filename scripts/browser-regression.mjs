@@ -269,3 +269,50 @@ test('Community previews a set before opt-in and cancelling leaves outbound shar
   assert.equal(await page.evaluate(() => localStorage.getItem('elioscope-share')), '0');
   assert.deepEqual(posts, []);
 }));
+
+// The desktop-only parts (Combate › Combos, the dungeon guide, the HUD's guide button) only
+// render with the Tauri bridge: a fictitious one, with a fictitious fight in progress.
+test('desktop: the HUD guide button and the Combate tab with a fight in progress render without errors', { timeout: 40_000 }, () => withPage(async page => {
+  const fighter = (name, isAlly, spells) => ({
+    name, isAlly, local: isAlly, breedId: isAlly ? 9 : 2000, classKey: null, classIcon: null, damage: 100, healing: 0, armor: 0, taken: 0,
+    casts: spells.length, crits: 0, blocks: 0, elements: [], damageOutside: [], healOutside: [], shieldOutside: [],
+    turns: [{ turnId: 1, spells: spells.map(spell => ({ name: spell, crit: false, summon: false, caster: name, icon: null, hits: [], heals: [], shields: [] })), others: [], healOthers: [], shieldOthers: [] }],
+  });
+  const state = {
+    fights: [{
+      id: 1, wakfuFightId: '1', live: true, startedAt: 1735689600000, endedAt: null, durationSec: 60, victory: false, isNew: true,
+      totalDamage: 100, totalHealing: 0, totalArmor: 0, foes: ['Monstruo de prueba'], foeTotals: [], enemies: [{ name: 'Monstruo de prueba', breedId: 2000, count: 1 }],
+      mobCount: 1, waves: 1, challenges: [], elements: [], loot: [], kamas: 0,
+      fighters: [fighter('Pruebo', true, ['Flecha de prueba', 'Lluvia de prueba']), fighter('Monstruo de prueba', false, [])],
+    }],
+    breaks: [], devotion: [], session: null, paused: false, logAvailable: true, logSource: 'wakfu.log', logPath: null,
+    reader: { status: 'receiving', message: '', warnings: [] }, turnOwner: 'Pruebo', turnDamage: 0,
+    settings: { hudEnabled: true, onlyOverWakfu: true, autoHideOutOfCombat: true, showCombo: true, combos: [], femaleCharacters: [] },
+  };
+  await page.addInitScript(json => {
+    const listeners = {};
+    window.__fire = (name, payload) => (listeners[name] || []).forEach(listener => listener({ payload }));
+    window.__listening = name => (listeners[name] || []).length;
+    window.__TAURI__ = {
+      core: { invoke: async command => (command.startsWith('combat_') && command !== 'combat_portrait_base' ? JSON.parse(json) : command === 'launch_get' ? {} : null) },
+      event: { listen: async (name, listener) => { (listeners[name] ||= []).push(listener); return () => {}; } },
+    };
+  }, JSON.stringify(state));
+  await navigate(page);
+  await page.waitForFunction(() => window.__listening?.('combat:open-guide') && window.__listening('combat:focus-tab'));
+  // No dungeon known: the HUD's guide button opens Guía › Mazmorras to pick one.
+  await page.evaluate(() => window.__fire('combat:open-guide'));
+  await page.getByPlaceholder('Buscar mazmorra o nivel…').waitFor();
+  await page.evaluate(() => window.__fire('combat:focus-tab'));
+  await page.locator('.combo-editor > summary').waitFor();
+  await page.locator('.combo-editor > summary').click();
+  await text(page, 'Hechizos que Pruebo ha lanzado');
+  // A fight just starting: no ally identified yet (no class). Combos used to crash the whole panel here.
+  await page.evaluate(json => {
+    const next = JSON.parse(json);
+    next.fights[0].fighters = next.fights[0].fighters.map(fighter => ({ ...fighter, breedId: null, turns: [] }));
+    window.__fire('combat:update', next);
+  }, JSON.stringify(state));
+  await text(page, 'Combos');
+  await screenshot(page, 'escritorio-combate');
+}));

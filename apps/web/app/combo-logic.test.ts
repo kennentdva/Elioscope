@@ -29,6 +29,11 @@ test('fighters for combos: the player first, never enemies; spells by use, summo
   const spells = seenSpells(fights, 'Pruebo');
   assert.deepEqual(spells.map(spell => [spell.name, spell.casts]), [['Flecha', 2], ['Lluvia', 1]]);
   assert.equal(spells[0].icon, 'https://cdn.test/Flecha.png');
+  assert.equal(spells[0].description, null, 'no text sent: none invented');
+  const pruebo = fighter('Pruebo', true, [['Flecha']]);
+  Object.assign(pruebo.turns[0].spells[0], { description: 'Inflige daños de fuego.' });
+  const described = [fight(pruebo)];
+  assert.equal(seenSpells(described, 'Pruebo')[0].description, 'Inflige daños de fuego.');
 });
 
 test('usual turn: the order repeated most, only when it happened at least twice', () => {

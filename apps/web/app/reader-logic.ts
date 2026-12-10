@@ -94,6 +94,58 @@ const rarityWords: Record<string, number> = {
   comun: 0, inusual: 1, raro: 2, mitico: 3, legendario: 4, reliquia: 5, recuerdo: 6, epico: 7,
 };
 
+/** Edit distance, giving up past `limit` (names are compared against the whole catalog). */
+function editDistance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      best = Math.min(best, current[j]);
+    }
+    if (best > limit) return limit + 1;
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/**
+ * The rarity tag as read. The OCR reads bits of the tag's frame as letters («[Épicg:»,
+ * «{Épic@»): only the letters count, and the word may carry one wrong or extra letter.
+ */
+function rarityOf(text: string): number | undefined {
+  const word = fold(text).replace(/[^a-z]/g, '');
+  if (rarityWords[word] !== undefined) return rarityWords[word];
+  for (const [name, quality] of Object.entries(rarityWords)) {
+    if (word.length > name.length + 2 || word.length < name.length - 1) continue;
+    if (word.startsWith(name.slice(0, Math.max(4, name.length - 1))) || editDistance(word, name, 1) <= 1) return quality;
+  }
+  return undefined;
+}
+
+const nameKey = (text: string) => fold(text).replace(/[^a-z0-9ñ' ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Items with this name. The game's small font makes the OCR swap a letter («Capa de Neti» for
+ * «Capa de Nefi»): long names may differ by one letter, or two from 16 letters on.
+ */
+function knownName(text: string, byName: Map<string, KnownItem[]>): KnownItem[] | undefined {
+  const key = nameKey(text);
+  if (key.length < 3) return undefined;
+  const exact = byName.get(key);
+  if (exact) return exact;
+  const limit = key.length >= 16 ? 2 : key.length >= 7 ? 1 : 0;
+  if (!limit) return undefined;
+  let best: { distance: number; items: KnownItem[] } | undefined;
+  for (const [name, items] of byName) {
+    const distance = editDistance(key, name, limit);
+    if (distance <= limit && (!best || distance < best.distance)) best = { distance, items };
+  }
+  return best?.items;
+}
+
 /**
  * Finds an item box: a known item name under a rarity word. Orange lines are its shards,
  * `sockets` the colours the reader saw next to the icon. `valueOf(shard, level, slot)` gives a
@@ -108,24 +160,29 @@ export function findItemBox(
 ): ReadItem | null {
   const byName = new Map<string, KnownItem[]>();
   for (const item of items) {
-    const key = fold(item.name);
+    const key = nameKey(item.name);
     byName.set(key, [...(byName.get(key) ?? []), item]);
   }
   const sorted = [...lines].sort((a, b) => a.y - b.y);
-  for (const [index, line] of sorted.entries()) {
-    const candidates = byName.get(fold(line.text));
-    if (!candidates) continue;
+  for (const [index, tag] of sorted.entries()) {
     // The rarity tag sits right above the name; without it this is not an item box.
-    const above = sorted.slice(Math.max(0, index - 3), index).reverse()
-      .find(other => Math.abs(other.x - line.x) < 40 && line.y - other.y < 60 && rarityWords[fold(other.text)] !== undefined);
-    if (!above) continue;
-    const quality = rarityWords[fold(above.text)];
+    const quality = rarityOf(tag.text);
+    if (quality === undefined) continue;
+    const first = sorted.slice(index + 1, index + 4).find(other => Math.abs(other.x - tag.x) < 40 && other.y - tag.y < 60);
+    if (!first) continue;
+    // Long names wrap onto a second line («Hombreras de Riktus» / «enmascarado»).
+    const second = sorted.slice(sorted.indexOf(first) + 1, sorted.indexOf(first) + 3)
+      .find(other => Math.abs(other.x - first.x) < 30 && other.y - first.y < first.h * 2.2 && other.y > first.y);
+    const named = (second && knownName(`${first.text} ${second.text}`, byName)) ? { candidates: knownName(`${first.text} ${second.text}`, byName)!, line: second }
+      : knownName(first.text, byName) ? { candidates: knownName(first.text, byName)!, line: first } : null;
+    if (!named) continue;
+    const { candidates, line } = named;
     // The box is the column under the name and ends where the column breaks: text further
     // down (chat, inventory, another window) is not part of this piece.
     const box: ReadLine[] = [];
     let bottom = line.y + line.h;
     const lineHeight = Math.max(10, line.h * 0.8);
-    for (const other of sorted.filter(entry => entry.y > line.y && entry.x >= line.x - 20 && entry.x <= line.x + 320)) {
+    for (const other of sorted.filter(entry => entry.y > line.y && entry.x >= first.x - 20 && entry.x <= first.x + 320)) {
       // Under the name the game draws the icon and the sockets: the first gap can be large.
       if (other.y - bottom > (box.length ? lineHeight * 6 : 140)) break;
       box.push(other);
@@ -168,7 +225,7 @@ export function findItemBox(
  * not recognised. Most reads are the mouse resting on the map: those must stay silent.
  */
 export function looksLikeItemBox(lines: ReadLine[]): boolean {
-  return lines.some(line => rarityWords[fold(line.text)] !== undefined);
+  return lines.some(line => rarityOf(line.text) !== undefined);
 }
 
 export type ReaderMiss = { at: number; lines: string[]; sockets: number[] };

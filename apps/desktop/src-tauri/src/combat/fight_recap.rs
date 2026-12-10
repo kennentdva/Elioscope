@@ -1467,6 +1467,7 @@ fn serialize_fight(
             "name": s,
             "level": level,
             "source": source,
+            "description": icons.state_description(s),
             // Game state icon, else a spell with that name, else the passive or
             // spell that applied it (from the line, or learned from earlier fights).
             "icon": icons.state_icon_url(s, local_base)

@@ -292,6 +292,9 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .card .st-line { margin-top: 1px; }
 
   /* Active states (log): the ally in turn and the foes */
+  /* Wakfu stopped writing wakfu.log (failed rotation): the numbers below are incomplete. */
+  .stall { width: var(--panel-w); padding: 4px 8px; border-radius: 6px; background: rgba(150, 30, 20, .88); color: #ffe2dc; font-size: 11px; line-height: 1.3; }
+  .stall[hidden] { display: none; }
   .states { display: flex; flex-direction: column; gap: 3px; width: var(--panel-w); opacity: var(--hud-opacity); }
   .states[hidden] { display: none; }
   .st-line { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
@@ -584,6 +587,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
         <span id="prev-chip" class="prev">Ant. <b id="val-prev">0</b></span>
       </span>
   <div id="card" class="card" hidden></div>
+  <div id="stall" class="stall" hidden>Wakfu dejó de escribir su registro: sin turnos ni aliados. Reinicia Wakfu fuera de combate.</div>
   <div id="states" class="states" hidden></div>
   <div id="plan" class="plan-strip" hidden aria-live="polite"></div>
   <div id="combo" class="combo-strip" hidden></div>
@@ -817,7 +821,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     } else {
       lastToastText = null;
     }
-    const farmMode = Boolean(isIngame && farm && !liveFight);
+    // A turn going on is a fight even before the fight record says live (Elioscope opened mid-fight).
+    const farmMode = Boolean(isIngame && farm && !liveFight && !(latestSnapshot && latestSnapshot.turnActive));
     document.body.classList.toggle('farm-mode', farmMode);
     farmEl.hidden = !farmMode;
     if (farmMode) renderFarm(farm);
@@ -865,6 +870,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const activeName = (latestSnapshot && latestSnapshot.turnOwner) || (sorted[0] && sorted[0].name) || null;
     const activeFighter = fighters.find((f) => f.name === activeName) || sorted[0] || null;
     const turnActive = Boolean(latestSnapshot && latestSnapshot.turnActive);
+    document.getElementById('stall').hidden = !(latestSnapshot && latestSnapshot.logStalled);
 
     // K1 counter (coherent with Turn vs Fight mode, never dropping to ugly 0 during mob turn)
     const attributed = !fight
@@ -1147,7 +1153,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const stateChip = (st) => {
       const chip = document.createElement('span');
       chip.className = 'st-chip';
-      chip.title = st.name + ' · nivel ' + st.level + (st.source ? ' · ' + st.source : '');
+      // The game's own explanation of the state, when the install has one (title is plain text).
+      chip.title = st.name + ' · nivel ' + st.level + (st.source ? ' · ' + st.source : '') + (st.description ? '\n' + st.description : '');
       if (st.icon) {
         const img = document.createElement('img');
         img.src = st.icon;

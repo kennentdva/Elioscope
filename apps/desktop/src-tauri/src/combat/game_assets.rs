@@ -34,6 +34,8 @@ pub struct GameAssets {
     monster_pictures: HashMap<u32, u64>,
     /// Normalized state name (any game language) → state id that has an icon.
     state_icons: HashMap<String, u32>,
+    /// Normalized state name → what the game says it does (`state_descriptions`).
+    state_descriptions: HashMap<String, String>,
 }
 
 impl GameAssets {
@@ -46,12 +48,21 @@ impl GameAssets {
             let Ok(names) = zip_entries(&npcs).map(|e| e.into_iter().map(|e| e.name)) else {
                 continue;
             };
-            let state_icons = if gui.is_file() { load_state_icons(&contents, &gui) } else { HashMap::new() };
+            // The log names states in the game's language: every language's texts, read once.
+            let texts: Vec<String> = ["es", "fr", "en", "pt"].iter().filter_map(|lang| game_texts(&contents, lang)).collect();
+            let state_icons = if gui.is_file() { load_state_icons(&gui, &texts) } else { HashMap::new() };
+            let mut descriptions = HashMap::new();
+            for text in &texts {
+                for (name, description) in state_descriptions(text) {
+                    descriptions.entry(name).or_insert(description);
+                }
+            }
             return Self {
                 install: Some(install.clone()),
                 gui_jar: gui.is_file().then_some(gui),
                 monster_pictures: monster_picture_ids(names),
                 state_icons,
+                state_descriptions: descriptions,
             };
         }
         Self::default()
@@ -78,6 +89,11 @@ impl GameAssets {
     /// State id with an icon for a state name from the log, in any game language.
     pub fn state_icon_id(&self, name: &str) -> Option<u32> {
         self.state_icons.get(&normalize_state(name)).copied()
+    }
+
+    /// What a state from the log does, in the game's own words.
+    pub fn state_description(&self, name: &str) -> Option<&str> {
+        self.state_descriptions.get(&normalize_state(name)).map(String::as_str)
     }
 
     /// PNG of a state icon, from the cache or extracted from the game.
@@ -186,9 +202,13 @@ fn normalize_state(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
-/// Java `.properties` text: Latin-1 bytes with `\uXXXX` escapes.
+/// Java `.properties` text with `\uXXXX` escapes. Current game files are UTF-8; older ones were
+/// Latin-1, read as such when the bytes aren't valid UTF-8.
 fn decode_properties(bytes: &[u8]) -> String {
-    let latin: String = bytes.iter().map(|&b| b as char).collect();
+    let latin: String = match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    };
     if !latin.contains("\\u") {
         return latin;
     }
@@ -211,21 +231,139 @@ fn decode_properties(bytes: &[u8]) -> String {
 }
 
 /// State names of every installed language whose id has an icon in `gui.jar`.
-fn load_state_icons(contents: &Path, gui: &Path) -> HashMap<String, u32> {
+/// The game's texts in one language (`contents/i18n/i18n_<lang>.jar`), decoded.
+fn game_texts(contents: &Path, lang: &str) -> Option<String> {
+    let jar = contents.join("i18n").join(format!("i18n_{lang}.jar"));
+    let entries = zip_entries(&jar).ok()?;
+    let file = format!("texts_{lang}.properties");
+    let entry = entries.iter().find(|e| e.name == file)?;
+    read_entry(&jar, entry).ok().map(|bytes| decode_properties(&bytes))
+}
+
+/// Guía › Misiones gets its quests from the Wakfu Wiki in English; the player's install has the
+/// game's own texts in the app's language. Each map goes English name (lowercase) → name in `lang`,
+/// matched by text type and id. Read at use, never copied into Elioscope.
+#[derive(Default, serde::Serialize)]
+pub struct QuestTexts {
+    /// `content.62.<quest id>`.
+    pub quests: HashMap<String, String>,
+    /// Rewards: items (15) first, then creatures (7, pets) and titles (34).
+    pub rewards: HashMap<String, String>,
+    /// Emotes (80), as in «Emote Bow».
+    pub emotes: HashMap<String, String>,
+}
+
+pub fn quest_texts(install: &Path, lang: &str) -> QuestTexts {
+    let contents = install.join("contents");
+    let (Some(en), Some(target)) = (game_texts(&contents, "en"), game_texts(&contents, lang)) else {
+        return QuestTexts::default();
+    };
+    let mut rewards = name_map(&en, &target, 15);
+    for kind in [7, 34] {
+        for (name, local) in name_map(&en, &target, kind) {
+            rewards.entry(name).or_insert(local);
+        }
+    }
+    QuestTexts { quests: name_map(&en, &target, 62), rewards, emotes: name_map(&en, &target, 80) }
+}
+
+/// `content.<kind>.<id>=Name` in both languages, joined by id. Gendered names
+/// (`{[1*]?a:o}` templates) are left out: they don't read as one name.
+fn name_map(en: &str, target: &str, kind: u32) -> HashMap<String, String> {
+    let prefix = format!("content.{kind}.");
+    let names = |text: &str| -> HashMap<String, String> {
+        text.lines()
+            .filter_map(|line| line.strip_prefix(prefix.as_str())?.split_once('='))
+            .map(|(id, name)| (id.to_string(), name.trim().replace('\\', "")))
+            .filter(|(_, name)| !name.is_empty() && !name.contains("{["))
+            .collect()
+    };
+    let target = names(target);
+    let mut map = HashMap::new();
+    for (id, name) in names(en) {
+        if let Some(local) = target.get(&id) {
+            // Several ids can share an English name: keep the lowest id's, the same every time.
+            map.entry(name.to_lowercase()).and_modify(|kept: &mut (u64, String)| {
+                let id = id.parse().unwrap_or(u64::MAX);
+                if id < kept.0 { *kept = (id, local.clone()); }
+            }).or_insert((id.parse().unwrap_or(u64::MAX), local.clone()));
+        }
+    }
+    map.into_iter().map(|(name, (_, local))| (name, local)).collect()
+}
+
+fn load_state_icons(gui: &Path, texts: &[String]) -> HashMap<String, u32> {
     let Ok(entries) = zip_entries(gui) else { return HashMap::new() };
     let with_icon: std::collections::HashSet<u32> = entries
         .iter()
         .filter_map(|e| e.name.strip_prefix("icons/states/")?.strip_suffix(".tga")?.parse().ok())
         .collect();
     let mut map = HashMap::new();
-    for lang in ["es", "fr", "en", "pt"] {
-        let jar = contents.join("i18n").join(format!("i18n_{lang}.jar"));
-        let Ok(entries) = zip_entries(&jar) else { continue };
-        let file = format!("texts_{lang}.properties");
-        let Some(entry) = entries.iter().find(|e| e.name == file) else { continue };
-        let Ok(bytes) = read_entry(&jar, entry) else { continue };
-        for (name, id) in state_names(&decode_properties(&bytes), &with_icon) {
+    for text in texts {
+        for (name, id) in state_names(text, &with_icon) {
             map.entry(name).or_insert(id);
+        }
+    }
+    map
+}
+
+/// State name → its explanation. A state's own text (`content.9.<id>`, lowest id) comes first;
+/// most class states have none, but they share their name with the passive or spell that gives
+/// them (Huidizo, Maestro Tymador…), so that one's text (`content.4.<id>`) is used, the highest
+/// id as reworked spells keep the old one too. Markup goes; texts with the game's number or
+/// gender placeholders (`[#1]`, `{[…]}`) are left out, as they don't read without the game.
+fn state_descriptions(text: &str) -> HashMap<String, String> {
+    let mut kinds: HashMap<&str, Vec<(i64, &str)>> = HashMap::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("content.") else { continue };
+        let Some((kind, rest)) = rest.split_once('.') else { continue };
+        if !matches!(kind, "3" | "4" | "8" | "9") {
+            continue;
+        }
+        let Some((id, value)) = rest.split_once('=') else { continue };
+        let Ok(id) = id.parse::<i64>() else { continue };
+        kinds.entry(kind).or_default().push((id, value));
+    }
+    let by_id = |kind: &str| -> HashMap<i64, &str> { kinds.get(kind).map(|v| v.iter().copied().collect()).unwrap_or_default() };
+    let (spell_text, state_text) = (by_id("4"), by_id("9"));
+    let readable = |raw: &str| -> Option<String> {
+        let mut out = String::with_capacity(raw.len());
+        let mut in_tag = false;
+        for c in raw.replace("\\n", " ").chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!out.is_empty() && !out.contains("[#") && !out.contains("{[") && !out.contains('[')).then_some(out)
+    };
+    let mut spells: HashMap<String, (i64, String)> = HashMap::new();
+    for &(id, name) in kinds.get("3").into_iter().flatten() {
+        let Some(description) = spell_text.get(&id).and_then(|raw| readable(raw)) else { continue };
+        let entry = spells.entry(normalize_state(name)).or_insert((id, description.clone()));
+        if id > entry.0 {
+            *entry = (id, description);
+        }
+    }
+    let mut own: HashMap<String, (i64, String)> = HashMap::new();
+    for &(id, name) in kinds.get("8").into_iter().flatten() {
+        let Some(description) = state_text.get(&id).and_then(|raw| readable(raw)) else { continue };
+        let entry = own.entry(normalize_state(name)).or_insert((id, description.clone()));
+        if id < entry.0 {
+            *entry = (id, description);
+        }
+    }
+    let mut map: HashMap<String, String> = HashMap::new();
+    for &(_, name) in kinds.get("8").into_iter().flatten() {
+        let key = normalize_state(name);
+        if map.contains_key(&key) {
+            continue;
+        }
+        if let Some((_, description)) = own.get(&key).or_else(|| spells.get(&key)) {
+            map.insert(key, description.clone());
         }
     }
     map
@@ -410,6 +548,49 @@ mod tests {
         assert_eq!(map.get("baliza afilada"), Some(&8897));
         assert_eq!(map.get("escaldado"), None, "no icon file for 752");
         assert_eq!(decode_properties(b"Jalat\\u00f3 y Jalat\xf3n"), "Jalató y Jalatón");
+    }
+
+    #[test]
+    fn states_are_explained_by_their_own_text_or_by_the_newest_spell_of_the_same_name() {
+        let text = [
+            "content.8.752=Escaldado", "content.9.752=Los daños <b>indirectos</b> son mayores.",
+            "content.8.3830=Huidizo", "content.3.2334=Huidizo", "content.4.2334=Empuja a los objetivos.",
+            "content.8.3828=Maestro Tymador", "content.3.2335=Maestro Tymador", "content.4.2335=Versión vieja.",
+            "content.3.7091=Maestro Tymador", "content.4.7091=Acumula el estado al principio del turno.",
+            "content.8.10=Armado", "content.9.10=[#1]% de armadura",
+            "content.8.11=Solo", "content.3.11=Otro", "content.4.11=Texto de otro hechizo.",
+        ]
+        .join("\n");
+        let map = state_descriptions(&text);
+        assert_eq!(map.get("escaldado").map(String::as_str), Some("Los daños indirectos son mayores."));
+        assert_eq!(map.get("huidizo").map(String::as_str), Some("Empuja a los objetivos."));
+        assert_eq!(map.get("maestro tymador").map(String::as_str), Some("Acumula el estado al principio del turno."), "the reworked spell");
+        assert_eq!(map.get("armado"), None, "placeholders don't read without the game");
+        assert_eq!(map.get("solo"), None, "no state text and no spell of that name");
+    }
+
+    #[test]
+    fn utf8_game_texts_keep_their_accents() {
+        // Current i18n jars are UTF-8: read as Latin-1, «Débil» became «DÃ©bil» and lost its icon.
+        assert_eq!(decode_properties("content.8.1=Punto Débil".as_bytes()), "content.8.1=Punto Débil");
+    }
+
+    #[test]
+    fn quest_names_go_from_english_to_the_app_language_by_quest_id() {
+        let en = "content.62.238=Pokemob: Discovering Gobballs\ncontent.62.9=Etnop's Challenge\ncontent.62.5=Only English\ncontent.63.9=Description";
+        let es = "content.62.238=Pokemob: Descubrimiento de los jalatós\ncontent.62.9=El reto de Etnop\ncontent.63.9=Descripción";
+        let map = name_map(en, es, 62);
+        assert_eq!(map.get("etnop's challenge").map(String::as_str), Some("El reto de Etnop"));
+        assert_eq!(map.get("pokemob: discovering gobballs").map(String::as_str), Some("Pokemob: Descubrimiento de los jalatós"));
+        assert_eq!(map.len(), 2, "no Spanish text, no entry; descriptions aren't names");
+    }
+
+    #[test]
+    fn shared_english_names_keep_the_lowest_id_and_gendered_names_are_skipped() {
+        let en = "content.15.30=Laugh\ncontent.15.8=Laugh\ncontent.34.1={[1*]?Huntress:Hunter}";
+        let es = "content.15.30=Carcajada\ncontent.15.8=Risa\ncontent.34.1={[1*]?Cazadora:Cazador}";
+        assert_eq!(name_map(en, es, 15).get("laugh").map(String::as_str), Some("Risa"));
+        assert!(name_map(en, es, 34).is_empty());
     }
 
     #[test]

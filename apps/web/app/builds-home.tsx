@@ -1,11 +1,11 @@
 'use client';
 
-import { Check, GitCompare, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, GitCompare, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getTauriBridge } from './combat-native';
 import { playRoleIcons, playRoleNames, playRoles, type PlayRole } from './builder-data';
 import { BREED_NAMES, WakfuCharacteristicIcon, WakfuClassPortrait } from './wakfu-icons';
-import { teamNeeds } from './team-comp';
+import { TEAM_MAX, teamCoverage, teamNeeds } from './team-comp';
 import type { Character } from './characters-logic';
 
 export type NewBuild = { title: string; level: number; job: number; roles: PlayRole[]; sex?: 0 | 1; characterId?: string };
@@ -58,6 +58,18 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
   }, [armed]);
   const toggleCompare = (id: string) => setCompare(current => current.includes(id)
     ? current.filter(entry => entry !== id) : [...current, id].slice(-2));
+  // «Grupo»: up to 6 builds played together, kept on this PC.
+  const [team, setTeam] = useState<string[]>([]);
+  useEffect(() => {
+    try { setTeam((JSON.parse(localStorage.getItem('elioscope.team') ?? '[]') as string[]).filter(id => typeof id === 'string')); } catch { /* none */ }
+  }, []);
+  const toggleTeam = (id: string) => setTeam(current => {
+    const next = current.includes(id) ? current.filter(entry => entry !== id) : [...current, id].slice(-TEAM_MAX);
+    try { localStorage.setItem('elioscope.team', JSON.stringify(next)); } catch { /* only this session */ }
+    return next;
+  });
+  const teamBuilds = team.map(id => builds.find(build => build.id === id)).filter((build): build is BuildCard => Boolean(build));
+  const coverage = teamCoverage(teamBuilds);
   const compared = compare.map(id => builds.find(build => build.id === id)).filter((build): build is BuildCard => Boolean(build));
   // Class faces come from the player's own Wakfu install through the desktop app.
   const [portraitBase, setPortraitBase] = useState<string | null>(null);
@@ -112,6 +124,8 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
                 <option value="">Otras builds</option>
                 {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
               </select>}
+              <button type="button" className="chip" aria-pressed={team.includes(build.id)} title={`Grupo: hasta ${TEAM_MAX} builds que jugáis juntos`}
+                aria-label={team.includes(build.id) ? `Sacar ${build.title} del grupo` : `Meter ${build.title} en el grupo`} onClick={() => toggleTeam(build.id)}><Users size={14} /></button>
               <button type="button" className="chip" aria-pressed={compare.includes(build.id)} title="Comparar con otra build"
                 aria-label={`Comparar ${build.title}`} onClick={() => toggleCompare(build.id)}><GitCompare size={14} /></button>
               {([0, 1] as const).map(sex => <button key={sex} type="button" className="chip" aria-pressed={build.sex === sex} disabled={disabled}
@@ -142,6 +156,27 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
           <input type="search" aria-label="Buscar build" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
       </header>
+      {teamBuilds.length > 0 && (
+        <section className="team-coverage" aria-label="Grupo">
+          <h3><Users size={15} aria-hidden="true" /> Grupo · {teamBuilds.length}/{TEAM_MAX}
+            <span className="team-faces">{teamBuilds.map(build => build.job
+              ? <WakfuClassPortrait key={build.id} breedId={build.job} sex={build.sex ?? 0} base={portraitBase} size={26} />
+              : <span key={build.id} className="build-card-noclass">?</span>)}</span>
+          </h3>
+          <ul>
+            {coverage.roles.map(role => (
+              <li key={role.role} data-missing={!role.by.length || undefined}>
+                <b>{role.role}</b>
+                {role.by.length ? <span>{role.by.join(', ')}</span> : (
+                  <span>Falta · {role.classes.map(id => <WakfuClassPortrait key={id} breedId={id} base={portraitBase} size={20} />)} {role.classes.map(id => BREED_NAMES[id]).join(' o ')}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {!coverage.missing.length && <p className="sheet-note">El grupo cubre todos los roles.</p>}
+        </section>
+      )}
+      {teamBuilds.length === 0 && builds.length > 1 && <p className="sheet-note">Marca con <Users size={13} aria-hidden="true" /> las builds que jugáis juntos (hasta {TEAM_MAX}) para ver qué roles cubre el grupo.</p>}
       {compared.length === 2 && <BuildCompare a={compared[0]} b={compared[1]} onClose={() => setCompare([])} />}
       {compared.length === 1 && <p className="sheet-note">Elige otra build con <GitCompare size={13} aria-hidden="true" /> para compararlas.</p>}
       {groups.map(group => (

@@ -2415,3 +2415,59 @@ button.jw-slot { cursor: pointer; }
 .combo-new-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .combo-new-form input { min-width: 220px; }
 .combo-hint { margin: 0; color: var(--muted); font-size: .8rem; }
+
+/* Crash screen (app/error.tsx): what broke, with a way back. */
+.app-error { max-width: 720px; margin: 10vh auto; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+.app-error h1 { margin: 0 0 8px; font-size: 1.3rem; }
+.app-error pre { max-height: 40vh; overflow: auto; padding: 10px; border-radius: 8px; background: rgba(0, 0, 0, .35); white-space: pre-wrap; font-size: .78rem; }
+.app-error div { display: flex; gap: 8px; }
+
+/* Guía › Misiones de Wakfu: quests of the level band, by questline, on the book's paper. */
+.quest-guide { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; color: var(--ink-strong); }
+.quest-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.quest-search { flex: 1 1 240px; }
+.quest-search input { width: 100%; }
+.quest-types { display: flex; flex-wrap: wrap; gap: 3px; }
+.quest-types button { padding: 3px 9px; border: 1px solid rgba(106, 86, 56, .35); border-radius: 999px; background: transparent; color: var(--ink-soft); font: 600 .76rem var(--body); cursor: pointer; }
+.quest-types button[aria-pressed='true'] { background: rgba(106, 86, 56, .85); border-color: rgba(106, 86, 56, .85); color: #fff3cf; }
+.quest-guide .check { color: var(--ink-strong); font: 500 .8rem var(--body); }
+.quest-summary { margin: 0; font: .86rem var(--body); }
+.quest-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 8px; padding-right: 4px; }
+.quest-arc { border: 1px solid rgba(106, 86, 56, .28); border-radius: 8px; background: rgba(255, 248, 225, .5); }
+.quest-arc header { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid rgba(106, 86, 56, .2); }
+.quest-arc h4 { margin: 0; font: 700 .9rem var(--title); color: #6b3f14; }
+.quest-arc header small { flex: 1; color: var(--ink-soft); font-size: .76rem; }
+.quest-wiki { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border: 1px solid rgba(106, 86, 56, .35); border-radius: 6px; background: transparent; color: var(--ink-soft); font: 600 .74rem var(--body); cursor: pointer; }
+.quest-arc ol { list-style: none; margin: 0; padding: 4px 6px; display: grid; gap: 2px; }
+.quest-arc li { display: grid; grid-template-columns: 20px 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 5px; font-size: .84rem; }
+.quest-arc li:hover { background: rgba(255, 248, 225, .8); }
+.quest-arc li.done { opacity: .55; }
+.quest-arc li.done .quest-name { text-decoration: line-through; }
+.quest-check { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 1.5px solid rgba(106, 86, 56, .6); border-radius: 4px; background: rgba(255, 255, 255, .5); color: #2f6b2a; cursor: pointer; }
+.quest-level { font: 700 .78rem var(--mono, monospace); color: var(--ink-soft); text-align: right; }
+.quest-name { min-width: 0; font-weight: 600; }
+.quest-name small { margin-left: 6px; font-weight: 500; color: var(--ink-soft); font-size: .72rem; }
+.quest-reward { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; text-align: right; }
+.quest-reward b { font: 700 .78rem var(--mono, monospace); color: #5a2c0c; }
+.quest-reward small { flex-basis: 100%; color: var(--ink-soft); font-size: .72rem; }
+.quest-empty { color: var(--ink-soft); font-style: italic; }
+.quest-credit { margin: 0; color: var(--ink-soft); font: italic .74rem var(--title); }
+
+/* Comparar equipo: the 0–100 score against the forge's proposal and the empty core slots. */
+.gear-audit { display: grid; gap: 4px; margin-bottom: 10px; }
+.gear-audit p { margin: 0; }
+.gear-audit-score { display: flex; align-items: baseline; gap: 8px; }
+.gear-audit-score b { font: 700 1.5rem var(--title); color: var(--gold, #e8c46a); }
+.gear-audit-score[data-level='low'] b { color: #e8825a; }
+.gear-audit-score[data-level='top'] b { color: #8fd07a; }
+.gear-audit-empty { color: var(--muted, #a9a39a); font-size: .86rem; }
+
+/* Builds › Grupo: who covers each role in the chosen group, and what's missing. */
+.team-coverage { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 10px; background: rgba(255, 255, 255, .03); }
+.team-coverage h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font: 700 .95rem var(--title); }
+.team-faces { display: inline-flex; gap: 3px; margin-left: 6px; }
+.team-coverage ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 14px; }
+.team-coverage li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .03); font-size: .84rem; }
+.team-coverage li b { font-size: .8rem; letter-spacing: .02em; }
+.team-coverage li span { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.team-coverage li[data-missing] { color: #e8a06a; }

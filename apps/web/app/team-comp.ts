@@ -57,3 +57,24 @@ export function usualClasses(journal: readonly DungeonEntry[], breedOfKey: (key:
   }
   return [...count].filter(([, fights]) => fights >= 2).sort((a, b) => b[1] - a[1]).map(([breed]) => breed);
 }
+
+export const TEAM_MAX = 6;
+export type TeamRole = { role: string; by: string[]; classes: number[] };
+
+/**
+ * A group of up to 6 builds: who covers each role (tank, healing, damage, support, placement) and
+ * the classes that would fill the empty ones, skipping classes already in the group.
+ */
+export function teamCoverage(members: readonly { title: string; roles?: readonly PlayRole[]; job?: number }[]): { roles: TeamRole[]; missing: TeamRole[] } {
+  const group = members.slice(0, TEAM_MAX);
+  const inGroup = new Set(group.map(member => member.job).filter((job): job is number => job !== undefined));
+  const covers = (role: keyof typeof classesForRole, roles: readonly PlayRole[]) =>
+    role === 'damage' ? roles.includes('dmg_melee') || roles.includes('dmg_distance') : roles.includes(role);
+  const order: (keyof typeof classesForRole)[] = ['tank', 'heal', 'damage', 'support', 'placement'];
+  const roles = order.map(role => ({
+    role: roleNames[role],
+    by: group.filter(member => covers(role, member.roles ?? [])).map(member => member.title),
+    classes: classesForRole[role].filter(id => !inGroup.has(id)).slice(0, 2),
+  }));
+  return { roles, missing: roles.filter(role => !role.by.length) };
+}

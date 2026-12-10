@@ -29,7 +29,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob: https://static.ankama.com https://vertylo.github.io http://127.0.0.1:*",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://ndqaptldjharlkybiidu.supabase.co https://vertylo.github.io http://127.0.0.1:*",
+        "connect-src": "'self' ipc: http://ipc.localhost https://ndqaptldjharlkybiidu.supabase.co https://vertylo.github.io https://wakfu.wiki.gg http://127.0.0.1:*",
         "object-src": "'none'",
         "base-uri": "'none'",
         "frame-ancestors": "'none'",

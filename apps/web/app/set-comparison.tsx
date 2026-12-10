@@ -1,4 +1,5 @@
 import { ArrowLeftRight, X } from 'lucide-react';
+import { auditGear } from './gear-audit-logic';
 import { slotNames, type Stats } from './builder-data';
 import { fmt } from './builder-logic';
 
@@ -23,6 +24,7 @@ export function SetComparison({
   const equippedCount = Object.keys(equipped).length;
   const slots = [...new Set([...Object.keys(equipped).map(Number), ...proposed.keys()])].sort((a, b) => a - b);
   const changed = proposal ? slots.filter(slot => equipped[slot] !== proposed.get(slot)).length : 0;
+  const audit = auditGear(equipped, current, compatible && proposal ? proposal.stats : null);
   return (
     <section className="panel set-comparison" aria-label="Comparar equipo actual y propuesta">
       <div className="section-heading">
@@ -31,6 +33,17 @@ export function SetComparison({
           {(current || proposal) && <p>Base, características y piezas registradas</p>}
         </div>
       </div>
+      {equippedCount > 0 && (audit.score !== null || audit.empty.length > 0) && (
+        <div className="gear-audit" aria-label="Resumen del equipo">
+          {audit.score !== null && (
+            <p className="gear-audit-score" data-level={audit.score >= 95 ? 'top' : audit.score >= 75 ? 'ok' : 'low'}>
+              <b>{audit.score} %</b>
+              <span>{audit.score >= 95 ? 'Tu equipo ya rinde como la propuesta.' : `de lo que da la propuesta.${audit.short.length ? ` Falta sobre todo: ${audit.short.map(row => row.label).join(', ')}.` : ''}`}</span>
+            </p>
+          )}
+          {audit.empty.length > 0 && <p className="gear-audit-empty">Huecos vacíos: {audit.empty.join(', ')}.</p>}
+        </div>
+      )}
       {!equippedCount && <p className="callout">Pulsa Equipar en el catálogo para registrar las piezas que ya llevas.</p>}
       {equippedCount > 0 && !current && (
         <p className="callout">Las estadísticas actuales quedan pendientes. Revisa el nivel, las ranuras y que cada pieza tenga una ficha en el catálogo activo.</p>

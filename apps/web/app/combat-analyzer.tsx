@@ -766,7 +766,8 @@ export function CombatAnalyzer({
           </div>
         </header>
 
-        {desktop && nativeState?.session && nativeState.session.lastClock !== null && (
+        {/* Farming is what happens between fights: during one it only pushes the fight down. */}
+        {desktop && nativeState?.session && nativeState.session.lastClock !== null && !nativeState.fights.some(fight => fight.live) && (
           <FarmSessionCard session={nativeState.session} busy={farmBusy} onReset={() => void resetFarm()}
             crafts={harvestCrafts} onOpenRecipes={onOpenRecipes}
             hud={Boolean(settings?.farmHud)} onHud={settings ? on => void updateSettings(on ? { farmHud: true, hudEnabled: true } : { farmHud: false }) : undefined} />

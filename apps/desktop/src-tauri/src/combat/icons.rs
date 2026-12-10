@@ -198,6 +198,11 @@ impl IconCatalog {
         Some(format!("{base}/icons/state/{id}.png"))
     }
 
+    /// What a state does, from the game's texts (`GameAssets::state_description`).
+    pub fn state_description(&self, state_name: &str) -> Option<String> {
+        self.game.read().unwrap_or_else(PoisonError::into_inner).state_description(state_name).map(str::to_string)
+    }
+
     /// Icon of a passive or effect: its spell icon, else its state icon.
     pub fn effect_icon_url(
         &self,

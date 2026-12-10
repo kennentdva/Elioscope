@@ -167,6 +167,7 @@ mod tests {
             recent_casts: VecDeque::new(),
             casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
+            log_stall: LogStall::default(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
             badge_fight: None,
@@ -208,6 +209,7 @@ mod tests {
             recent_casts: VecDeque::new(),
             casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
+            log_stall: LogStall::default(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
             badge_fight: None,
@@ -251,6 +253,7 @@ mod tests {
             recent_casts: VecDeque::new(),
             casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
+            log_stall: LogStall::default(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
             badge_fight: None,
@@ -284,6 +287,7 @@ mod tests {
             recent_casts: VecDeque::new(),
             casts_fight_id: None,
             unmatched_log_messages: VecDeque::new(),
+            log_stall: LogStall::default(),
             paused: false,
             diagnostics: CombatDiagnostics::default(),
             badge_fight: None,
@@ -304,6 +308,28 @@ mod tests {
         assert_eq!(json["hudVisibility"], "visible");
         assert_eq!(json["hiddenOutsideCombat"], 1);
         assert_eq!(json["hiddenForForeground"], 1);
+    }
+
+    #[test]
+    fn a_wakfu_log_that_stops_while_the_chat_keeps_fighting_is_reported() {
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        let mut stall = LogStall::default();
+        stall.note(at(0), 5, true);
+        stall.note(at(100), 3, true);
+        assert!(!stall.stalled(at(100)), "both logs alive");
+        stall.note(at(110), 0, true);
+        stall.note(at(190), 0, true);
+        assert!(!stall.stalled(at(190)), "80 s: a quiet wakfu.log is not proof yet");
+        stall.note(at(205), 0, true);
+        assert!(stall.stalled(at(205)), "95 s of chat combat with no wakfu.log line");
+        assert!(!stall.stalled(at(300)), "no combat for over a minute: nothing to warn about");
+        stall.note(at(301), 2, false);
+        stall.note(at(302), 0, true);
+        assert!(!stall.stalled(at(302)), "wakfu.log is back (Wakfu restarted)");
+        let mut quiet = LogStall::default();
+        quiet.note(at(0), 0, false);
+        assert!(!quiet.stalled(at(500)), "outside combat the chat says nothing about fights");
     }
 
     #[test]
@@ -372,8 +398,42 @@ impl CombatDiagnostics {
     }
 }
 
+/// Wakfu writes two logs: `wakfu.log` (fight start, who is an ally, turns: `[_FL_]`) and
+/// `wakfu_chat.log` (casts and damage). If its ~1 MB rotation fails (e.g. another program had the
+/// file open at that second), Wakfu stops writing `wakfu.log` until restarted, while the chat goes
+/// on: damage still counts but turns, allies and fight boundaries are lost. Seen on 2026-12-09.
+/// Stalled = combat keeps arriving by the chat for `LOG_STALL_AFTER` with no `wakfu.log` line.
+#[derive(Default)]
+struct LogStall {
+    /// First chat combat line since the last `wakfu.log` line.
+    chat_since_technical: Option<Instant>,
+    last_chat_combat: Option<Instant>,
+}
+
+const LOG_STALL_AFTER: Duration = Duration::from_secs(90);
+
+impl LogStall {
+    fn note(&mut self, now: Instant, technical_lines: usize, chat_combat: bool) {
+        if chat_combat {
+            self.last_chat_combat = Some(now);
+        }
+        // A poll with wakfu.log lines proves it alive, whatever the chat brought along.
+        if technical_lines > 0 {
+            self.chat_since_technical = None;
+        } else if chat_combat {
+            self.chat_since_technical.get_or_insert(now);
+        }
+    }
+
+    fn stalled(&self, now: Instant) -> bool {
+        let fighting = self.last_chat_combat.is_some_and(|at| now.duration_since(at) < Duration::from_secs(60));
+        fighting && self.chat_since_technical.is_some_and(|since| now.duration_since(since) >= LOG_STALL_AFTER)
+    }
+}
+
 struct Core {
     tracker: TurnTracker,
+    log_stall: LogStall,
     saved: SavedFights,
     settings: SettingsStore,
     watcher: SourceWatcher,
@@ -491,6 +551,12 @@ impl Core {
                     .to_string(),
             );
         }
+        if self.log_stall.stalled(now) {
+            warnings.push(
+                "Wakfu dejó de escribir wakfu.log (falló al cortar el registro): llega el daño por el chat, pero no los turnos ni quién es aliado. Cierra y abre Wakfu fuera de combate; Elioscope lo seguirá solo."
+                    .to_string(),
+            );
+        }
         if let Some(secs) = report.active_last_write_secs_ago.filter(|secs| *secs >= 300) {
             warnings.push(format!(
                 "Sin líneas nuevas desde hace {} min. Comprueba que Wakfu sigue abierto.",
@@ -588,6 +654,7 @@ impl CombatState {
                 recent_casts: VecDeque::new(),
             casts_fight_id: None,
                 unmatched_log_messages: VecDeque::new(),
+                log_stall: LogStall::default(),
                 paused: false,
                 diagnostics: CombatDiagnostics::default(),
                 badge_fight: None,
@@ -857,6 +924,7 @@ impl CombatState {
         };
         let casts: Vec<Value> = core.recent_casts.iter().cloned().collect();
         let reader = core.reader_json(Instant::now());
+        let core_stalled = core.log_stall.stalled(Instant::now());
         drop(core);
         let card = self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let toast = self.toast_json();
@@ -872,6 +940,7 @@ impl CombatState {
             "turnActive": turn_active,
             "recentCasts": casts,
             "reader": { "status": reader["status"], "message": reader["message"] },
+            "logStalled": core_stalled,
             "enemyCard": card,
             "farm": farm,
             "toast": toast,
@@ -1100,6 +1169,8 @@ impl CombatState {
                             }
                         }
                         let (technical, chat) = (polled.technical, polled.chat);
+                        let chat_combat = chat.iter().any(|line| elioscope_core::log_parser::is_combat_log_line(line));
+                        core.log_stall.note(now, technical.len(), chat_combat);
                         core.diagnostics.technical_lines += technical.len() as u64;
                         core.diagnostics.chat_lines += chat.len() as u64;
                         let lines =
@@ -1517,6 +1588,14 @@ pub async fn combat_download_icon_pack(
 
 /// Where the web can load class faces from the player's own Wakfu install
 /// (`<base>/icons/portrait/<breed × 10 + sex>.png`), or None without an install.
+/// Quest, reward and emote names of the player's Wakfu install, English (lowercase) → Spanish,
+/// for Guía › Misiones. Empty without an install. Async: reading the texts takes a moment.
+#[tauri::command]
+pub async fn game_quest_texts(state: State<'_, CombatState>) -> Result<game_assets::QuestTexts, String> {
+    let Some(install) = state.icons.game_install() else { return Ok(Default::default()) };
+    Ok(tauri::async_runtime::spawn_blocking(move || game_assets::quest_texts(&install, "es")).await.unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn combat_portrait_base(state: State<'_, CombatState>) -> Option<String> {
     state.icons.has_portraits().then(|| state.local_base()).flatten()

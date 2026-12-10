@@ -6,6 +6,7 @@ import { MobBuddy, usePortraitBase } from './wakfu-skin';
 import type { Character } from './characters-logic';
 import { CharacterFace } from './characters-panel';
 import { DungeonGuide } from './dungeon-guide';
+import { QuestGuide } from './quests';
 import { BuildOrigins, type OriginContext } from './item-origin';
 import { loadProfessionsIndex, playRoleNames, type PlayRole, type ProfessionsIndex } from './builder-data';
 import { guideSteps, outgrownPieces, type GuideInput, type GuideStep } from './guide-logic';
@@ -111,15 +112,18 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
     )}
     <section className="wk-book" aria-labelledby="guide-title">
       <BookCorners />
-      {chapter === 3 ? (
-        <div className="wk-page wk-page-wide" key="dungeons">
-          <p className="wk-chapter">Capítulo 4 de {chapters.length} · Mazmorras</p>
-          <DungeonGuide recent={recentDungeon} fight={fightFoes} journal={journal} />
-          <button type="button" className="wk-turn wk-turn-prev" onClick={() => turn(-1)} aria-label={`Página anterior: ${chapters[2]}`}>
-            <ChevronLeft size={16} aria-hidden="true" /> {chapters[2]}
+      {chapter >= 3 ? (
+        // Whole-book chapters: their lists need the width of both pages.
+        <div className="wk-page wk-page-wide" key={chapters[chapter]}>
+          <p className="wk-chapter">Capítulo {chapter + 1} de {chapters.length} · {chapters[chapter]}</p>
+          {chapter === 3
+            ? <DungeonGuide recent={recentDungeon} fight={fightFoes} journal={journal} />
+            : <QuestGuide level={input.level} characterId={activeCharacterId} />}
+          <button type="button" className="wk-turn wk-turn-prev" onClick={() => turn(-1)} aria-label={`Página anterior: ${chapters[chapter - 1]}`}>
+            <ChevronLeft size={16} aria-hidden="true" /> {chapters[chapter - 1]}
           </button>
-          <button type="button" className="wk-turn wk-turn-next" onClick={() => turn(1)} aria-label={`Página siguiente: ${chapters[0]}`}>
-            {chapters[0]} <ChevronRight size={16} aria-hidden="true" />
+          <button type="button" className="wk-turn wk-turn-next" onClick={() => turn(1)} aria-label={`Página siguiente: ${chapters[(chapter + 1) % chapters.length]}`}>
+            {chapters[(chapter + 1) % chapters.length]} <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       ) : <>
@@ -228,7 +232,7 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
   );
 }
 
-const chapters = ['Misiones', 'Tu equipo', 'Oficios', 'Mazmorras'] as const;
+const chapters = ['Qué hago', 'Tu equipo', 'Oficios', 'Mazmorras', 'Misiones de Wakfu'] as const;
 
 const questGroupLabel: Record<GuideStep['priority'], string> = { 1: 'Misiones principales', 2: 'Misiones secundarias', 3: 'Cuando tengas tiempo' };
 

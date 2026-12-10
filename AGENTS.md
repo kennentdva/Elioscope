@@ -67,7 +67,8 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | --- | --- |
 | `builder.tsx` | Pantalla principal: pestañas, build activa y conexión con la app de escritorio. |
 | `builder-data.ts`, `builder-logic.ts` | Tipos del espacio de trabajo (`Workspace`, `BuildPlan`) y su normalización. Un campo nuevo de build va en **los dos tipos y en `normalizeBuildPlan`**; si no, se pierde al cambiar de build. |
-| `builds-home.tsx`, `team-comp.ts` | Lista de builds (una fila por build) y compo sugerida. |
+| `builds-home.tsx`, `team-comp.ts` | Lista de builds (una fila por build), compo sugerida y Grupo (hasta 6 builds, `teamCoverage`). |
+| `gear-audit-logic.ts` | Nota 0–100 de «Comparar equipo» frente a la propuesta del armador y huecos vacíos. |
 | `set-forge-*.ts(x)` | Armador: busca el mejor conjunto según los objetivos. |
 | `enchantments-*.ts(x)` | Engarces y esquirlas. Los valores salen de `shardValue`. |
 | `character-sheet*.ts(x)`, `characteristics-*.ts(x)`, `passive-stats.ts` | Ficha del personaje, puntos de características y pasivos que cambian la ficha. |
@@ -82,6 +83,7 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | `rare-piece-logic.ts` | ¿Vale la pena una reliquia o un épico? Compara la ficha con la mejor pieza normal del hueco y avisa de PA/PM que se pierden al equipar. |
 | `dungeon-guide*.ts(x)`, `links.rs` | Guía › Mazmorras y Combate: reconoce la mazmorra por los monstruos y abre su sección de wakfu.guide traducida por Google (`wakfu-guide.translate.goog`) en la ventana `dungeon-guide` (no se puede incrustar: su CSP lo prohíbe). La ventana lleva el marco de libro de `guide-frame.js` (solo estilo; el texto de la página se lee con `textContent`) y su capacidad `capabilities/dungeon-guide.json` solo permite arrastrar, minimizar y cerrar esa ventana: ningún comando de Elioscope. Solo se abren direcciones de esos dos sitios. **No copiar su texto en la app**: es de sus autores, no de Ankama. |
 | `combo-logic.ts`, `combo-editor.tsx` | Combate › Combos: orden de hechizos del turno por personaje, guardado en los ajustes del combate (`combos`, comando `combat_set_combo`). Hasta 4 por personaje, por nombre. El HUD repite `comboProgress` y `pickCombo` en JS (`hud_assets.rs`): cambia los dos a la vez. |
+| `quests-logic.ts`, `quests.tsx` | Guía › Misiones de Wakfu: tabla `Quests` de wakfu.wiki.gg (API Cargo, CC BY-SA 4.0: citar siempre), cargada al usarla y guardada una semana. `connect-src` incluye la wiki. Los nombres en español salen de `i18n_es.jar` del jugador (`content.62.<id>`, cruzado por id con `i18n_en.jar`; recompensas por objetos 15, criaturas 7, títulos 34 y gestos 80; comando `game_quest_texts`), leídos al vuelo y nunca empaquetados. |
 | `dungeon-notes-logic.ts` | «Lo que aprendiste aquí»: notas de una mazmorra sacadas del Diario del jugador, sin inventar nada. |
 | `item-origin*.ts(x)` | De dónde sale cada pieza: quién la tiene, botín (tabla del CDN comunitario, cargada al usarla), Diario, precio y receta. |
 | `launch-settings.tsx` | Botón de arranque y actualizaciones de la barra superior. |
@@ -90,6 +92,7 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 ## 4. Trampas conocidas (no las «arregles» sin entenderlas)
 
 - **Rotación de registros:** Wakfu corta `wakfu.log` cada ~1 MB, a veces en mitad de un combate. Al arrancar con un combate abierto, `seek_to_open_fight` busca su inicio también en `wakfu.log.1`. No la simplifiques para que mire solo un archivo.
+- **Wakfu deja de escribir `wakfu.log` si falla su rotación:** pasó el 2026-12-09 con el archivo abierto por otro programa justo al cortarlo (quedó `.2` sin `.1`). El chat sigue (daño), pero se pierden turnos, aliados y combates; solo vuelve reiniciando Wakfu. `LogStall` (`combat/mod.rs`) lo detecta y avisa en Combate y en el HUD. **Ninguna IA debe abrir el `wakfu.log` vivo** (grep, tail…) con el juego abierto: para saber si hay combate, mira `wakfu_chat.log`.
 - **Tope de la cola (`PENDING_MAX_LINES`, `source.rs`):** solo se aplica a carpetas inactivas. La carpeta activa entrega todo, porque la vuelta atrás a un combate abierto son miles de líneas; con el tope, el combate perdía su inicio.
 - **`START_SLACK` de 2 s** (`source.rs`): Windows redondea la hora de los archivos. Sin ese margen, un registro escrito justo al abrir Elioscope se ignora y una prueba de CI falla de vez en cuando.
 - **Ajustes viejos** (`settings.rs`): `captures_default_applied` activa una sola vez «HUD visible en capturas» en ajustes anteriores a 0.1.15. Los campos nuevos llevan `#[serde(default)]` para que los ajustes viejos sigan cargando.
@@ -106,6 +109,7 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 - **Lector y píxeles:** las comprobaciones de color están en C# dentro de `reader-ocr.ps1`. En PowerShell puro, con `GetPixel`, tardaban segundos por lectura.
 - **Iconos de oficio:** el desktop los recorta del atlas `Craft-Icons-Big.tga` de `gui.jar` del jugador (`job_png`, orden fijo `JOB_ATLAS_ORDER`). Si el atlas cambia de forma no devuelve nada y la web usa la insignia del CDN.
 - **Retratos de clase:** salen de la instalación de Wakfu del jugador (`combat_portrait_base`) y nunca se empaquetan con la app. Sin instalación se usa el emblema del CDN.
+- **Textos del juego** (`game_assets.rs`): `i18n_<lang>.jar` del jugador está hoy en UTF-8 (antes Latin-1; `decode_properties` acepta los dos). Las explicaciones de estado (`state_descriptions`) usan el texto propio del estado o el del hechizo del mismo nombre con el id **más alto** (los hechizos rediseñados conservan el viejo). Se leen al vuelo; nunca se empaquetan.
 - **Iconos de clase y objeto:** vienen del CDN de Ankama con `referrerPolicy="no-referrer"`. Si fallan, se ocultan sin romper la vista.
 - **Mazmorras:** el registro no dice cuándo entras. La prueba fuerte es el cofre del jefe en el botín («Cofre de la Mazmorra X», `dungeon_of_chest`), que da el nombre y marca las salas anteriores seguidas (`claimRoomsForChests`). La insignia de pantalla puede fallar; un «no la vi» nunca borra un «sí».
 - **Lector y catálogo:** el catálogo de objetos se carga al leer si aún no estaba. Antes solo se cargaba con el Constructor abierto y las lecturas de piezas se perdían sin aviso.

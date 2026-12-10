@@ -30,12 +30,14 @@ export function ComboEditor({ fights, combos, onSaved, onStatus }: {
   // The combo being edited, by name; a new one exists only here until its first spell is added.
   const [selected, setSelected] = useState<{ fighter: string; name: string } | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
-  const editing = selected?.fighter === fighter ? selected.name : (mine[0]?.name ?? '');
+  // `fighter` is undefined until an ally is identified: `selected?.fighter === fighter` would then be true with nothing selected.
+  const editing = selected && selected.fighter === fighter ? selected.name : (mine[0]?.name ?? '');
   const isDraft = !mine.some(combo => combo.name === editing) && mine.length > 0;
   const plan = mine.find(combo => combo.name === editing);
   const steps = plan?.steps ?? [];
   const label = editing.trim() || 'Principal';
   // Icon of a spell: seen in the fights, or kept with the combo (old fights may be gone).
+  const describe = (name: string) => spells.find(spell => spell.name === name)?.description ?? null;
   const iconOf = (name: string) => spells.find(spell => spell.name === name)?.icon || plan?.icons[steps.indexOf(name)] || '';
 
   async function save(next: string[]) {
@@ -116,7 +118,7 @@ export function ComboEditor({ fights, combos, onSaved, onStatus }: {
               {steps.map((step, index) => (
                 <li key={`${step}-${index}`}>
                   <span className="combo-tile"><SpellIcon name={step} icon={iconOf(step)} /><b>{index + 1}</b></span>
-                  <span className="combo-name">{step}</span>
+                  <span className="combo-name" title={describe(step) ?? undefined}>{step}</span>
                   <span className="combo-actions">
                     <button type="button" aria-label={`Antes: ${step}`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowLeft size={13} /></button>
                     <button type="button" aria-label={`Después: ${step}`} disabled={index === steps.length - 1} onClick={() => move(index, 1)}><ArrowRight size={13} /></button>
@@ -144,7 +146,7 @@ export function ComboEditor({ fights, combos, onSaved, onStatus }: {
             <div>
               {spells.map(spell => (
                 <button key={spell.name} type="button" disabled={steps.length >= COMBO_MAX_STEPS}
-                  onClick={() => void save([...steps, spell.name])} title={`Añadir ${spell.name} (${spell.casts} veces)`}>
+                  onClick={() => void save([...steps, spell.name])} title={`Añadir ${spell.name} (${spell.casts} veces)${spell.description ? `\n${spell.description}` : ''}`}>
                   <span className="combo-tile"><SpellIcon name={spell.name} icon={spell.icon} /></span>
                   {spell.name}
                 </button>

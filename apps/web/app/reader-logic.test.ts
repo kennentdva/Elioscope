@@ -103,3 +103,26 @@ test('text far below the item box (chat, another window) is not read as part of 
   assert.equal(read?.shardLines.length, 4);
   assert.equal(read?.sockets.length, 4);
 });
+
+// Real OCR of two captures (Windows OCR on the game's small font): the rarity tag read with bits
+// of its frame, «Nefi» read as «Neti», and a long name wrapped onto two lines.
+test('OCR slips: a wrong letter, a noisy rarity tag and a name on two lines still find the piece', () => {
+  const catalog = [
+    { item_id: 10, name: 'Capa de Nefi', level: 155, quality: 7, slot_ids: [6] },
+    { item_id: 11, name: 'Hombreras de Riktus enmascarado', level: 169, quality: 3, slot_ids: [3] },
+    { item_id: 12, name: 'Hombreras de Riktus', level: 50, quality: 2, slot_ids: [3] },
+  ];
+  const cape: ReadLine[] = [
+    line('[Épicg:', 513, 700), line('Capa de Neti', 513, 728), line('[Capa)', 597, 778),
+    line('Precio medio: 47.661 K', 573, 798), line('Niv.', 880, 783), line('155', 880, 800),
+    line('209 PdV', 539, 878), line('65 Dominio crítico', 539, 902),
+  ];
+  assert.equal(findItemBox(cape, [], catalog, shardDefinitions, shardValue)?.itemId, 10);
+  const shoulders: ReadLine[] = [
+    line('Poseídos: 0 g', 924, 410), line('Mítico', 932, 450), line('Hombreras de Riktus', 928, 476),
+    line('enmascarado', 928, 502), line('(Hombreras)', 1012, 552), line('169', 1190, 572), line('171 PdV', 959, 641),
+  ];
+  assert.equal(findItemBox(shoulders, [], catalog, shardDefinitions, shardValue)?.itemId, 11, 'the two lines together, not the shorter name');
+  assert.equal(findItemBox([line('{Épic@', 513, 700), line('Capa de Nada', 513, 728)], [], catalog, shardDefinitions, shardValue), null,
+    'two wrong letters in a short name is another item, not a slip');
+});

@@ -63,9 +63,22 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-in
   @keyframes eli-in { from { opacity: 0; transform: translateY(-8px); } }
   @keyframes eli-page { from { opacity: 0; transform: translateY(10px); } }
 }`;
-  const style = document.createElement('style');
-  style.textContent = css;
-  (document.head || document.documentElement).appendChild(style);
+  // At document start there is no <html> yet: add the style as soon as the page has a root,
+  // and again if the page's own scripts replace <head>.
+  const addStyle = () => {
+    if (document.getElementById('eli-style')) return true;
+    const root = document.head || document.documentElement;
+    if (!root) return false;
+    const style = document.createElement('style');
+    style.id = 'eli-style';
+    style.textContent = css;
+    root.appendChild(style);
+    return true;
+  };
+  if (!addStyle()) {
+    const waiting = new MutationObserver(() => { if (addStyle()) waiting.disconnect(); });
+    waiting.observe(document, { childList: true, subtree: true });
+  }
 
   const call = (command) => {
     const ipc = window.__TAURI_INTERNALS__;
@@ -89,6 +102,7 @@ html::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-in
   };
 
   const build = () => {
+    addStyle();
     if (document.getElementById('eli-bar')) return;
     const bar = document.createElement('header');
     bar.id = 'eli-bar';
