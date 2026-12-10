@@ -1419,7 +1419,7 @@ export default function Builder() {
     { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
     { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
     { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
-    { id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined },
+    ...(desktop ? [{ id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined }] : []),
     ...(desktop ? [{ id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined }] : []),
   ];
   const fightLive = nativeCombat?.reader?.status === 'receiving';
@@ -2243,7 +2243,7 @@ export default function Builder() {
           />
         )}
 
-        {tab === 'market' && (
+        {tab === 'market' && desktop && (
           <MarketPanel
             key={activeBuildId}
             buildTitle={workspace.title}

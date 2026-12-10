@@ -305,26 +305,9 @@ test('all six sections have a usable entry point and basic flows work with a new
   await text(page, 'resultados');
   await page.getByRole('tab', { name: /Stock, rutas y plan/ }).click();
   await page.getByRole('tab', { name: /Plan paso a paso/ }).waitFor();
-  await tab(page, 'Libro');
-  await page.getByRole('heading', { name: /Historial confirmado/ }).waitFor();
-  await screenshot(page, 'libro');
-  const market = JSON.parse(readFileSync(join(exportedSite, 'engine/market-items.json'), 'utf8'));
-  const sellable = market.items.find(item => item.id === helmet.item_id) ?? market.items.find(item => item.id > 0);
-  await page.getByLabel('Buscar objeto comerciable por nombre o ID').fill(String(sellable.id));
-  await page.getByLabel('Seleccionar objeto comerciable').selectOption(String(sellable.id));
-  await page.getByLabel('Unidades del lote').fill('2');
-  await page.getByLabel('Fecha y hora local').fill('2025-01-02T12:00');
-  await page.getByLabel('Total del lote en kamas').fill('750');
-  await button(page, 'Confirmar compra').click();
-  await text(page, 'Movimiento confirmado en el libro local.');
-  const purchased = await storedWorkspace(page);
-  assert.equal(purchased.inventory[sellable.id], 2);
-  assert.equal(purchased.records.find(record => record.kind === 'purchase')?.kamas, 750);
-  // In web mode, Diario / log / OCR features are hidden.
+  // In web mode, Libro / Diario / log / OCR features are hidden.
+  assert.equal(await page.getByRole('tab', { name: 'Libro', exact: true }).count(), 0);
   assert.equal(await page.getByRole('tab', { name: 'Diario', exact: true }).count(), 0);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await tab(page, 'Libro');
-  assert.equal((await storedWorkspace(page)).records.find(record => record.kind === 'purchase')?.kamas, 750);
   await page.setViewportSize({ width: 390, height: 844 });
   await tab(page, 'Constructor');
   await page.getByRole('searchbox', { name: 'Buscar equipo por nombre o ID' }).waitFor();
