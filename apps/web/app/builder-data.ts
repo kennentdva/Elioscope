@@ -393,10 +393,12 @@ type Engine = CombatEngine & {
   planCraft: (input: string) => string;
 };
 
+const ASSET_BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
+
 let engine: Promise<Engine> | undefined;
 export function loadEngine() {
   engine ??= (async () => {
-    const url = '/engine/elioscope_core.js';
+    const url = `${ASSET_BASE}/engine/elioscope_core.js`;
     const module = await import(/* webpackIgnore: true */ url) as Engine;
     await module.default();
     return module;
@@ -409,7 +411,7 @@ export function loadEngine() {
 
 let catalogIndexPromise: Promise<CatalogIndex> | undefined;
 export function loadCatalogIndex() {
-  catalogIndexPromise ??= fetch('/engine/catalog-index.json')
+  catalogIndexPromise ??= fetch(`${ASSET_BASE}/engine/catalog-index.json`)
     .then(async response => {
       if (!response.ok) throw new Error('Índice del catálogo local no disponible.');
       return await response.json() as CatalogIndex;
@@ -423,7 +425,7 @@ export function loadCatalogIndex() {
 
 let professionsIndexPromise: Promise<ProfessionsIndex> | undefined;
 export function loadProfessionsIndex() {
-  professionsIndexPromise ??= fetch('/engine/professions-index.json')
+  professionsIndexPromise ??= fetch(`${ASSET_BASE}/engine/professions-index.json`)
     .then(async response => {
       if (!response.ok) throw new Error('Índice local de oficios y recetas no disponible.');
       return await response.json() as ProfessionsIndex;
@@ -437,7 +439,7 @@ export function loadProfessionsIndex() {
 
 let marketItemsPromise: Promise<MarketItemsIndex> | undefined;
 export function loadMarketItems() {
-  marketItemsPromise ??= fetch('/engine/market-items.json')
+  marketItemsPromise ??= fetch(`${ASSET_BASE}/engine/market-items.json`)
     .then(async response => {
       if (!response.ok) throw new Error('Catálogo local de artículos comerciables no disponible.');
       return await response.json() as MarketItemsIndex;

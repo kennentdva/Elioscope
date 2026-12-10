@@ -85,7 +85,8 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
   const [texts, setTexts] = useState<Record<string, string> | null>(null);
   useEffect(() => {
     let live = true;
-    fetch('/engine/spell-deck-text.json').then(response => response.ok ? response.json() : null)
+    const base = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
+    fetch(`${base}/engine/spell-deck-text.json`).then(response => response.ok ? response.json() : null)
       .then(value => { if (live) setTexts(value); }).catch(() => {});
     return () => { live = false; };
   }, []);
