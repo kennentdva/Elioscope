@@ -320,15 +320,11 @@ test('all six sections have a usable entry point and basic flows work with a new
   const purchased = await storedWorkspace(page);
   assert.equal(purchased.inventory[sellable.id], 2);
   assert.equal(purchased.records.find(record => record.kind === 'purchase')?.kamas, 750);
-  await tab(page, 'Diario');
-  await button(page, 'Añadir a mano').click();
-  await page.getByLabel('Mazmorra', { exact: true }).fill('Mazmorra ficticia de la prueba');
-  await button(page, 'Añadir').click();
-  await text(page, 'Mazmorra ficticia de la prueba');
-  await screenshot(page, 'diario');
+  // In web mode, Diario / log / OCR features are hidden.
+  assert.equal(await page.getByRole('tab', { name: 'Diario', exact: true }).count(), 0);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await tab(page, 'Diario');
-  await text(page, 'Mazmorra ficticia de la prueba');
+  await tab(page, 'Libro');
+  assert.equal((await storedWorkspace(page)).records.find(record => record.kind === 'purchase')?.kamas, 750);
   await page.setViewportSize({ width: 390, height: 844 });
   await tab(page, 'Constructor');
   await page.getByRole('searchbox', { name: 'Buscar equipo por nombre o ID' }).waitFor();
@@ -466,7 +462,7 @@ test('desktop, one screen: the market scan goes on with the panel folded, the or
   await page.evaluate(payload => window.__fire('market:page', payload), capture(one, '12.000', 1));
   await page.locator('.market-scan-progress').getByText('1 de 2 páginas', { exact: false }).waitFor();
   // Back to Wakfu with one screen: the panel folds into the orb and the scan must not stop.
-  await button(page, 'Recoger en el orbe').click();
+  await page.getByRole('button', { name: /Recoger en el orbe/ }).click();
   await page.locator('.orb-badge').getByText('1/2').waitFor();
   assert.ok(!(await page.evaluate(() => window.__calls)).includes('market_scan_stop'), 'folding the panel stopped the scan');
   // Pause and resume from the orb's menu, without opening the panel: the page count is kept.

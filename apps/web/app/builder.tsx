@@ -1420,7 +1420,7 @@ export default function Builder() {
     { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
     { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
     { id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined },
-    { id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined },
+    ...(desktop ? [{ id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined }] : []),
   ];
   const fightLive = nativeCombat?.reader?.status === 'receiving';
   // Monsters of the fight going on (or the last one, for the walk between dungeon rooms),
@@ -2281,7 +2281,7 @@ export default function Builder() {
           />
         )}
 
-        {tab === 'combat' && <FightDungeonGuide fight={fightFoes} journal={workspace.journal} />}
+        {tab === 'combat' && desktop && <FightDungeonGuide fight={fightFoes} journal={workspace.journal} />}
         {tab === 'combat' && desktop && (
           <ComboEditor fights={nativeCombat?.fights ?? []} combos={nativeCombat?.settings.combos ?? []} onSaved={setNativeCombat} onStatus={setMessage} />
         )}
@@ -2347,7 +2347,7 @@ export default function Builder() {
           />
         )}
 
-        {tab === 'journal' && (
+        {tab === 'journal' && desktop && (
           <DungeonJournal
             entries={workspace.journal}
             priceBook={combatPriceBook}

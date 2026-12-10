@@ -193,7 +193,7 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
         ) : (
           <article className="wk-quest-detail">
             <h3><CheckCircle2 size={20} aria-hidden="true" /> Tu build está al día</h3>
-            <p>Juega con Elioscope abierto: el Diario y la sesión de farmeo te dirán cómo te va.</p>
+            <p>{input.desktop ? 'Juega con Elioscope abierto: el Diario y la sesión de farmeo te dirán cómo te va.' : 'Revisa tu equipo, tus oficios y las misiones de tu nivel cuando quieras.'}</p>
           </article>
         )}
         <GameTip />
@@ -230,7 +230,7 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
         )}
         <div className="wk-page-foot">
           <MobBuddy seed={steps.length * 31 + (input.level || 1) + chapter} size={64} count={2} />
-          <p>La guía se basa en la build de {characterName ?? 'tu personaje'}, su inventario y tu diario.</p>
+          <p>{input.desktop ? `La guía se basa en la build de ${characterName ?? 'tu personaje'}, su inventario y tu diario.` : `La guía se basa en la build de ${characterName ?? 'tu personaje'}, su inventario y sus oficios.`}</p>
         </div>
         <button type="button" className="wk-turn wk-turn-next" onClick={() => turn(1)} aria-label={`Página siguiente: ${visibleChapters[(safeChapter + 1) % visibleChapters.length]}`}>
           {visibleChapters[(safeChapter + 1) % visibleChapters.length]} <ChevronRight size={16} aria-hidden="true" />

@@ -93,7 +93,7 @@ export function MarketHistory({ items, records, server, desktop }: { items: Mark
   return <section className="panel" aria-label="Historial de precios">
     <div className="section-heading"><h2>Historial de precios</h2></div>
     <div className="log-import-body section-stack">
-      {latest && <details>
+      {desktop && latest && <details>
         <summary>Escaneos guardados ({scans.length})</summary>
         <ol className="item-list" aria-label="Escaneos guardados">
           {scans.map(scan => <li className="result-item" key={scan.started}>

@@ -2,6 +2,13 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.20
+
+- **Combate más compacto, gráfico por turno e interpretación automática:** nuevo layout minimalista en 2 columnas (luchadores a la izquierda, objetivos golpeados y botín a la derecha), gráfico de daño por turno (directo vs indirecto con línea de media y turno pico) y lectura táctica automática (turno pico, hechizo clave, críticos, daño indirecto y cruce contra la debilidad de la tarjeta enemiga).
+- **Traductor local del juego (ES / EN / FR) y descripciones de Misiones:** en escritorio, nuevo capítulo en Guía que cruza al vuelo los archivos `i18n` instalados del jugador (objetos, hechizos, estados, monstruos, misiones y zonas) sin empaquetar textos de Ankama, además de descripciones oficiales en español bajo cada misión.
+- **Barras de equilibrio elemental en la Ficha y animaciones sutiles:** barras proporcionales de dominio y resistencia elemental en la Ficha del personaje y animaciones de montaje suaves respetando «reducir movimiento».
+- **Elioscope Web publicado en GitHub Pages:** versión web 100 % navegador (sin Diario, sin logs ni OCR), con calculadora de daño/EHP a ancho completo, respaldo JSON completo y pie legal comunitario (*Wakfu Data Use License*).
+
 ## 0.1.19
 
 - **Animaciones en el HUD de combate (con interruptor):** conteo rápido en daño, curas y armadura, impacto dorado con texto flotante (`★ ¡CRÍT!`) y micro-vibración en golpes críticos, entrada elástica de iconos de hechizos (con anillo dorado en críticos), pulso dorado en el siguiente paso del combo planeado y destello en barras del equipo al subir daño. Configurable desde *Combate › Ajustes del HUD* y respeta «reducir movimiento».
