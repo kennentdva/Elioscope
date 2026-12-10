@@ -176,7 +176,7 @@ test('Mejorar mi build proposes single changes, never on a locked piece, and app
   await rows.first().waitFor();
   assert.ok((await rows.allTextContents()).every(content => !content.startsWith('Casco:')), 'the locked helmet is never changed');
   const first = await rows.first().locator('strong').textContent();
-  await rows.first().getByRole('button', { name: /^Aplicar(?: cambios)?$/ }).click();
+  await rows.first().getByRole('button', { name: /^Aplicar(?: cambios| conjunto)?$/ }).click();
   await button(page, 'Deshacer').waitFor();
   const slot = Object.entries({ 'Arma principal': 1, 'Segunda mano': 2 }).find(([label]) => first?.startsWith(label));
   assert.equal((await storedWorkspace(page)).equipped[9], helmet.item_id, 'the locked piece stays');
@@ -212,7 +212,7 @@ test('Mejorar mi build previews an epic move and applies and undoes both pieces 
   await rows.filter({ hasText: 'Casco épico nuevo' }).waitFor();
   const move = rows.filter({ hasText: 'Casco legendario de prueba' });
   await move.getByText(/El épico pasa a Capa con Capa épica de prueba en vez de Capa anterior/).waitFor();
-  await move.getByText(/Pierdes resistencia: Agua/).waitFor();
+  await move.locator('.upgrade-warn').filter({ hasText: /Pierdes resistencia:.*Agua/ }).waitFor();
   await move.getByText('1 pieza sin descubrir (coste de ranuras pendiente).').waitFor();
   await move.getByText('1 ranura pendiente sin valorar.').waitFor();
   await upgrades.getByRole('spinbutton', { name: 'Abrir o recolorear una ranura (K)' }).fill('1000');
@@ -278,9 +278,8 @@ test('a prior IndexedDB workspace survives sharing, reload, selecting the origin
 
 test('all six sections have a usable entry point and basic flows work with a new profile', { timeout: 80_000 }, () => withPage(async page => {
   await navigate(page);
-  await text(page, 'Modo web');
+  await text(page, 'Calculadora de combate');
   await screenshot(page, 'combate-inicio');
-  await button(page, 'Abrir calculadora').click();
   await text(page, 'Calculadora de daño');
   await page.getByLabel('Base', { exact: true }).fill('110');
   await page.getByLabel('Dominio', { exact: true }).fill('0');
@@ -428,6 +427,7 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   await page.getByRole('tab', { name: 'Guía', exact: true }).click();
   // The HUD's 📖 left the book on Mazmorras: turn the pages to «Qué hago».
   await page.getByRole('button', { name: 'Página siguiente: Misiones de Wakfu' }).click();
+  await page.getByRole('button', { name: 'Página siguiente: Traductor (ES/EN/FR)' }).click();
   await page.getByRole('button', { name: 'Página siguiente: Qué hago' }).click();
   await page.getByText('Consejo del juego').waitFor();
   await page.locator('.wk-game-tip b', { hasText: 'máquina de prueba' }).waitFor();
@@ -460,7 +460,7 @@ test('desktop, one screen: the market scan goes on with the panel folded, the or
     };
   });
   await navigate(page);
-  await button(page, 'Elioscope').click();
+  await page.locator('.orb').click();
   await page.locator('nav.radial').getByRole('button', { name: /Libro/ }).first().click();
   await button(page, 'Empezar').click();
   await page.evaluate(payload => window.__fire('market:page', payload), capture(one, '12.000', 1));
@@ -497,7 +497,7 @@ test('desktop, one screen: the market scan goes on with the panel folded, the or
   await history.getByText('Anuncios propios guardados: 1').waitFor();
 
   await navigate(page);
-  await button(page, 'Elioscope').click();
+  await page.locator('.orb').click();
   await page.locator('nav.radial').getByRole('button', { name: /Libro/ }).first().click();
   await history.getByText('Escaneos guardados (1)').click();
   await history.getByText('2 de 2 páginas · 2 filas · 2 piezas con precio', { exact: true }).waitFor();
