@@ -2,6 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## Sin publicar
+
+- **Consejos del juego en la Guía:** «Qué hago» muestra uno de los ~430 consejos del propio Wakfu (el del día, y «Otro consejo»), leídos de tu instalación. Se quitan resultados de torneos, notas de parche, repetidos y restos en inglés.
+
 ## 0.1.18
 
 ### Pulido de la ventana, la Guía y el armador

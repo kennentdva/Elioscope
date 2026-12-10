@@ -294,7 +294,10 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
     window.__fire = (name, payload) => (listeners[name] || []).forEach(listener => listener({ payload }));
     window.__listening = name => (listeners[name] || []).length;
     window.__TAURI__ = {
-      core: { invoke: async command => (command.startsWith('combat_') && command !== 'combat_portrait_base' ? JSON.parse(json) : command === 'launch_get' ? {} : null) },
+      core: { invoke: async command => (command.startsWith('combat_') && command !== 'combat_portrait_base' ? JSON.parse(json)
+        : command === 'launch_get' ? {}
+        : command === 'game_tips' ? [[1, 'Cada oficio tiene una <text color="importantTextColor">máquina de prueba</text>.\\nEstán marcadas en el mapa con un martillo de prueba.']]
+        : null) },
       event: { listen: async (name, listener) => { (listeners[name] ||= []).push(listener); return () => {}; } },
     };
   }, JSON.stringify(state));
@@ -314,5 +317,13 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
     window.__fire('combat:update', next);
   }, JSON.stringify(state));
   await text(page, 'Combos');
+  // Guía › Qué hago shows one of the game's tips, read from the install (here a fictitious one).
+  await page.getByRole('tab', { name: 'Guía', exact: true }).click();
+  // The HUD's 📖 left the book on Mazmorras: turn the pages to «Qué hago».
+  await page.getByRole('button', { name: 'Página siguiente: Misiones de Wakfu' }).click();
+  await page.getByRole('button', { name: 'Página siguiente: Qué hago' }).click();
+  await page.getByText('Consejo del juego').waitFor();
+  await page.locator('.wk-game-tip b', { hasText: 'máquina de prueba' }).waitFor();
+  await screenshot(page, 'escritorio-consejo');
   await screenshot(page, 'escritorio-combate');
 }));

@@ -457,6 +457,7 @@ fn main() {
         combat::combat_icon_cache_status,
         combat::combat_portrait_base,
         combat::game_quest_texts,
+        combat::game_tips,
         combat::wakfu_theme::wakfu_themes,
         combat::combat_parse_manual_log,
         ocr::review_market_window,
@@ -501,6 +502,7 @@ fn main() {
         combat::combat_icon_cache_status,
         combat::combat_portrait_base,
         combat::game_quest_texts,
+        combat::game_tips,
         combat::wakfu_theme::wakfu_themes,
         combat::combat_parse_manual_log
     ]);

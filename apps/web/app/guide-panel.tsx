@@ -7,6 +7,7 @@ import type { Character } from './characters-logic';
 import { CharacterFace } from './characters-panel';
 import { DungeonGuide } from './dungeon-guide';
 import { QuestGuide } from './quests';
+import { GameTip } from './game-tip';
 import { BuildOrigins, type OriginContext } from './item-origin';
 import { loadProfessionsIndex, playRoleNames, type PlayRole, type ProfessionsIndex } from './builder-data';
 import { guideSteps, outgrownPieces, type GuideInput, type GuideStep } from './guide-logic';
@@ -190,6 +191,7 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
             <p>Juega con Elioscope abierto: el Diario y la sesión de farmeo te dirán cómo te va.</p>
           </article>
         )}
+        <GameTip />
         </>}
         {chapter === 1 && (
           <article className="wk-quest-detail">

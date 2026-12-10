@@ -2471,3 +2471,10 @@ button.jw-slot { cursor: pointer; }
 .team-coverage li b { font-size: .8rem; letter-spacing: .02em; }
 .team-coverage li span { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .team-coverage li[data-missing] { color: #e8a06a; }
+
+/* Guía › Qué hago: one of the game's own tips, on the book's paper. */
+.wk-game-tip { margin-top: 14px; padding: 10px 12px; border: 1px dashed rgba(106, 86, 56, .45); border-radius: 8px; background: rgba(255, 248, 225, .45); color: var(--ink-strong); font-size: .86rem; line-height: 1.45; }
+.wk-game-tip p { margin: 0 0 6px; }
+.wk-game-tip .wk-quest-kind { display: flex; align-items: center; gap: 5px; }
+.wk-game-tip b { color: #6b3f14; }
+.wk-tip-next { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border: 1px solid rgba(106, 86, 56, .4); border-radius: 6px; background: transparent; color: var(--ink-soft); font: 600 .76rem var(--body); cursor: pointer; }

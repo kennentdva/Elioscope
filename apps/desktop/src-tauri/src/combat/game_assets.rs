@@ -292,6 +292,24 @@ fn name_map(en: &str, target: &str, kind: u32) -> HashMap<String, String> {
     map.into_iter().map(|(name, (_, local))| (name, local)).collect()
 }
 
+/// The game's tips (`content.156.<id>`) in `lang`, as written (markup included), by id.
+/// Guía › Qué hago shows them; the web filters and formats them. Read at use, never bundled.
+pub fn game_tips(install: &Path, lang: &str) -> Vec<(i64, String)> {
+    game_texts(&install.join("contents"), lang).map_or_else(Vec::new, |text| texts_of_kind(&text, 156))
+}
+
+fn texts_of_kind(text: &str, kind: u32) -> Vec<(i64, String)> {
+    let prefix = format!("content.{kind}.");
+    let mut rows: Vec<(i64, String)> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix.as_str())?.split_once('='))
+        .filter_map(|(id, value)| Some((id.parse().ok()?, value.trim().to_string())))
+        .filter(|(_, value): &(i64, String)| !value.is_empty())
+        .collect();
+    rows.sort_by_key(|(id, _)| *id);
+    rows
+}
+
 fn load_state_icons(gui: &Path, texts: &[String]) -> HashMap<String, u32> {
     let Ok(entries) = zip_entries(gui) else { return HashMap::new() };
     let with_icon: std::collections::HashSet<u32> = entries
@@ -567,6 +585,12 @@ mod tests {
         assert_eq!(map.get("maestro tymador").map(String::as_str), Some("Acumula el estado al principio del turno."), "the reworked spell");
         assert_eq!(map.get("armado"), None, "placeholders don't read without the game");
         assert_eq!(map.get("solo"), None, "no state text and no spell of that name");
+    }
+
+    #[test]
+    fn tips_are_the_texts_of_their_kind_in_id_order() {
+        let text = "content.156.12=Segundo\ncontent.156.3=Primero <b>x</b>\ncontent.1560.1=Otro tipo\ncontent.156.9=\ncontent.155.3=Categoría";
+        assert_eq!(texts_of_kind(text, 156), vec![(3, "Primero <b>x</b>".to_string()), (12, "Segundo".to_string())]);
     }
 
     #[test]

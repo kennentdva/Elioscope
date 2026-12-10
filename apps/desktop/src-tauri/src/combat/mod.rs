@@ -1596,6 +1596,13 @@ pub async fn game_quest_texts(state: State<'_, CombatState>) -> Result<game_asse
     Ok(tauri::async_runtime::spawn_blocking(move || game_assets::quest_texts(&install, "es")).await.unwrap_or_default())
 }
 
+/// The game's tips from the player's install (Guía › Qué hago), `[id, text]`; empty without one.
+#[tauri::command]
+pub async fn game_tips(state: State<'_, CombatState>) -> Result<Vec<(i64, String)>, String> {
+    let Some(install) = state.icons.game_install() else { return Ok(Vec::new()) };
+    Ok(tauri::async_runtime::spawn_blocking(move || game_assets::game_tips(&install, "es")).await.unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn combat_portrait_base(state: State<'_, CombatState>) -> Option<String> {
     state.icons.has_portraits().then(|| state.local_base()).flatten()
