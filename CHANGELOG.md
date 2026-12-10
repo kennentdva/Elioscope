@@ -2,7 +2,7 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
-## Sin publicar
+## 0.1.18
 
 ### Pulido de la ventana, la Guía y el armador
 - **El panel se recoge solo en el orbe** al cambiar de ventana (Alt+Tab o clic en Wakfu), salvo si lo fijaste encima. El menú y el panel ahora se cierran con animación.
