@@ -27,7 +27,7 @@ import {
   shardValue,
   socketColorNames,
 } from './enchantments-logic';
-import { WakfuCharacteristicIcon } from './wakfu-icons';
+import { useLocalIconBase, WakfuCharacteristicIcon } from './wakfu-icons';
 
 const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
 
@@ -42,7 +42,22 @@ function shapeOf(color: number, inset = 0) {
     default: return <circle cx={12} cy={12} r={9.5 * (1 - inset)} />;
   }
 }
+/**
+ * A socket: the game's own icon (red square, green pentagon, blue triangle, gold circle) from the
+ * player's install through the desktop (`/icons/shard/<colour × 10 + full>.png`, never bundled),
+ * full with a shard in it (`children`, the shard's stat icon), empty without. Drawn shape otherwise.
+ */
 export function SocketShape({ color, size = 22, children }: { color: number; size?: number; children?: React.ReactNode }) {
+  const base = useLocalIconBase();
+  const [failed, setFailed] = useState(false);
+  if (base && !failed && color >= 1 && color <= 4) {
+    return (
+      <span className="socket-shape socket-shape-game" data-color={color} style={{ width: size, height: size }}>
+        <img src={`${base}/icons/shard/${color * 10 + (children ? 1 : 0)}.png`} alt="" width={size} height={size} onError={() => setFailed(true)} />
+        {children && <span className="socket-shape-icon">{children}</span>}
+      </span>
+    );
+  }
   return (
     <span className="socket-shape" data-color={color} style={{ width: size, height: size }}>
       <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">

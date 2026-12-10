@@ -114,6 +114,24 @@ impl GameAssets {
         Some(png)
     }
 
+    /// PNG of a socket icon (`shard_file`), from the cache or extracted from the game.
+    pub fn shard_png(&self, code: u32, cache_dir: &Path) -> Option<Vec<u8>> {
+        let file = shard_file(code)?;
+        let cached = cache_dir.join("shards").join(format!("{code}.png"));
+        if let Ok(bytes) = fs::read(&cached) {
+            return Some(bytes);
+        }
+        let jar = self.gui_jar.as_ref()?;
+        let entries = zip_entries(jar).ok()?;
+        let entry = entries.iter().find(|e| e.name == file)?;
+        let png = tga_to_png(&read_entry(jar, entry).ok()?)?;
+        if let Some(dir) = cached.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fs::write(&cached, &png);
+        Some(png)
+    }
+
     /// PNG of the class portrait, from the cache or extracted from the game.
     /// `sex`: 0 male, 1 female; the other one is used if that face is missing.
     pub fn portrait_png(&self, breed_id: u32, sex: u32, cache_dir: &Path) -> Option<Vec<u8>> {
@@ -163,6 +181,28 @@ impl GameAssets {
         let _ = fs::write(&cached, &png);
         Some(png)
     }
+}
+
+/// The game's socket icons in `gui.jar` (`theme/images/shard<Colour><State>.tga`).
+/// `code` = colour × 10 + state: colour 1 red (square), 2 green (pentagon), 3 blue (triangle),
+/// 4 any colour (gold circle, «White» in the game files), 5 multicolour; state 0 empty, 1 full,
+/// 2 half (multicolour only). Same colour numbers as the web's sockets.
+fn shard_file(code: u32) -> Option<String> {
+    let colour = match code / 10 {
+        1 => "Red",
+        2 => "Green",
+        3 => "Blue",
+        4 => "White",
+        5 => "Multi",
+        _ => return None,
+    };
+    let state = match (code % 10, code / 10) {
+        (0, _) => "Empty",
+        (1, _) => "Full",
+        (2, 5) => "Half",
+        _ => return None,
+    };
+    Some(format!("theme/images/shard{colour}{state}.tga"))
 }
 
 /// Cuts icon `index` out of a vertical atlas: icons are the runs of rows with visible pixels.
@@ -585,6 +625,17 @@ mod tests {
         assert_eq!(map.get("maestro tymador").map(String::as_str), Some("Acumula el estado al principio del turno."), "the reworked spell");
         assert_eq!(map.get("armado"), None, "placeholders don't read without the game");
         assert_eq!(map.get("solo"), None, "no state text and no spell of that name");
+    }
+
+    #[test]
+    fn socket_icon_codes_map_to_the_game_files() {
+        assert_eq!(shard_file(11).as_deref(), Some("theme/images/shardRedFull.tga"));
+        assert_eq!(shard_file(30).as_deref(), Some("theme/images/shardBlueEmpty.tga"));
+        assert_eq!(shard_file(41).as_deref(), Some("theme/images/shardWhiteFull.tga"));
+        assert_eq!(shard_file(52).as_deref(), Some("theme/images/shardMultiHalf.tga"));
+        assert_eq!(shard_file(12), None, "only the multicolour one has a half state");
+        assert_eq!(shard_file(61), None);
+        assert_eq!(shard_file(1), None);
     }
 
     #[test]

@@ -260,7 +260,7 @@ export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
 // One lookup for every job icon on screen: where the desktop app serves pictures from the
 // player's own Wakfu install (null on the web or without an install).
 let localBase: Promise<string | null> | null = null;
-function useLocalIconBase(): string | null | undefined {
+export function useLocalIconBase(): string | null | undefined {
   const [base, setBase] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     const bridge = getTauriBridge();

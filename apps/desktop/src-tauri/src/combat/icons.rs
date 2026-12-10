@@ -381,6 +381,14 @@ impl IconCatalog {
                 .unwrap_or_else(PoisonError::into_inner)
                 .job_png(id, &self.cache_dir);
         }
+        if kind == "shard" {
+            let code: u32 = stem.parse().ok()?;
+            return self
+                .game
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .shard_png(code, &self.cache_dir);
+        }
         if kind == "state" {
             let id: u32 = stem.parse().ok()?;
             return self
