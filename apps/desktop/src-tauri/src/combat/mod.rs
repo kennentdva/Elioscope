@@ -1624,6 +1624,20 @@ pub async fn game_tips(state: State<'_, CombatState>) -> Result<Vec<(i64, String
     Ok(tauri::async_runtime::spawn_blocking(move || game_assets::game_tips(&install, "es")).await.unwrap_or_default())
 }
 
+/// Offline translator across the player's installed Wakfu `i18n_{es,en,fr}.jar` files.
+#[tauri::command]
+pub async fn game_translate_search(
+    state: State<'_, CombatState>,
+    query: String,
+) -> Result<Vec<game_assets::GameTranslation>, String> {
+    let Some(install) = state.icons.game_install() else { return Ok(Vec::new()) };
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        game_assets::search_game_translations(&install, &query, 30)
+    })
+    .await
+    .unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn combat_portrait_base(state: State<'_, CombatState>) -> Option<String> {
     state.icons.has_portraits().then(|| state.local_base()).flatten()

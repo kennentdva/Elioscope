@@ -8,6 +8,8 @@ export type Quest = {
   name: string;
   /** Name in the app's language, from the player's Wakfu install when there is one. */
   local?: string;
+  /** Official description in the app's language, read from the player's install when available. */
+  description?: string;
   /** Questline («arco»): quests of one story, done in order. */
   group: string;
   type: QuestType;
@@ -20,7 +22,12 @@ export type Quest = {
 };
 
 /** Names from the player's install (desktop `game_quest_texts`): English lowercase → Spanish. */
-export type QuestTexts = { quests: Record<string, string>; rewards: Record<string, string>; emotes: Record<string, string> };
+export type QuestTexts = {
+  quests: Record<string, string>;
+  descriptions?: Record<string, string>;
+  rewards: Record<string, string>;
+  emotes: Record<string, string>;
+};
 
 export type QuestType = 'Primary' | 'Secondary' | 'Saga' | 'Repeatable' | 'Events' | 'Miscellaneous' | 'Other';
 export const questTypeLabels: Record<QuestType, string> = {
@@ -94,12 +101,16 @@ export function localizeReward(reward: string, texts: QuestTexts): string {
 /** Adds the install's names; unknown quests and rewards stay in English. */
 export function localizeQuests(quests: Quest[], texts: QuestTexts | null | undefined): Quest[] {
   if (!texts || !Object.keys(texts.quests).length) return quests;
+  const descriptions = texts.descriptions ?? {};
   return quests.map(quest => {
-    const local = own(texts.quests, quest.name.toLowerCase());
+    const key = quest.name.toLowerCase();
+    const local = own(texts.quests, key);
+    const description = own(descriptions, key);
     const localRewards = quest.rewards.map(reward => localizeReward(reward, texts));
     return {
       ...quest,
       ...(local && local !== quest.name ? { local } : {}),
+      ...(description ? { description } : {}),
       ...(localRewards.some((reward, i) => reward !== quest.rewards[i]) ? { localRewards } : {}),
     };
   });

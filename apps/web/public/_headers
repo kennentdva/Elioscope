@@ -1,0 +1,6 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://static.ankama.com https://vertylo.github.io https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' https://wakfu.cdn.ankama.com https://wakfu.wiki.gg https://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'

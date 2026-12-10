@@ -1397,6 +1397,22 @@ export default function Builder() {
     setMessage('Diario de mazmorras exportado.');
   }
 
+  function exportWorkspaceBackup() {
+    downloadJson('elioscope-respaldo.json', workspace);
+    setMessage('Respaldo completo exportado (builds, personajes, oficios, libro y diario).');
+  }
+
+  async function importWorkspaceBackup(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const next = normalizeWorkspace(parsed);
+      await persist(() => next, true);
+      setMessage('Respaldo importado correctamente.');
+    } catch (error) {
+      setMessage(`No se pudo importar el respaldo. ${errorText(error)}`);
+    }
+  }
+
   const shellSections: ShellSection[] = [
     { id: 'guide', label: 'Guía', icon: <Lightbulb size={18} /> },
     { id: 'combat', label: 'Combate', icon: <Activity size={18} />, badge: nativeCombat?.fights.length || undefined },
@@ -2373,6 +2389,32 @@ export default function Builder() {
             }}
             onExport={exportJournal}
           />
+        )}
+
+        {!desktop && (
+          <footer className="web-legal-footer">
+            <p>
+              <strong>Elioscope Web</strong> es un proyecto comunitario independiente sin afiliación con Ankama.
+              Usa únicamente los datos JSON públicos oficiales de Wakfu (<em>Wakfu Data Use License</em>). Todo se guarda en tu navegador.
+            </p>
+            <div className="web-legal-actions">
+              <button type="button" className="button ghost compact" onClick={exportWorkspaceBackup}>
+                Exportar respaldo
+              </button>
+              <label className="button ghost compact import">
+                <span>Importar respaldo</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={event => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file) void importWorkspaceBackup(file);
+                  }}
+                />
+              </label>
+            </div>
+          </footer>
         )}
       </main>
     </div>

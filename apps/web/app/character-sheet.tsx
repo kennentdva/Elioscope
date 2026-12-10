@@ -68,6 +68,10 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
       </div>
     ));
   const extra = rows(secondary, false);
+  const maxMastery = Math.max(1, ...sheet.mastery);
+  const minResPct = Math.min(...sheet.resistancePercent);
+  const maxResPct = Math.max(...sheet.resistancePercent);
+  const showWeakRes = maxResPct - minResPct >= 5;
   return (
     <div className="character-sheet">
       <div className="sheet-main">
@@ -83,14 +87,27 @@ export function CharacterSheetView({ sheet, after }: { sheet: CharacterSheet; af
       <table className="sheet-elements">
         <thead><tr><th /><th>Dominio</th><th>Resistencia</th></tr></thead>
         <tbody>
-          {elementRows.map(([element, label], index) => (
-            <tr key={element}>
-              <th scope="row"><span className="sheet-element-label" data-element={element}><WakfuElementIcon element={element} size={14} />{label}</span></th>
-              <td title={breakdown(sheet, ['mastery_elemental', `mastery_${element}`], sheet.mastery[index])}>{fmt(sheet.mastery[index])}<Delta now={sheet.mastery[index]} then={after?.mastery[index]} /></td>
-              <td title={breakdown(sheet, ['res_elemental', `res_${element}`], sheet.resistance[index])}>{fmt(sheet.resistance[index])} <small>({sheet.resistancePercent[index]} %)</small>
-                <Delta now={sheet.resistancePercent[index]} then={after?.resistancePercent[index]} unit=" %" /></td>
-            </tr>
-          ))}
+          {elementRows.map(([element, label], index) => {
+            const masteryPct = Math.max(0, Math.min(100, Math.round((sheet.mastery[index] / maxMastery) * 100)));
+            const resPct = Math.max(0, Math.min(100, Math.round((sheet.resistancePercent[index] / 90) * 100)));
+            const isWeak = showWeakRes && sheet.resistancePercent[index] === minResPct;
+            return (
+              <tr key={element} className={isWeak ? 'sheet-res-weak' : undefined}>
+                <th scope="row"><span className="sheet-element-label" data-element={element}><WakfuElementIcon element={element} size={14} />{label}</span></th>
+                <td title={breakdown(sheet, ['mastery_elemental', `mastery_${element}`], sheet.mastery[index])}>
+                  <div className="sheet-el-val">{fmt(sheet.mastery[index])}<Delta now={sheet.mastery[index]} then={after?.mastery[index]} /></div>
+                  <span className="sheet-el-bar" aria-hidden="true"><i data-element={element} style={{ width: `${masteryPct}%` }} /></span>
+                </td>
+                <td title={breakdown(sheet, ['res_elemental', `res_${element}`], sheet.resistance[index])}>
+                  <div className="sheet-el-val">
+                    {fmt(sheet.resistance[index])} <small>({sheet.resistancePercent[index]} %)</small>
+                    <Delta now={sheet.resistancePercent[index]} then={after?.resistancePercent[index]} unit=" %" />
+                  </div>
+                  <span className="sheet-el-bar res" aria-hidden="true"><i data-element={element} style={{ width: `${resPct}%` }} /></span>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       <p className="sheet-total" title="Mejor elemento + melé + distancia + crítico + espalda + berserker (como el «dominio acumulado» de los builders). El dominio de cura va aparte.">

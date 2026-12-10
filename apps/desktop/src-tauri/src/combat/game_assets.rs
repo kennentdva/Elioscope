@@ -287,6 +287,8 @@ fn game_texts(contents: &Path, lang: &str) -> Option<String> {
 pub struct QuestTexts {
     /// `content.62.<quest id>`.
     pub quests: HashMap<String, String>,
+    /// `content.63.<quest id>` cleaned of game markup, keyed by lowercase English quest name.
+    pub descriptions: HashMap<String, String>,
     /// Rewards: items (15) first, then creatures (7, pets) and titles (34).
     pub rewards: HashMap<String, String>,
     /// Emotes (80), as in «Emote Bow».
@@ -304,7 +306,177 @@ pub fn quest_texts(install: &Path, lang: &str) -> QuestTexts {
             rewards.entry(name).or_insert(local);
         }
     }
-    QuestTexts { quests: name_map(&en, &target, 62), rewards, emotes: name_map(&en, &target, 80) }
+    QuestTexts {
+        quests: name_map(&en, &target, 62),
+        descriptions: quest_description_map(&en, &target),
+        rewards,
+        emotes: name_map(&en, &target, 80),
+    }
+}
+
+/// Maps English quest name (lowercase) → cleaned target-language description (`content.63.<id>`).
+fn quest_description_map(en: &str, target: &str) -> HashMap<String, String> {
+    let descs: HashMap<&str, String> = target
+        .lines()
+        .filter_map(|line| line.strip_prefix("content.63.")?.split_once('='))
+        .filter_map(|(id, raw)| Some((id, clean_i18n_text(raw)?)))
+        .collect();
+    let mut map: HashMap<String, (u64, String)> = HashMap::new();
+    for line in en.lines() {
+        let Some((id, name)) = line.strip_prefix("content.62.").and_then(|r| r.split_once('=')) else { continue };
+        let name = name.trim().replace('\\', "");
+        if name.is_empty() || name.contains("{[") { continue; }
+        let Some(desc) = descs.get(id) else { continue };
+        let num_id = id.parse().unwrap_or(u64::MAX);
+        map.entry(name.to_lowercase())
+            .and_modify(|kept| if num_id < kept.0 { *kept = (num_id, desc.clone()); })
+            .or_insert((num_id, desc.clone()));
+    }
+    map.into_iter().map(|(k, (_, v))| (k, v)).collect()
+}
+
+/// Strips Wakfu markup tags (`<...>`) and skips lines with runtime placeholders (`[#1]`, `{[...]}`).
+fn clean_i18n_text(raw: &str) -> Option<String> {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for c in raw.replace("\\n", " ").chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!out.is_empty() && !out.contains("[#") && !out.contains("{[") && !out.contains('[')).then_some(out)
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct GameTranslation {
+    pub kind: String,
+    pub es: String,
+    pub en: String,
+    pub fr: String,
+    pub description: Option<String>,
+}
+
+struct TranslationRow {
+    kind: &'static str,
+    es: String,
+    en: String,
+    fr: String,
+    es_norm: String,
+    en_norm: String,
+    fr_norm: String,
+    description: Option<String>,
+}
+
+static TRANSLATION_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, Vec<TranslationRow>)>>> =
+    std::sync::OnceLock::new();
+
+/// Searches the player's installed `i18n_{es,en,fr}.jar` files for items, spells, states,
+/// monsters, quests and zones across Spanish, English and French. Read at use, never bundled.
+pub fn search_game_translations(install: &Path, query: &str, limit: usize) -> Vec<GameTranslation> {
+    let q = normalize_state(query);
+    if q.len() < 2 || limit == 0 {
+        return Vec::new();
+    }
+    let cache = TRANSLATION_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let needs_load = guard.as_ref().map_or(true, |(path, _)| path != install);
+    if needs_load {
+        let contents = install.join("contents");
+        let es = game_texts(&contents, "es").unwrap_or_default();
+        let en = game_texts(&contents, "en").unwrap_or_default();
+        let fr = game_texts(&contents, "fr").unwrap_or_default();
+        let rows = build_translation_index(&es, &en, &fr);
+        *guard = Some((install.to_path_buf(), rows));
+    }
+    let rows = &guard.as_ref().expect("cache populated").1;
+    search_translation_rows(rows, &q, limit.min(40))
+}
+
+fn build_translation_index(es: &str, en: &str, fr: &str) -> Vec<TranslationRow> {
+    // (name kind, optional Spanish description kind, label)
+    const SPECS: &[(u32, Option<u32>, &str)] = &[
+        (15, Some(16), "Objeto"),
+        (3, Some(4), "Hechizo"),
+        (8, Some(9), "Estado"),
+        (7, None, "Monstruo"),
+        (62, Some(63), "Misión"),
+        (77, None, "Zona"),
+    ];
+    let parse_kind = |text: &str, kind: u32| -> HashMap<String, String> {
+        let prefix = format!("content.{kind}.");
+        text.lines()
+            .filter_map(|line| line.strip_prefix(prefix.as_str())?.split_once('='))
+            .map(|(id, name)| (id.to_string(), name.trim().replace('\\', "")))
+            .filter(|(_, name)| !name.is_empty() && !name.contains("{["))
+            .collect()
+    };
+    let mut rows = Vec::new();
+    let mut seen = std::collections::HashSet::<(&'static str, String, String)>::new();
+    for &(kind, desc_kind, label) in SPECS {
+        let es_map = parse_kind(es, kind);
+        if es_map.is_empty() { continue; }
+        let en_map = parse_kind(en, kind);
+        let fr_map = parse_kind(fr, kind);
+        let desc_map: HashMap<String, String> = desc_kind.map_or_else(HashMap::new, |dk| {
+            let prefix = format!("content.{dk}.");
+            es.lines()
+                .filter_map(|line| line.strip_prefix(prefix.as_str())?.split_once('='))
+                .filter_map(|(id, raw)| Some((id.to_string(), clean_i18n_text(raw)?)))
+                .collect()
+        });
+        for (id, es_name) in es_map {
+            let en_name = en_map.get(&id).cloned().unwrap_or_default();
+            let fr_name = fr_map.get(&id).cloned().unwrap_or_default();
+            if en_name.is_empty() && fr_name.is_empty() { continue; }
+            let es_norm = normalize_state(&es_name);
+            let en_norm = normalize_state(&en_name);
+            let fr_norm = normalize_state(&fr_name);
+            if !seen.insert((label, es_norm.clone(), en_norm.clone())) { continue; }
+            rows.push(TranslationRow {
+                kind: label,
+                es: es_name,
+                en: en_name,
+                fr: fr_name,
+                es_norm,
+                en_norm,
+                fr_norm,
+                description: desc_map.get(&id).cloned(),
+            });
+        }
+    }
+    rows
+}
+
+fn search_translation_rows(rows: &[TranslationRow], q: &str, limit: usize) -> Vec<GameTranslation> {
+    let mut scored: Vec<(u8, usize, &TranslationRow)> = Vec::new();
+    for row in rows {
+        let rank = if row.es_norm == q || row.en_norm == q || row.fr_norm == q {
+            0
+        } else if row.es_norm.starts_with(q) || row.en_norm.starts_with(q) || row.fr_norm.starts_with(q) {
+            1
+        } else if row.es_norm.contains(q) || row.en_norm.contains(q) || row.fr_norm.contains(q) {
+            2
+        } else {
+            continue;
+        };
+        scored.push((rank, row.es.len(), row));
+    }
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.es.cmp(&b.2.es)));
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, r)| GameTranslation {
+            kind: r.kind.to_string(),
+            es: r.es.clone(),
+            en: r.en.clone(),
+            fr: r.fr.clone(),
+            description: r.description.clone(),
+        })
+        .collect()
 }
 
 /// `content.<kind>.<id>=Name` in both languages, joined by id. Gendered names
@@ -669,6 +841,25 @@ mod tests {
         let es = "content.15.30=Carcajada\ncontent.15.8=Risa\ncontent.34.1={[1*]?Cazadora:Cazador}";
         assert_eq!(name_map(en, es, 15).get("laugh").map(String::as_str), Some("Risa"));
         assert!(name_map(en, es, 34).is_empty());
+    }
+
+    #[test]
+    fn local_translator_matches_es_en_fr_and_cleans_descriptions() {
+        let es = "content.15.10=Sello fulgurante\ncontent.16.10=<b>Anillo</b> legendario.\ncontent.3.20=Pulsar\ncontent.4.20=Gasta todos los PA.\ncontent.62.5=En busca del Dofus\ncontent.63.5=<i>Explora</i> la isla.\n";
+        let en = "content.15.10=Fulgurant Seal\ncontent.3.20=Pulsar\ncontent.62.5=Quest for the Dofus\n";
+        let fr = "content.15.10=Sceau Fulgurant\ncontent.3.20=Pulsar\ncontent.62.5=En quête du Dofus\n";
+
+        let rows = build_translation_index(es, en, fr);
+        let hits = search_translation_rows(&rows, "fulgurant", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, "Objeto");
+        assert_eq!(hits[0].es, "Sello fulgurante");
+        assert_eq!(hits[0].en, "Fulgurant Seal");
+        assert_eq!(hits[0].fr, "Sceau Fulgurant");
+        assert_eq!(hits[0].description.as_deref(), Some("Anillo legendario."));
+
+        let descs = quest_description_map(en, es);
+        assert_eq!(descs.get("quest for the dofus").map(String::as_str), Some("Explora la isla."));
     }
 
     #[test]

@@ -134,7 +134,10 @@ export function QuestGuide({ level, characterId }: { level: number; characterId?
                       {isDone && <Check size={12} />}
                     </button>
                     <span className="quest-level">{quest.level}</span>
-                    <span className="quest-name" title={quest.local ? quest.name : undefined}>{quest.local ?? quest.name}<small>{questTypeLabels[quest.type]}</small></span>
+                    <span className="quest-name" title={quest.description ? `${quest.local ? `${quest.name} — ` : ''}${quest.description}` : quest.local ? quest.name : undefined}>
+                      {quest.local ?? quest.name}<small>{questTypeLabels[quest.type]}</small>
+                      {quest.description && <em className="quest-desc">{quest.description}</em>}
+                    </span>
                     <span className="quest-reward">
                       {quest.xp > 0 && <b><WakfuIcon icon="xp" size={13} /> {fmt.format(quest.xp)} XP</b>}
                       {quest.kamas > 0 && <b>{fmt.format(quest.kamas)} ₭</b>}
@@ -149,7 +152,9 @@ export function QuestGuide({ level, characterId }: { level: number; characterId?
         {quests !== null && !failed && view.count === 0 && <p className="quest-empty">Nada por aquí con estos filtros.</p>}
       </div>
 
-      <p className="quest-credit">Misiones de {WIKI_CREDIT}; los nombres en español salen de tu instalación de Wakfu cuando la hay (los arcos siguen en inglés). Las marcas de «hecha» se guardan en este equipo, por personaje.</p>
+      <p className="quest-credit">
+        Misiones de {WIKI_CREDIT}. Las marcas de «hecha» se guardan localmente en este equipo, por personaje.
+      </p>
     </section>
   );
 }

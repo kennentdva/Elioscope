@@ -49,6 +49,7 @@ import { shareRecapImage } from './recap-image';
 import { FarmSessionCard, type HarvestCraft } from './farm-session';
 import { MobBuddy } from './wakfu-skin';
 import { spellTurnMatrix } from './combat-history-logic';
+import { buildTurnSeries, interpretFight } from './combat-insights-logic';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
@@ -128,7 +129,7 @@ export function CombatAnalyzer({
   const [diagnosticText, setDiagnosticText] = useState('');
   const [showCompare, setShowCompare] = useState(false);
   const [compareId, setCompareId] = useState<string | number | null>(null);
-  const [showCalculator, setShowCalculator] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(!desktop);
   const [showManualDrawer, setShowManualDrawer] = useState(false);
   const [farmBusy, setFarmBusy] = useState(false);
   async function resetFarm() {
@@ -512,6 +513,21 @@ export function CombatAnalyzer({
     return estimateFightLootValue(activeFight, priceBook);
   }, [activeFight, priceBook]);
 
+  const turnSeries = useMemo(
+    () => (activeFight ? buildTurnSeries(activeFight, sideFilter) : null),
+    [activeFight, sideFilter],
+  );
+  const fightInsights = useMemo(
+    () =>
+      activeFight
+        ? interpretFight(
+            activeFight,
+            String(enemyCardsFightId) === String(activeFight.id) ? enemyCards : null,
+          )
+        : [],
+    [activeFight, enemyCards, enemyCardsFightId],
+  );
+
   const otherFights = useMemo(
     () => (activeFight ? allFights.filter(f => String(f.id) !== String(activeFight.id)) : []),
     [allFights, activeFight],
@@ -530,8 +546,9 @@ export function CombatAnalyzer({
   );
 
   return (
-    <div className="rc-shell">
-      {/* Left Sidebar: Session & Saved Fights (TakTik-inspired clean desktop layout) */}
+    <div className={`rc-shell ${!desktop && allFights.length === 0 ? 'web-only' : ''}`}>
+      {/* Left Sidebar: Session & Saved Fights (hidden in web-only calculator mode) */}
+      {(desktop || allFights.length > 0) && (
       <aside className="rc-side">
         <div className="rc-side-top">
           <div
@@ -663,6 +680,7 @@ export function CombatAnalyzer({
           )}
         </ul>
       </aside>
+      )}
 
       {/* Right Main Canvas: Minimalist Desktop Recap */}
       <div className="rc-main">
@@ -695,9 +713,9 @@ export function CombatAnalyzer({
               </>
             ) : (
               <>
-                <h1>{desktop ? 'Combate en vivo' : 'Combate'}</h1>
+                <h1>{desktop ? 'Combate en vivo' : 'Calculadora de combate'}</h1>
                 <div className="rc-subtitle">
-                  {desktop ? 'El contador empieza con los eventos nuevos del registro.' : 'Calcula daño y vida efectiva en la versión web.'}
+                  {desktop ? 'El contador empieza con los eventos nuevos del registro.' : 'Calcula daño esperado, resistencia estimada del objetivo y vida efectiva (EHP).'}
                 </div>
               </>
             )}
@@ -706,29 +724,23 @@ export function CombatAnalyzer({
           <div className="rc-actions">
             {desktop && settings && (
               <>
-                <button type="button" className="rc-btn primary" onClick={openCompactHud}>
-                  <Layers size={14} /> HUD compacto · 1 pantalla
-                </button>
-                <button type="button" className="rc-btn" aria-expanded={showLogLocation}
-                  onClick={() => { setLogLocation(settings.logDirectory ?? ''); setShowLogLocation(value => !value); }}>
-                  Ubicación del registro
-                </button>
                 <button
                   type="button"
                   className={`rc-btn ${settings.hudEnabled ? 'primary' : ''}`}
                   onClick={() => updateSettings({ hudEnabled: !settings.hudEnabled })}
                   title="Ventana transparente encima de Wakfu"
                 >
-                  <Layers size={14} />
+                  <Layers size={13} />
                   {settings.hudEnabled ? 'HUD activo' : 'Activar HUD'}
                 </button>
                 <button
                   type="button"
                   className={`rc-btn ${showHudDrawer ? 'on' : ''}`}
                   onClick={() => setShowHudDrawer(v => !v)}
+                  title="Ajustes del HUD, OBS, registro e iconos"
                 >
-                  <SlidersHorizontal size={14} />
-                  HUD / OBS / Iconos
+                  <SlidersHorizontal size={13} />
+                  Ajustes
                 </button>
               </>
             )}
@@ -739,8 +751,23 @@ export function CombatAnalyzer({
                 disabled={Boolean(activeFight.saved)}
                 onClick={() => saveFight(activeFight)}
               >
-                {activeFight.saved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
+                {activeFight.saved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
                 {activeFight.saved ? 'Guardado' : 'Guardar'}
+              </button>
+            )}
+            {activeFight && (
+              <button
+                type="button"
+                className="rc-btn"
+                title="Copia una imagen del recap para pegarla en Discord (se crea en tu PC, no se sube a ningún sitio)"
+                onClick={() => {
+                  void shareRecapImage(activeFight)
+                    .then(result => setShareStatus(result === 'copied' ? 'Imagen copiada: pégala en Discord.' : 'Imagen descargada.'))
+                    .catch(err => setShareStatus(err instanceof Error ? err.message : String(err)));
+                }}
+              >
+                <Download size={13} />
+                Imagen
               </button>
             )}
             {otherFights.length > 0 && (
@@ -750,7 +777,7 @@ export function CombatAnalyzer({
                 onClick={() => setShowCompare(v => !v)}
                 title="Comparar este combate lado a lado con otro"
               >
-                <GitCompareArrows size={14} />
+                <GitCompareArrows size={13} />
                 Comparar
               </button>
             )}
@@ -760,7 +787,7 @@ export function CombatAnalyzer({
               onClick={() => setShowCalculator(v => !v)}
               title="Calculadora de Daño / EHP"
             >
-              <Calculator size={14} />
+              <Calculator size={13} />
               Calc.
             </button>
           </div>
@@ -829,6 +856,19 @@ export function CombatAnalyzer({
           <section className="rc-drawer">
             <div className="rc-drawer-col">
               <div className="rc-drawer-cap">HUD transparente sobre Wakfu</div>
+              <div className="rc-actions">
+                <button type="button" className="rc-btn primary" onClick={openCompactHud}>
+                  <Layers size={13} /> HUD compacto · 1 pantalla
+                </button>
+                <button
+                  type="button"
+                  className={`rc-btn ${showLogLocation ? 'on' : ''}`}
+                  aria-expanded={showLogLocation}
+                  onClick={() => { setLogLocation(settings.logDirectory ?? ''); setShowLogLocation(value => !value); }}
+                >
+                  Ubicación del registro
+                </button>
+              </div>
               <small className="hint">El contador lee archivos locales de Wakfu. La tarjeta del enemigo y la insignia de mazmorra usan capturas de su ventana.</small>
               <div className="rc-seg-row">
                 {(['simple', 'comfortable', 'complete'] as const).map(p => (
@@ -914,7 +954,7 @@ export function CombatAnalyzer({
                   />
                   <span>Mostrar estados y pasivas en el HUD</span>
                 </label>
-                <label className="rc-check-row">
+                <label className="rc-toggle">
                   <input
                     type="checkbox"
                     checked={settings.hudAnimations !== false}
@@ -1312,6 +1352,7 @@ export function CombatAnalyzer({
 
         {/* Main Fight Recap Content */}
         {!activeFight ? (
+          desktop || !showCalculator ? (
           <div className="rc-empty">
             <span className="empty-mobs"><MobBuddy seed={11} size={64} count={2} /></span>
             <strong>{desktop ? 'Esperando tu próximo combate' : 'Calcula daño y vida efectiva'}</strong>
@@ -1324,46 +1365,35 @@ export function CombatAnalyzer({
             </div>}
             {!desktop && !showCalculator && <button type="button" className="button secondary compact" onClick={() => setShowCalculator(true)}>Abrir calculadora</button>}
           </div>
+          ) : null
         ) : (
           <>
             {/* Session summary and comparison with earlier fights against the same group */}
-            {(
+            {(sessionSummary || groupComparison || shareStatus) && (
               <div className="rc-insights">
                 {sessionSummary && (
                   <span title="Combates leídos desde que abriste Elioscope (y los guardados)">
                     <b>Sesión</b> · {formatCount(sessionSummary.fights, 'combate', 'combates')}
                     {sessionSummary.wins > 0 && ` · ${sessionSummary.wins} victoria${sessionSummary.wins === 1 ? '' : 's'}`}
                     {` · ${fmt(sessionSummary.damage)} daño`}
-                    {sessionSummary.minutes > 0 && ` · ${sessionSummary.minutes} min en combate`}
+                    {sessionSummary.minutes > 0 && ` · ${sessionSummary.minutes} min`}
                     {sessionSummary.xp > 0 && ` · +${fmt(sessionSummary.xp)} XP`}
                     {sessionSummary.kamas > 0 && ` · ${currency(sessionSummary.kamas)}`}
                   </span>
                 )}
                 {groupComparison && (
                   <span title="Otros combates contra los mismos monstruos">
-                    <b>Contra este grupo</b> · {formatCount(groupComparison.count, 'combate previo', 'combates previos')}
-                    {` · mejor ${fmt(groupComparison.best)} · media ${fmt(groupComparison.avg)}`}
+                    <b>Grupo</b> · {formatCount(groupComparison.count, 'previo', 'previos')}
+                    {` · máx ${fmt(groupComparison.best)} · media ${fmt(groupComparison.avg)}`}
                     {groupComparison.avg > 0 && (
                       <em className={activeFight.totalDamage >= groupComparison.avg ? 'up' : 'down'}>
-                        {` · este ${activeFight.totalDamage >= groupComparison.avg ? '+' : ''}${Math.round(((activeFight.totalDamage - groupComparison.avg) / groupComparison.avg) * 100)}%`}
+                        {` · ${activeFight.totalDamage >= groupComparison.avg ? '+' : ''}${Math.round(((activeFight.totalDamage - groupComparison.avg) / groupComparison.avg) * 100)}%`}
                       </em>
                     )}
                     {activeFight.totalDamage > groupComparison.best && <em className="up"> · ¡récord!</em>}
                   </span>
                 )}
-                <button
-                  type="button"
-                  className="rc-btn rc-share"
-                  title="Copia una imagen del recap para pegarla en Discord (se crea en tu PC, no se sube a ningún sitio)"
-                  onClick={() => {
-                    void shareRecapImage(activeFight)
-                      .then(result => setShareStatus(result === 'copied' ? 'Imagen copiada: pégala en Discord.' : 'Imagen descargada.'))
-                      .catch(err => setShareStatus(err instanceof Error ? err.message : String(err)));
-                  }}
-                >
-                  <Download size={13} /> Imagen
-                </button>
-                {shareStatus && <span role="status">{shareStatus}</span>}
+                {shareStatus && <span className="rc-share-msg" role="status">{shareStatus}</span>}
               </div>
             )}
 
@@ -1434,47 +1464,102 @@ export function CombatAnalyzer({
               </div>
             )}
 
-            {/* Metric Switch + Ally Filter */}
-            <div className="rc-bar">
-              <div className="rc-seg-row">
-                {([
-                  ['damage', 'Daño', 'damage'],
-                  ['healing', 'Curas', 'heal'],
-                  ['armor', 'Armadura', 'armor'],
-                  ['taken', 'Recibido', 'hp'],
-                ] as const).map(([key, label, icon]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`rc-seg ${metric === key ? 'on' : ''}`}
-                    onClick={() => setMetric(key)}
-                  >
-                    <WakfuIcon icon={icon} size={13} />
-                    {label}
-                  </button>
-                ))}
+            {/* Turn-by-turn damage chart + automatic tactical takeaways */}
+            {((turnSeries && turnSeries.turns.length >= 2 && turnSeries.max > 0) || fightInsights.length > 0) && (
+              <div className="rc-analytics-strip" key={`an-${String(activeFight.id)}-${sideFilter}`}>
+                {turnSeries && turnSeries.turns.length >= 2 && turnSeries.max > 0 && (
+                  <div className="rc-turn-chart" aria-label="Daño por turno">
+                    <div className="rc-turn-chart-head">
+                      <span>Daño por turno</span>
+                      <small>
+                        media <b>{fmt(turnSeries.average)}</b> · pico T{turnSeries.peakIndex} <b>{fmt(turnSeries.peakDamage)}</b>
+                      </small>
+                    </div>
+                    <div className="rc-turn-bars">
+                      <span
+                        className="rc-turn-avg-line"
+                        style={{ bottom: `${Math.min(100, Math.round((turnSeries.average / turnSeries.max) * 100))}%` }}
+                        title={`Media por turno: ${fmt(turnSeries.average)}`}
+                      />
+                      {turnSeries.turns.map(pt => {
+                        const totalPct = Math.max(4, Math.round((pt.total / turnSeries.max) * 100));
+                        const indPct = pt.total > 0 ? Math.round((pt.indirect / pt.total) * 100) : 0;
+                        const isPeak = pt.index === turnSeries.peakIndex;
+                        return (
+                          <div
+                            key={pt.index}
+                            className={`rc-turn-col ${isPeak ? 'peak' : ''}`}
+                            title={`T${pt.index}: ${fmt(pt.total)} (dir. ${fmt(pt.direct)}${pt.indirect > 0 ? ` · ind. ${fmt(pt.indirect)}` : ''})`}
+                          >
+                            <div className="rc-turn-bar-wrap">
+                              <div className="rc-turn-bar" style={{ height: `${totalPct}%` }}>
+                                {indPct > 0 && <span className="rc-turn-bar-ind" style={{ height: `${indPct}%` }} />}
+                              </div>
+                            </div>
+                            <span className="rc-turn-lbl">T{pt.index}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {fightInsights.length > 0 && (
+                  <div className="rc-tactics-row" aria-label="Lectura rápida del combate">
+                    {fightInsights.map(item => (
+                      <div key={item.id} className={`rc-tactic-chip ${item.tone}`}>
+                        <strong>{item.label}</strong>
+                        <span>{item.detail}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="rc-seg-row">
-                {([
-                  ['allies', 'Aliados', 'ally'],
-                  ['enemies', 'Enemigos', 'enemy'],
-                  ['all', 'Todos', 'fighter'],
-                ] as const).map(([key, label, icon]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`rc-seg ${sideFilter === key ? 'on' : ''}`}
-                    onClick={() => setSideFilter(key)}
-                  >
-                    <WakfuIcon icon={icon} size={13} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
-            {/* Fighter List */}
-            <div className="rc-fighters">
+            {/* Two-column body: fighters on the left, targets & loot on the right */}
+            <div className={`rc-body-grid ${activeFight.foeTotals.length > 0 || activeFight.loot.length > 0 ? 'has-aside' : ''}`}>
+              <div className="rc-body-main">
+                {/* Metric Switch + Ally Filter */}
+                <div className="rc-bar">
+                  <div className="rc-seg-row">
+                    {([
+                      ['damage', 'Daño', 'damage'],
+                      ['healing', 'Curas', 'heal'],
+                      ['armor', 'Armadura', 'armor'],
+                      ['taken', 'Recibido', 'hp'],
+                    ] as const).map(([key, label, icon]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`rc-seg ${metric === key ? 'on' : ''}`}
+                        onClick={() => setMetric(key)}
+                      >
+                        <WakfuIcon icon={icon} size={13} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="rc-seg-row">
+                    {([
+                      ['allies', 'Aliados', 'ally'],
+                      ['enemies', 'Enemigos', 'enemy'],
+                      ['all', 'Todos', 'fighter'],
+                    ] as const).map(([key, label, icon]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`rc-seg ${sideFilter === key ? 'on' : ''}`}
+                        onClick={() => setSideFilter(key)}
+                      >
+                        <WakfuIcon icon={icon} size={13} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Fighter List */}
+                <div className="rc-fighters">
               {visibleFighters.map((fighter, idx) => {
                 const value = fighterMetricValue(fighter, metric);
                 const share = metricTotal > 0 ? Math.round((value / metricTotal) * 100) : 0;
@@ -1500,16 +1585,16 @@ export function CombatAnalyzer({
                             className="rc-portrait"
                             src={fighter.portrait}
                             alt=""
-                            width={30}
-                            height={30}
+                            width={24}
+                            height={24}
                             referrerPolicy="no-referrer"
                             loading="lazy"
                             onError={e => { e.currentTarget.style.visibility = 'hidden'; }}
                           />
                         ) : fighter.breedId ? (
-                          <WakfuBreedIcon breedId={fighter.breedId} size={30} />
+                          <WakfuBreedIcon breedId={fighter.breedId} size={24} />
                         ) : (
-                          <WakfuIcon icon={fighter.isAlly ? 'ally' : 'enemy'} size={22} />
+                          <WakfuIcon icon={fighter.isAlly ? 'ally' : 'enemy'} size={18} />
                         )}
                         <div className="rc-fighter-name">
                           <strong>{fighter.name}</strong>
@@ -1744,72 +1829,74 @@ export function CombatAnalyzer({
                   </div>
                 );
               })}
-            </div>
-
-            {/* Clean Footer: Enemies Hit + Loot */}
-            {(activeFight.foeTotals.length > 0 || activeFight.loot.length > 0) && (
-              <div className="rc-foot-grid">
-                {activeFight.foeTotals.length > 0 && (
-                  <div className="rc-foot-card">
-                    <div className="rc-drawer-cap">Objetivos golpeados</div>
-                    <ul className="rc-mini-list">
-                      {activeFight.foeTotals.map(foe => {
-                        // Card read with a right click on this enemy during this fight.
-                        const card = String(enemyCardsFightId) === String(activeFight.id) ? enemyCards[foe.name] : undefined;
-                        const weak = card?.weakest?.map(e => ELEMENT_ES[e] ?? e).join(', ');
-                        return (
-                          <li key={foe.name}>
-                            <span className="rc-loot-item">
-                              {foe.icon && <img src={foe.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />}
-                              <span>
-                                {foe.name}
-                                {card && (
-                                  <small className="rc-card-line">
-                                    {card.level ? `Niv. ${card.level}` : ''}
-                                    {card.resistances.map(r => (
-                                      <span key={r.element}> · <WakfuElementIcon element={r.element} size={13} /> {r.percent}%</span>
-                                    ))}
-                                    {weak && ` · débil a ${weak}`}
-                                  </small>
-                                )}
-                              </span>
-                            </span>
-                            <strong className="rc-num">-{fmt(foe.damage)} PdV</strong>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-                {activeFight.loot.length > 0 && (
-                  <div className="rc-foot-card">
-                    <div className="rc-drawer-cap">
-                      Botín recogido
-                      {lootValuation && lootValuation.totalEstimatedKamas > 0 && (
-                        <span className="rc-loot-est">· ~{currency(lootValuation.totalEstimatedKamas)} est.</span>
-                      )}
-                    </div>
-                    <ul className="rc-mini-list">
-                      {activeFight.loot.map(item => {
-                        const val = lootValuation?.byName[item.name];
-                        return (
-                          <li key={item.name}>
-                            <span className="rc-loot-item">
-                              {item.icon ? <img src={item.icon} alt="" width={20} height={20} referrerPolicy="no-referrer" loading="lazy" /> : <LootFallbackIcon name={item.name} size={20} />}
-                              <span>{item.name}</span>
-                            </span>
-                            <span className="rc-loot-right">
-                              {val?.totalPrice ? <small className="rc-loot-est">~{currency(val.totalPrice)}</small> : null}
-                              <strong className="rc-num">×{item.quantity}</strong>
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
+                </div>
               </div>
-            )}
+
+              {/* Right Side Column: Enemies Hit + Loot */}
+              {(activeFight.foeTotals.length > 0 || activeFight.loot.length > 0) && (
+                <aside className="rc-body-aside">
+                  {activeFight.foeTotals.length > 0 && (
+                    <div className="rc-foot-card">
+                      <div className="rc-drawer-cap">Objetivos golpeados</div>
+                      <ul className="rc-mini-list">
+                        {activeFight.foeTotals.map(foe => {
+                          // Card read with a right click on this enemy during this fight.
+                          const card = String(enemyCardsFightId) === String(activeFight.id) ? enemyCards[foe.name] : undefined;
+                          const weak = card?.weakest?.map(e => ELEMENT_ES[e] ?? e).join(', ');
+                          return (
+                            <li key={foe.name}>
+                              <span className="rc-loot-item">
+                                {foe.icon && <img src={foe.icon} alt="" width={18} height={18} referrerPolicy="no-referrer" loading="lazy" onError={e => { e.currentTarget.style.display = 'none'; }} />}
+                                <span>
+                                  {foe.name}
+                                  {card && (
+                                    <small className="rc-card-line">
+                                      {card.level ? `Niv. ${card.level}` : ''}
+                                      {card.resistances.map(r => (
+                                        <span key={r.element}> · <WakfuElementIcon element={r.element} size={12} /> {r.percent}%</span>
+                                      ))}
+                                      {weak && ` · débil a ${weak}`}
+                                    </small>
+                                  )}
+                                </span>
+                              </span>
+                              <strong className="rc-num">-{fmt(foe.damage)}</strong>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                  {activeFight.loot.length > 0 && (
+                    <div className="rc-foot-card">
+                      <div className="rc-drawer-cap">
+                        Botín recogido
+                        {lootValuation && lootValuation.totalEstimatedKamas > 0 && (
+                          <span className="rc-loot-est">· ~{currency(lootValuation.totalEstimatedKamas)}</span>
+                        )}
+                      </div>
+                      <ul className="rc-mini-list">
+                        {activeFight.loot.map(item => {
+                          const val = lootValuation?.byName[item.name];
+                          return (
+                            <li key={item.name}>
+                              <span className="rc-loot-item">
+                                {item.icon ? <img src={item.icon} alt="" width={18} height={18} referrerPolicy="no-referrer" loading="lazy" /> : <LootFallbackIcon name={item.name} size={18} />}
+                                <span>{item.name}</span>
+                              </span>
+                              <span className="rc-loot-right">
+                                {val?.totalPrice ? <small className="rc-loot-est">~{currency(val.totalPrice)}</small> : null}
+                                <strong className="rc-num">×{item.quantity}</strong>
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </aside>
+              )}
+            </div>
           </>
         )}
       </div>

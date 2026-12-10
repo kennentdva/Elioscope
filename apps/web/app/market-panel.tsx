@@ -209,57 +209,67 @@ export function MarketPanel({
         <section className="panel">
           <div className="section-heading">
             <div>
-              <h2><FileText size={19} /> Importar avisos de wakfu_chat.log</h2>
+              <h2><FileText size={19} /> {desktop ? 'Importar avisos de wakfu_chat.log' : 'Respaldo del libro (JSON)'}</h2>
               <p>Libro activo · {ledgerScope ? `${ledgerScope.server} / ${ledgerScope.profile}` : 'local / principal'}</p>
-              <p>El registro se procesa en tu equipo. Los avisos indican cuántos objetos se vendieron y por cuántos kamas en total.</p>
+              <p>
+                {desktop
+                  ? 'El registro se procesa en tu equipo. Los avisos indican cuántos objetos se vendieron y por cuántos kamas en total.'
+                  : 'Tus compras, ventas y precios se guardan en este navegador. Puedes exportarlos en JSON para hacer copia de seguridad o pasarlos a otro equipo.'}
+              </p>
             </div>
           </div>
           <div className="log-import-body">
-            <p className="callout log-note">
-              Indica la fecha de la <strong>última línea</strong> del archivo <code>wakfu_chat.log</code> en tu zona horaria. El parser reconstruye cruces de medianoche y genera IDs estables para evitar duplicados al reimportar.
-            </p>
-            <div className="log-controls">
-              <label className="field">
-                <span>Fecha final del log</span>
-                <input
-                  type="date"
-                  aria-label="Fecha final del log"
-                  value={logDate}
-                  disabled={reading}
-                  onChange={event => { setLogDate(event.target.value); setPreview([]); setFeedback(''); }}
-                />
-              </label>
-              <label className="field">
-                <span>Zona horaria (UTC)</span>
-                <input
-                  type="text"
-                  aria-label="Zona horaria del log"
-                  value={logOffset}
-                  placeholder="-05:00"
-                  disabled={reading}
-                  onChange={event => { setLogOffset(event.target.value); setPreview([]); setFeedback(''); }}
-                />
-              </label>
-            </div>
+            {desktop && (
+              <>
+                <p className="callout log-note">
+                  Indica la fecha de la <strong>última línea</strong> del archivo <code>wakfu_chat.log</code> en tu zona horaria. El parser reconstruye cruces de medianoche y genera IDs estables para evitar duplicados al reimportar.
+                </p>
+                <div className="log-controls">
+                  <label className="field">
+                    <span>Fecha final del log</span>
+                    <input
+                      type="date"
+                      aria-label="Fecha final del log"
+                      value={logDate}
+                      disabled={reading}
+                      onChange={event => { setLogDate(event.target.value); setPreview([]); setFeedback(''); }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Zona horaria (UTC)</span>
+                    <input
+                      type="text"
+                      aria-label="Zona horaria del log"
+                      value={logOffset}
+                      placeholder="-05:00"
+                      disabled={reading}
+                      onChange={event => { setLogOffset(event.target.value); setPreview([]); setFeedback(''); }}
+                    />
+                  </label>
+                </div>
+              </>
+            )}
             <div className="ledger-actions">
               {desktop && <button type="button" className="button primary" onClick={reviewLocalLog} disabled={reading || busy}>
                 {reading ? 'Leyendo registro…' : 'Revisar registro activo'}
               </button>}
-              <label className="button primary import">
-                <ArrowDownToLine size={16} /> <span>Seleccionar wakfu_chat.log</span>
-                <input
-                  type="file"
-                  accept=".log,.txt,text/plain"
-                  disabled={busy}
-                  aria-label="Importar avisos de venta desde wakfu_chat.log"
-                  onChange={event => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (file) onImportLog(file, logDate, logOffset.trim());
-                  }}
-                />
-              </label>
-              <label className="button secondary import">
+              {desktop && (
+                <label className="button primary import">
+                  <ArrowDownToLine size={16} /> <span>Seleccionar wakfu_chat.log</span>
+                  <input
+                    type="file"
+                    accept=".log,.txt,text/plain"
+                    disabled={busy}
+                    aria-label="Importar avisos de venta desde wakfu_chat.log"
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) onImportLog(file, logDate, logOffset.trim());
+                    }}
+                  />
+                </label>
+              )}
+              <label className={`button ${desktop ? 'secondary' : 'primary'} import`}>
                 <ArrowDownToLine size={15} /> <span>Importar libro JSON</span>
                 <input type="file" accept=".json,application/json" disabled={busy} onChange={onImportLedger} aria-label="Importar archivo JSON del libro" />
               </label>
