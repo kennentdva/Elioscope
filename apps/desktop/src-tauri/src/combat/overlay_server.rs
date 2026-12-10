@@ -150,6 +150,14 @@ impl OverlayHub {
                 let _ = tx.try_send(sse_frame("cast", c));
             }
         }
+        state.clients.retain(|c| !c.tx.is_closed());
+        if state.clients.len() >= 16 {
+            if let Some(pos) = state.clients.iter().position(|c| !c.ingame) {
+                state.clients.remove(pos);
+            } else {
+                state.clients.remove(0);
+            }
+        }
         state.clients.push(Client { tx, ingame });
         rx
     }
@@ -406,9 +414,9 @@ async fn write_response(
     body: &[u8],
     cors: bool,
 ) -> std::io::Result<()> {
-    let cors = if cors { "Access-Control-Allow-Origin: *\r\n" } else { "" };
+    let cors_hdr = if cors { "Access-Control-Allow-Origin: *\r\n" } else { "X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\n" };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{cors}Connection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n{cors_hdr}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes()).await?;

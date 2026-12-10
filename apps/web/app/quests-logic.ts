@@ -57,7 +57,7 @@ export function normalizeQuests(rows: unknown): Quest[] {
       page: text(title.page) || name,
       name,
       group: plain(text(title.questGroup)) || name,
-      type: type in questTypeLabels ? type : 'Other',
+      type: Object.hasOwn(questTypeLabels, type) ? type : 'Other',
       level,
       xp: number(title.xp),
       kamas: number(title.kamas),
@@ -71,28 +71,31 @@ export function normalizeQuests(rows: unknown): Quest[] {
  * One wiki reward in Spanish: «Emote Bow» → «Gesto: Saludar», «Title unlocked: X» → «Título: …»,
  * «Young Drheller (pet)» → «Bebé perforatroz (mascota)», an item name → its name. Unknown, as is.
  */
+const own = <T>(dict: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(dict, key) ? dict[key] : undefined;
+
 export function localizeReward(reward: string, texts: QuestTexts): string {
   const emote = /^emote\s+(.+)$/i.exec(reward);
   if (emote) {
-    const local = texts.emotes[emote[1].toLowerCase()];
+    const local = own(texts.emotes, emote[1].toLowerCase());
     return local ? `Gesto: ${local}` : reward;
   }
   const title = /^title unlocked:\s*(.+)$/i.exec(reward);
-  if (title) return `Título: ${texts.rewards[title[1].toLowerCase()] ?? title[1]}`;
+  if (title) return `Título: ${own(texts.rewards, title[1].toLowerCase()) ?? title[1]}`;
   const tagged = /^(.+?)\s*\((pet|item|mount)\)$/i.exec(reward);
   if (tagged) {
-    const local = texts.rewards[tagged[1].toLowerCase()];
+    const local = own(texts.rewards, tagged[1].toLowerCase());
     const tag = { pet: 'mascota', item: 'objeto', mount: 'montura' }[tagged[2].toLowerCase() as 'pet' | 'item' | 'mount'];
     return local ? `${local} (${tag})` : reward;
   }
-  return texts.rewards[reward.toLowerCase()] ?? reward;
+  return own(texts.rewards, reward.toLowerCase()) ?? reward;
 }
 
 /** Adds the install's names; unknown quests and rewards stay in English. */
 export function localizeQuests(quests: Quest[], texts: QuestTexts | null | undefined): Quest[] {
   if (!texts || !Object.keys(texts.quests).length) return quests;
   return quests.map(quest => {
-    const local = texts.quests[quest.name.toLowerCase()];
+    const local = own(texts.quests, quest.name.toLowerCase());
     const localRewards = quest.rewards.map(reward => localizeReward(reward, texts));
     return {
       ...quest,

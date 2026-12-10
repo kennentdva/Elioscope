@@ -3,7 +3,7 @@
 import { Hammer, Layers, RotateCcw, Sprout } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { clockOf, formatDuration, perHour, sessionActive, timeToLevel, type FarmProgress, type FarmSession } from './farm-session-logic';
-import { LootFallbackIcon, WakfuJobIcon } from './wakfu-icons';
+import { LootFallbackIcon, WakfuIcon, WakfuJobIcon } from './wakfu-icons';
 import { jobIdByName } from './professions-logic';
 
 const whole = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
@@ -33,8 +33,8 @@ export function FarmSessionCard({ session, onReset, busy, hud, onHud, crafts, on
     const jobId = kind === 'oficio' ? jobIdByName(entry.name) : undefined;
     return (
       <li key={`${kind}:${entry.name}`} className="farm-row">
-        <span className="farm-name">{jobId !== undefined && <WakfuJobIcon jobId={jobId} size={18} />}{entry.name}<small>{kind}</small></span>
-        <span>+{fmt(entry.xp)} XP</span>
+        <span className="farm-name">{jobId !== undefined ? <WakfuJobIcon jobId={jobId} size={18} /> : <WakfuIcon icon="ally" size={16} />}{entry.name}<small>{kind}</small></span>
+        <span><WakfuIcon icon="xp" size={13} /> +{fmt(entry.xp)} XP</span>
         <span className="farm-rate">{rate(perHour(entry.xp, session.elapsedMs))}</span>
         <span className="farm-left">
           {entry.levels > 0 && <b>+{entry.levels} niv. · </b>}
@@ -64,9 +64,9 @@ export function FarmSessionCard({ session, onReset, busy, hud, onHud, crafts, on
         <div className="rc-stat"><span>Kamas netas</span><strong>{net < 0 ? '−' : ''}{fmt(Math.abs(net))}</strong>
           <span className="rc-stat-sub">+{fmt(session.kamasWon)} / −{fmt(session.kamasLost)}</span></div>
         <div className="rc-stat"><span>Kamas por hora</span><strong>{rate(perHour(net, session.elapsedMs))}</strong></div>
-        <div className="rc-stat"><span>Combates</span><strong>{fmt(session.fights)}</strong>
+        <div className="rc-stat"><span><WakfuIcon icon="damage" size={14} /> Combates</span><strong>{fmt(session.fights)}</strong>
           <span className="rc-stat-sub">{rate(perHour(session.fights, session.elapsedMs))}</span></div>
-        <div className="rc-stat"><span>Objetos recogidos</span><strong>{fmt(session.items.reduce((sum, item) => sum + item.quantity, 0))}</strong></div>
+        <div className="rc-stat"><span><WakfuIcon icon="loot" size={14} /> Objetos recogidos</span><strong>{fmt(session.items.reduce((sum, item) => sum + item.quantity, 0))}</strong></div>
       </div>
       {(session.characters.length > 0 || session.jobs.length > 0) && (
         <ul className="farm-list">{rows(session.characters, 'personaje')}{rows(session.jobs, 'oficio')}</ul>

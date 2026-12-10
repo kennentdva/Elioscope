@@ -1,4 +1,4 @@
-# Market scan: while the player turns the Mercadillo's pages in Wakfu, read the list each time
+﻿# Market scan: while the player turns the Mercadillo's pages in Wakfu, read the list each time
 # it changes and settles. Runs after market-ocr.ps1 (Get-MarketBitmap, Get-MarketOcr).
 # Only the window's picture is taken (PrintWindow, like a screenshot): no input to Wakfu.
 # stdout, one JSON line each: an OCR capture of the list (window coordinates), or
@@ -146,19 +146,21 @@ while ($true) {
     if ($ElioscopePid -and !(Get-Process -Id $ElioscopePid -ErrorAction SilentlyContinue)) { exit }
     $bitmap = $null
     try {
+        if (!$table -and ([DateTime]::Now - $lastLook).TotalSeconds -lt 2) {
+            Start-Sleep -Milliseconds 350
+            continue
+        }
         $bitmap = Get-MarketBitmap
         if (!$table) {
             # No list known yet: a full read every 2 s until the market shows up.
-            if (([DateTime]::Now - $lastLook).TotalSeconds -ge 2) {
-                $lastLook = [DateTime]::Now
-                $ocr = Get-MarketOcr $bitmap
-                $table = Find-Table $ocr $bitmap.Width $bitmap.Height
-                if ($table) {
-                    $ocr = Read-Table $bitmap $table
-                    [Console]::Out.WriteLine(($ocr | ConvertTo-Json -Depth 5 -Compress)); [Console]::Out.Flush()
-                    $emitted = [ScanPixels]::Sample($bitmap, $table); $previous = $emitted; $lastStatus = ''
-                } elseif ($lastStatus -ne 'no-market') { Write-Status 'no-market'; $lastStatus = 'no-market' }
-            }
+            $lastLook = [DateTime]::Now
+            $ocr = Get-MarketOcr $bitmap
+            $table = Find-Table $ocr $bitmap.Width $bitmap.Height
+            if ($table) {
+                $ocr = Read-Table $bitmap $table
+                [Console]::Out.WriteLine(($ocr | ConvertTo-Json -Depth 5 -Compress)); [Console]::Out.Flush()
+                $emitted = [ScanPixels]::Sample($bitmap, $table); $previous = $emitted; $lastStatus = ''
+            } elseif ($lastStatus -ne 'no-market') { Write-Status 'no-market'; $lastStatus = 'no-market' }
         } else {
             $sample = [ScanPixels]::Sample($bitmap, $table)
             # Read once the list has settled (two equal looks) and differs from the last read:

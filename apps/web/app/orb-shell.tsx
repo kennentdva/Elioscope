@@ -27,6 +27,8 @@ export type ShellSection = {
 type OrbProps = {
   /** Brief flash after a reader read in Wakfu: recognised (ok) or an item box it could not match (miss). */
   pulse?: 'ok' | 'miss';
+  /** Market scan under way: pages read («12/54»), readable over Wakfu with one screen. */
+  badge?: string;
   /** A fight is being read right now: the ring pulses. */
   live?: boolean;
   /** Something needs a look (an update): a gold dot. */
@@ -36,6 +38,7 @@ type OrbProps = {
   /** Desktop only: dragging the orb moves the window. */
   draggable?: boolean;
   onActivate: () => void;
+  onContextMenu?: () => void;
 };
 
 type DragWindow = { startDragging?: () => Promise<void> };
@@ -47,7 +50,7 @@ function currentWindow(): DragWindow | null {
 }
 
 /** The round button: a click opens, a drag moves the window (desktop). */
-export function Orb({ live, alert, pulse, size = 56, title = 'Elioscope', draggable, onActivate }: OrbProps) {
+export function Orb({ live, alert, pulse, badge, size = 56, title = 'Elioscope', draggable, onActivate, onContextMenu }: OrbProps) {
   const press = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -79,9 +82,11 @@ export function Orb({ live, alert, pulse, size = 56, title = 'Elioscope', dragga
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onClick={onClick}
+      onContextMenu={onContextMenu ? event => { event.preventDefault(); onContextMenu(); } : undefined}
     >
       <span className="orb-core"><EliaCube size={Math.round(size * 0.56)} /></span>
       {alert && <span className="orb-alert" aria-hidden="true" />}
+      {badge && <span className="orb-badge" aria-hidden="true">{badge}</span>}
       {pulse && <span className="orb-flag" aria-hidden="true">{pulse === 'ok' ? '✓' : '?'}</span>}
     </button>
   );
@@ -96,10 +101,12 @@ type RadialProps = {
   floating?: boolean;
   onPick: (id: string) => void;
   onClose: () => void;
+  /** A task going on (the market scan): its state and buttons under the orb. */
+  task?: { label: string; actions: { label: string; icon: ReactNode; onClick: () => void }[] };
 };
 
 /** Sections around the orb; the orb in the centre closes the menu. */
-export function RadialMenu({ sections, active, live, alert, floating, onPick, onClose: close }: RadialProps) {
+export function RadialMenu({ sections, active, live, alert, floating, onPick, onClose: close, task }: RadialProps) {
   // The sections fold back into the orb before the menu goes away (a pick opens at once).
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -151,6 +158,10 @@ export function RadialMenu({ sections, active, live, alert, floating, onPick, on
       <div className="radial-center">
         <Orb live={live} alert={alert} size={64} title="Cerrar menú" onActivate={() => onClose.current()} />
       </div>
+      {task && <div className="radial-task" role="group" aria-label={task.label}>
+        <span>{task.label}</span>
+        {task.actions.map(action => <button key={action.label} type="button" title={action.label} aria-label={action.label} onClick={action.onClick}>{action.icon}</button>)}
+      </div>}
     </nav>
   );
 

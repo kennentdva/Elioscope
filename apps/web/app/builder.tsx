@@ -2,6 +2,9 @@
 
 import {
   Activity,
+  Pause,
+  Play,
+  Square,
   ArrowDownToLine,
   ArrowUpFromLine,
   Ban,
@@ -17,7 +20,10 @@ import {
   Lightbulb,
   Minimize2,
   Palette as PaletteIcon,
+  Lock,
+  LockOpen,
   Pin,
+  RefreshCw,
   Receipt,
   Shield,
   SlidersHorizontal,
@@ -30,7 +36,8 @@ import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell'
 import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, learnRosters, nameSalida } from './journal-logic';
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { idleScanState, pauseScan, resumeScan, scanState, stopScan, subscribeScan, type ScanBeat } from './market-scan-store';
 import { EquipmentIcon, RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
 import {
@@ -101,17 +108,20 @@ import { buildMarketPriceBook, getTauriBridge, type NativeCombatState } from './
 import { DungeonJournal } from './dungeon-journal';
 import { MarketPanel } from './market-panel';
 import { ProfessionsPanel } from './professions-panel';
+import { BuildHistory } from './build-history';
+import { appendBuildSnapshot, diffSnapshots, removeBuildSnapshot, type BuildSnapshot } from './build-history-logic';
 import { SetComparison } from './set-comparison';
 import { characterSheet, totalMastery } from './character-sheet-logic';
 import { CharacterSheetView } from './character-sheet';
 import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } from './characteristics-logic';
 import { CharacteristicsPanel } from './characteristics-panel';
 import { ElementPicker } from './element-picker';
-import { countEnchantedSlots, resolveRandomElements, usualElements, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
+import { countEnchantedSlots, isSocketableSlot, resolveRandomElements, usualElements, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
 import { EnchantmentsPanel, SocketShape } from './enchantments-panel';
 import { EquipmentForge, qualityStyle, type ForgeView } from './equipment-forge';
 import { ComboEditor } from './combo-editor';
 import { FightDungeonGuide, openDungeonGuide, useDungeons, useGuideAutoOpen } from './dungeon-guide';
+import { dungeonTactics } from './dungeon-tactics';
 import { dungeonForFight, findDungeon } from './dungeon-guide-logic';
 import { GuidePanel } from './guide-panel';
 import { MobParade, SkinControls, useGameTheme, useMobsEnabled } from './wakfu-skin';
@@ -126,7 +136,10 @@ import { CommunityBox } from './community-box';
 import { communityReady, setSharing, sharingAsked } from './community';
 import { normalizeBuildDeck } from './build-deck';
 import { deckPassiveCharacteristics } from './passive-stats';
-import { storedScanPrices } from './market-scan-logic';
+import { marketInfoOf, storedScanOffers, storedScanPrices } from './market-scan-logic';
+import { normalizeServer, pickMarket, type CommunityPrice } from './market-share-logic';
+import { cachedCommunityPrices, loadCommunityPrices } from './market-share';
+import { setScanServer } from './market-scan-store';
 import { blurCollapses, isSwitchKey } from './panel-focus-logic';
 import { findItemBox, findSpellBox, readBoxBounds, readEnchantment, storedAveragePrices, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
 import { ReaderToggle } from './reader-toggle';
@@ -179,6 +192,7 @@ export default function Builder() {
   const [tab, setTab] = useState<Tab>('combat');
   // Desktop: the window is an orb that opens a radial menu and a panel.
   const [shellMode, setShellMode] = useState<ShellMode>('panel');
+  const [orbQuickRestart, setOrbQuickRestart] = useState(false);
   const openPanelRef = useRef<(next: Tab) => void>(() => {});
   const openGuideRef = useRef<() => void>(() => {});
   const collapseRef = useRef<() => void>(() => {});
@@ -231,6 +245,30 @@ export default function Builder() {
   ), [workspace.journal, workspace.characters]);
   // What the reader just read, shown for a moment on the orb (the player is looking at Wakfu).
   const [readFlash, setReadFlash] = useState<{ label: string; ok: boolean } | null>(null);
+  // Market scan over Wakfu: the orb shows pages read and flashes ✓ or ? on each page.
+  const scan = useSyncExternalStore(subscribeScan, scanState, idleScanState);
+  const [scanFlash, setScanFlash] = useState<ScanBeat | null>(null);
+  useEffect(() => {
+    if (!scan.beat) return;
+    setScanFlash(scan.beat);
+    const timer = setTimeout(() => setScanFlash(null), 2500);
+    return () => clearTimeout(timer);
+  }, [scan.beat]);
+  const scanCount = scan.total ? `${scan.done}/${scan.total}` : `${scan.pages} pág.`;
+  const scanBadge = scan.on ? scanCount : scan.paused ? `⏸ ${scanCount}` : undefined;
+  // Under the orb in its menu: pause, resume or end the scan without opening the panel.
+  const scanTask = scan.on || scan.paused ? {
+    label: scan.on ? `Mercado ${scanCount}` : `En pausa ${scanCount}`,
+    actions: [
+      scan.on
+        ? { label: 'Pausar escaneo', icon: <Pause size={14} />, onClick: () => void pauseScan() }
+        : { label: 'Seguir escaneando', icon: <Play size={14} />, onClick: () => void resumeScan() },
+      { label: 'Terminar escaneo', icon: <Square size={13} />, onClick: () => void stopScan() },
+    ],
+  } : undefined;
+  const scanTitle = scanFlash
+    ? (scanFlash.ok ? `Mercado: página leída, ${scanFlash.saved} ${scanFlash.saved === 1 ? 'precio guardado' : 'precios guardados'}` : `Mercado: ${scanFlash.message ?? 'no pude leer la página'}`)
+    : scan.on ? `Mercado: ${scan.total ? `${scan.done} de ${scan.total} páginas` : `${scan.pages} páginas`} · ${scan.prices} precios nuevos` : null;
   const readFlashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flashRead = (label: string, ok = true, notice?: string, lines?: ReadLine[]) => {
     setReadFlash({ label, ok });
@@ -412,10 +450,17 @@ export default function Builder() {
     let unlistenGuide: (() => void) | undefined;
     let unlistenAppUpdate: (() => void) | undefined;
 
+    let lastCombatJson = '';
+    const applyCombat = (next: NativeCombatState) => {
+      const snap = JSON.stringify(next);
+      if (snap === lastCombatJson) return;
+      lastCombatJson = snap;
+      setNativeCombat(next);
+    };
     const refresh = async () => {
       try {
         const next = await bridge.core.invoke<NativeCombatState>('combat_get_state');
-        if (!cancelled) setNativeCombat(next);
+        if (!cancelled) applyCombat(next);
       } catch {
         /* wait for backend */
       }
@@ -437,7 +482,7 @@ export default function Builder() {
     if (bridge.event?.listen) {
       bridge.event
         .listen<NativeCombatState>('combat:update', event => {
-          if (!cancelled && event?.payload) setNativeCombat(event.payload);
+          if (!cancelled && event?.payload) applyCombat(event.payload);
         })
         .then(fn => {
           if (cancelled) fn();
@@ -707,6 +752,23 @@ export default function Builder() {
   }, []);
   const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog, storedAveragePrices(), storedScanPrices()),
     [workspace.records, workspace.catalog, readItems, scanVersion]);
+  // The scan's prices and offers per piece, for Equipo, the piece sheet and the Catálogo.
+  // scanVersion re-reads them when a scan saves a page.
+  // Prices are per server: the active character's, as players of that server see them.
+  const activeServer = normalizeServer(workspace.characters?.find(character => character.id === workspace.activeCharacterId)?.server);
+  const [communityPrices, setCommunityPrices] = useState<Record<number, CommunityPrice>>({});
+  useEffect(() => {
+    setScanServer(activeServer);
+    if (!activeServer) { setCommunityPrices({}); return; }
+    setCommunityPrices(cachedCommunityPrices(activeServer));
+    let live = true;
+    void loadCommunityPrices(activeServer).then(prices => { if (live) setCommunityPrices(prices); });
+    return () => { live = false; };
+  }, [activeServer]);
+  const marketOf = useMemo(() => {
+    const prices = storedScanPrices(), offers = storedScanOffers();
+    return (id: number) => pickMarket(marketInfoOf(id, prices, offers), communityPrices[id]);
+  }, [scanVersion, communityPrices]);
   // Where build pieces come from: this character's jobs and stock, the Diario, prices and who holds what.
   const originContext = useMemo(() => ({
     jobLevels: workspace.jobLevels ?? {},
@@ -949,39 +1011,53 @@ export default function Builder() {
    * Puts on every piece read from the game at once (newest read wins a slot), with its shards.
    * Pieces that would remove another one (two-handed weapons…) are left for the single button.
    */
-  function equipAllRead() {
+  async function equipAllRead() {
     const index = equipmentIndex;
     if (!index) return;
     const skipped: string[] = [];
     let placed = 0;
-    update(current => {
-      // The updater may run more than once: count from zero each time.
-      skipped.length = 0;
-      placed = 0;
-      let equippedNow = { ...current.equipped };
-      let enchantments = { ...current.enchantments };
-      const taken = new Set<number>();
-      for (const read of readItems) {
-        const slots = index.items.find(entry => entry.item_id === read.itemId)?.slot_ids ?? [read.slot];
-        const position = slots.find(slot => !taken.has(slot) && equippedNow[slot] === read.itemId)
-          ?? slots.find(slot => !taken.has(slot));
-        if (position === undefined) { skipped.push(read.name); continue; }
-        const probe = { ...current, equipped: equippedNow };
-        if (previewEquip(probe, current.catalog ?? emptyCatalog, index, position, read.itemId).conflicts.length) { skipped.push(read.name); continue; }
-        const next = { ...equippedNow, [position]: read.itemId };
-        enchantments = { ...equipmentEnchantmentsAfterChange(equippedNow, next, enchantments) };
-        enchantments[position] = readEnchantment(enchantments[position], read);
-        equippedNow = next;
-        taken.add(position);
-        placed++;
-      }
-      return { ...current, equipped: equippedNow, enchantments };
-    });
-    setMessage(`Equipadas ${placed} piezas leídas del juego${skipped.length ? `. Revisa a mano: ${skipped.join(', ')}` : ''}.`);
+    try {
+      await updateAsync(current => {
+        skipped.length = 0;
+        placed = 0;
+        let equippedNow = { ...current.equipped };
+        let enchantments = { ...current.enchantments };
+        const taken = new Set<number>();
+        for (const read of readItems) {
+          const slots = index.items.find(entry => entry.item_id === read.itemId)?.slot_ids ?? [read.slot];
+          const position = slots.find(slot => !taken.has(slot) && equippedNow[slot] === read.itemId)
+            ?? slots.find(slot => !taken.has(slot));
+          if (position === undefined) { skipped.push(read.name); continue; }
+          const probe = { ...current, equipped: equippedNow };
+          if (previewEquip(probe, current.catalog ?? emptyCatalog, index, position, read.itemId).conflicts.length) { skipped.push(read.name); continue; }
+          const next = { ...equippedNow, [position]: read.itemId };
+          enchantments = { ...equipmentEnchantmentsAfterChange(equippedNow, next, enchantments) };
+          enchantments[position] = readEnchantment(enchantments[position], read);
+          equippedNow = next;
+          taken.add(position);
+          placed++;
+        }
+        const nextHistory = placed > 0
+          ? appendBuildSnapshot(current.history, {
+            at: Date.now(),
+            label: (current.history?.length ?? 0) === 0 ? `Inicio · leído de Wakfu (${placed} piezas)` : `Lectura OCR (${placed} piezas)`,
+            source: 'ocr',
+            level: current.level,
+            equipped: equippedNow,
+            enchantments,
+            points: current.points,
+          })
+          : current.history;
+        return { ...current, equipped: equippedNow, enchantments, history: nextHistory };
+      });
+      setMessage(`Equipadas ${placed} piezas leídas del juego${skipped.length ? `. Revisa a mano: ${skipped.join(', ')}` : ''}.`);
+    } catch (error) {
+      setMessage(`Cambios sin guardar. ${errorText(error)}`);
+    }
   }
 
   /** Puts on a piece read from the game, with the shards the game showed. */
-  function equipReadItem(read: ReadItem) {
+  async function equipReadItem(read: ReadItem) {
     const item = equipmentIndex?.items.find(entry => entry.item_id === read.itemId);
     const slots = item?.slot_ids ?? [read.slot];
     const position = slots.find(slot => equipped[slot] === read.itemId) ?? slots.find(slot => equipped[slot] === undefined) ?? slots[0];
@@ -991,13 +1067,17 @@ export default function Builder() {
       setMessage(`Confirma el cambio y vuelve a pulsar «Equipar» para poner los engarces de ${read.name}.`);
       return;
     }
-    update(current => {
-      const next = { ...current.equipped, [position]: read.itemId };
-      const enchantments = { ...equipmentEnchantmentsAfterChange(current.equipped ?? {}, next, current.enchantments) };
-      enchantments[position] = readEnchantment(enchantments[position], read);
-      return { ...current, equipped: next, enchantments };
-    });
-    setMessage(`${read.name} equipada${read.sockets.length || read.sublimation ? ' con sus engarces del juego' : ''}.`);
+    try {
+      await updateAsync(current => {
+        const next = { ...current.equipped, [position]: read.itemId };
+        const enchantments = { ...equipmentEnchantmentsAfterChange(current.equipped ?? {}, next, current.enchantments) };
+        enchantments[position] = readEnchantment(enchantments[position], read);
+        return { ...current, equipped: next, enchantments };
+      });
+      setMessage(`${read.name} equipada${read.sockets.length || read.sublimation ? ' con sus engarces del juego' : ''}.`);
+    } catch (error) {
+      setMessage(`Cambios sin guardar. ${errorText(error)}`);
+    }
   }
 
   function toggleForgePin(position: number, id: number) {
@@ -1346,7 +1426,7 @@ export default function Builder() {
   // with none known, the Guía › Mazmorras chapter to pick it.
   openGuideRef.current = () => {
     const dungeon = dungeons ? (fightFoes && dungeonForFight(dungeons, fightFoes)) || (recentDungeon ? findDungeon(dungeons, recentDungeon) : undefined) : undefined;
-    if (dungeon) {
+    if (dungeon && !dungeonTactics(dungeon)) {
       void openDungeonGuide(dungeon);
       return;
     }
@@ -1453,6 +1533,14 @@ export default function Builder() {
               };
             }), [workspace, activeBuildId, characteristicsById, itemsMetaById]); // builds derive from workspace
 
+  const restartApp = () => {
+    const bridge = getTauriBridge();
+    if (bridge) void bridge.core.invoke('app_restart').catch(() => {});
+  };
+  const orbTask = scanTask ?? (desktop && orbQuickRestart ? {
+    label: 'Elioscope',
+    actions: [{ label: 'Reiniciar', icon: <RefreshCw size={12} />, onClick: restartApp }],
+  } : undefined);
   if (desktop && shellMode !== 'panel') {
     return (
       <div className="shell-compact" data-theme={shellTheme} style={shellStyle}>
@@ -1461,10 +1549,12 @@ export default function Builder() {
             <Orb
               live={fightLive}
               alert={updateWaiting}
-              pulse={readFlash ? (readFlash.ok ? 'ok' : 'miss') : undefined}
+              pulse={readFlash ? (readFlash.ok ? 'ok' : 'miss') : scanFlash ? (scanFlash.ok ? 'ok' : 'miss') : undefined}
+              badge={scanBadge}
               draggable
-              title={readFlash ? (readFlash.ok ? `Modo lector: leído «${readFlash.label}»` : `Modo lector: leí ${readFlash.label}`) : updateWaiting ? 'Elioscope · hay una actualización' : fightLive ? 'Elioscope · combate en curso' : 'Elioscope'}
-              onActivate={() => void goShell('menu')}
+              title={readFlash ? (readFlash.ok ? `Modo lector: leído «${readFlash.label}»` : `Modo lector: leí ${readFlash.label}`) : scanTitle ? scanTitle : updateWaiting ? 'Elioscope · hay una actualización' : fightLive ? 'Elioscope · combate en curso' : 'Elioscope (clic derecho: reiniciar)'}
+              onActivate={() => { setOrbQuickRestart(false); void goShell('menu'); }}
+              onContextMenu={() => { setOrbQuickRestart(true); void goShell('menu'); }}
             />
           </div>
         ) : (
@@ -1473,8 +1563,9 @@ export default function Builder() {
             active={tab}
             live={fightLive}
             alert={updateWaiting}
-            onPick={id => openPanelRef.current(id as Tab)}
-            onClose={() => void goShell('orb')}
+            onPick={id => { setOrbQuickRestart(false); openPanelRef.current(id as Tab); }}
+            onClose={() => { setOrbQuickRestart(false); void goShell('orb'); }}
+            task={orbTask}
           />
         )}
       </div>
@@ -1502,8 +1593,9 @@ export default function Builder() {
             size={40}
             live={fightLive}
             alert={updateWaiting}
-            title={desktop ? 'Recoger en el orbe' : 'Secciones'}
+            title={desktop ? 'Recoger en el orbe (clic derecho: reiniciar)' : 'Secciones'}
             onActivate={() => void (desktop ? goShell('orb') : setShellMode('menu'))}
+            onContextMenu={desktop ? () => { setOrbQuickRestart(true); void goShell('menu'); } : undefined}
           />
           <div className="panel-title" data-tauri-drag-region>
             {activeSection?.icon}
@@ -1777,7 +1869,7 @@ export default function Builder() {
               </details>}
               <ul>
                 {readItems.map(read => <li key={read.itemId}>
-                  <span><b>{read.name}</b> <small>nv. {read.level}</small>
+                  <span><EquipmentIcon itemId={read.itemId} slot={read.slot} graphic={graphics.get(read.itemId)} /> <b>{read.name}</b> <small>nv. {read.level}</small>
                     {read.sockets.length > 0 && <span className="reader-sockets">{read.sockets.map((socket, index) => {
                       const shard = socket.shard ? shardDefinitions.find(entry => entry.id === socket.shard) : undefined;
                       return <span key={index} title={shard ? `${shard.label} · nivel ${socket.level}` : 'Ranura vacía'}>
@@ -1795,6 +1887,8 @@ export default function Builder() {
               </ul>
             </section>}
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
+              marketOf={marketOf}
+              wantedSockets={wornSlot => workspace.enchantments?.[wornSlot]?.sockets.map(socket => socket.color) ?? (isSocketableSlot(wornSlot) ? [4, 4, 4, 4] : [])}
               wornExtras={(wornSlot, id) => <ElementPicker characteristics={characteristicsById.get(id)} enchantment={workspace.enchantments?.[wornSlot]}
                 usual={usualElements(workspace.enchantments)} disabled={!ready || busy}
                 onChange={next => update(value => ({ ...value, enchantments: { ...value.enchantments, [wornSlot]: next } }))} />}
@@ -1841,7 +1935,7 @@ export default function Builder() {
                   {<>
                     <button type="button" className="icon-button" aria-pressed={pinned} title={pinned ? 'Desfijar' : 'Fijar ranura para el optimizador'}
                       aria-label={`${pinned ? 'Desfijar' : 'Fijar'} ${name(id)}`}
-                      disabled={!ready || busy} onClick={() => toggleForgePin(position, id)}><Pin size={16} /></button>
+                      disabled={!ready || busy} onClick={() => toggleForgePin(position, id)}>{pinned ? <Lock size={16} /> : <LockOpen size={16} />}</button>
                     <button type="button" className="icon-button" aria-pressed={excluded} title={excluded ? 'Volver a incluir' : 'Excluir del optimizador'}
                       aria-label={`${excluded ? 'Incluir' : 'Excluir'} ${name(id)}`}
                       onClick={() => update(value => ({
@@ -1872,7 +1966,35 @@ export default function Builder() {
               if (!restore && Object.entries(value.pins).some(([slot, id]) => next[Number(slot)] !== id)) {
                 throw new Error('El conjunto no respeta las piezas fijadas actuales. Vuelve a armarlo o desfija esas piezas.');
               }
-              return { ...value, equipped: next, enchantments: restore ?? equipmentEnchantmentsAfterChange(value.equipped ?? {}, next, value.enchantments) };
+              const nextEnchantments = restore ?? equipmentEnchantmentsAfterChange(value.equipped ?? {}, next, value.enchantments);
+              let nextHistory = value.history;
+              if (!restore) {
+                const now = Date.now();
+                if (!(nextHistory?.length) && Object.keys(value.equipped ?? {}).length > 0) {
+                  nextHistory = appendBuildSnapshot(nextHistory, {
+                    at: now - 1,
+                    label: 'Base antes del Armador',
+                    source: 'manual',
+                    level: value.level,
+                    equipped: value.equipped ?? {},
+                    enchantments: value.enchantments,
+                    points: value.points,
+                  });
+                }
+                const changed = diffSnapshots(value.equipped ?? {}, next).length;
+                if (changed > 0) {
+                  nextHistory = appendBuildSnapshot(nextHistory, {
+                    at: now,
+                    label: `Armador · cambia ${changed} ${changed === 1 ? 'pieza' : 'piezas'}`,
+                    source: 'forge',
+                    level: value.level,
+                    equipped: next,
+                    enchantments: nextEnchantments,
+                    points: value.points,
+                  });
+                }
+              }
+              return { ...value, equipped: next, enchantments: nextEnchantments, history: nextHistory };
             })}
             inventory={workspace.inventory} prices={forgePrices}
             onSendMissing={sendMissingToProfessions}
@@ -1934,6 +2056,40 @@ export default function Builder() {
                   <button type="submit" className="button secondary compact" disabled={!ready || recording || switchingBuild || !buildCode.trim()}>Importar como conjunto nuevo</button>
                 </form>
               </section>
+              <BuildHistory
+                history={workspace.history ?? []}
+                currentEquipped={equipped}
+                currentSheet={sheetForEquipment(equipped)}
+                sheetOf={(eq, ench, lv, pts) => sheetForPlan(eq, ench, lv, pts, workspace.elements)}
+                name={name}
+                graphics={graphics}
+                busy={!ready || busy || switchingBuild}
+                onSaveSnapshot={label => {
+                  update(value => ({
+                    ...value,
+                    history: appendBuildSnapshot(value.history, {
+                      at: Date.now(),
+                      label,
+                      source: 'manual',
+                      level: value.level,
+                      equipped: value.equipped ?? {},
+                      enchantments: value.enchantments,
+                      points: value.points,
+                    }),
+                  }));
+                  setMessage(`Foto «${label}» guardada en el historial de esta build.`);
+                }}
+                onRestoreSnapshot={(snap: BuildSnapshot) => {
+                  update(value => ({
+                    ...value,
+                    equipped: { ...snap.equipped },
+                    enchantments: snap.enchantments ? structuredClone(snap.enchantments) : {},
+                    ...(snap.points ? { points: { ...snap.points } } : {}),
+                  }));
+                  setMessage(`Build restaurada a «${snap.label}».`);
+                }}
+                onDeleteSnapshot={id => update(value => ({ ...value, history: removeBuildSnapshot(value.history, id) }))}
+              />
               <section className="panel workbench-share" aria-label="Comparar variantes guardadas">
                 <h2>Comparar variantes</h2>
                 <label className="field compact-field"><span>Comparar con</span>
@@ -2039,6 +2195,7 @@ export default function Builder() {
             onPromote={promoteExplorerItem}
             onRemove={removeExplorerItem}
             onExportCatalog={exportCatalog}
+            marketOf={marketOf}
           />
         )}
 
@@ -2076,6 +2233,7 @@ export default function Builder() {
             buildTitle={workspace.title}
             catalog={catalog}
             marketItems={marketItems}
+            marketServer={activeServer}
             ranking={ranking}
             ledgerScope={workspace.ledgerScope}
             inventory={workspace.inventory}

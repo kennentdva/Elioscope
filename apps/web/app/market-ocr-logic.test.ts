@@ -62,10 +62,12 @@ test('parseMarketOcrCapture groups Wakfu 1.94 History rows by coordinates, flags
         text: 'Lana de Jalató',
         words: [w('Lana', 520, 286, 36), w('de', 560, 286, 18), w('Jalató', 582, 286, 48)],
       },
+      { text: 'Vendido', words: [w('Vendido', 700, 286, 65)] },
       {
         text: '10 50 12 500',
         words: [w('10', 828, 285, 20), w('50', 1118, 285, 22), w('12', 1245, 286, 20), w('500', 1270, 286, 30)],
       },
+      { text: 'No vendido', words: [w('No', 700, 365, 18), w('vendido', 720, 365, 65)] },
       // Row 2: second distinct identical sale on the same day -> must preserve multiplicity!
       {
         text: '06/12/2026 Lana de Jalató 10 50 12 500',
@@ -105,6 +107,8 @@ test('parseMarketOcrCapture groups Wakfu 1.94 History rows by coordinates, flags
   assert.equal(parsed.rows[0].matchedItem?.id, 1846);
   assert.equal(parsed.rows[0].quantity, 50);
   assert.equal(parsed.rows[0].price, 12500);
+  assert.equal(parsed.rows[0].saleStatus, 'sold');
+  assert.equal(parsed.rows[2].saleStatus, 'unsold');
   assert.equal(parsed.rows[0].dateIso, '2026-12-06');
   assert.deepEqual(parsed.rows[0].warnings, ['no_time_in_history']);
 
@@ -164,4 +168,38 @@ test('the Mercadillo «Buscar» list: long names, level column, footer and stray
   assert.ok(parsed.rows.filter(row => row.matchedItem?.id === 3).every(row => row.matchConfidence === 'exact'), 'level 110 picks the 110 crown');
   // Cheapest unit price per item: 8.000 for 2 beats 10.000 for 1.
   assert.deepEqual(listingUnitPrices(parsed.rows).sort((a, b) => a.itemId - b.itemId).map(p => [p.itemId, p.unit]), [[1, 2500000], [3, 4000]]);
+});
+
+test('the Mercadillo «Buscar» list: a name on two lines is one row, and a name the OCR cut short still matches', async () => {
+  const { parseMarketOcrCapture } = await import('./market-ocr-logic.ts');
+  const w = (text: string, x: number, y: number, width = text.length * 9) => ({ text, x, y, w: width, h: 14 });
+  const line = (...words: ReturnType<typeof w>[]) => ({ text: words.map(word => word.text).join(' '), words });
+  // Layout of the 2026-12-09 captures: the name's second line sits ~21 px under the first,
+  // and the level, quantity and price between both.
+  const capture = {
+    width: 1921, height: 1081,
+    lines: [
+      line(w('Nombre', 606, 384), w('Niv.', 948, 384, 30), w('Encantamiento', 1025, 384), w('Cantidad', 1187, 384), w('Precio', 1351, 384)),
+      line(w('Hombreras', 673, 420), w('de', 760, 420), w('Prueba', 785, 420)),
+      line(w('170', 952, 430, 24), w('1', 1226, 430, 8), w('500.000', 1314, 429, 70)),
+      line(w('enmascarado', 673, 441)),
+      line(w('Cintolgaz', 673, 490), w('170', 952, 490, 24), w('1', 1226, 490, 8), w('50.000', 1314, 489, 60)),
+      line(w('Archiemblema', 672, 540), w('-', 790, 540, 6), w('Ficticio', 800, 540), w('el', 880, 540, 14), w('170', 952, 549, 24), w('1', 1226, 549, 8), w('1.250.000', 1314, 549, 80)),
+      line(w('Caballero', 673, 561)),
+    ],
+  };
+  const items = [
+    { id: 1, name: 'Hombreras de Prueba enmascarado', level: 170 },
+    { id: 2, name: 'Hombreras de Prueba enmascarado', level: 200 },
+    { id: 3, name: 'Cintolgazán', level: 170 },
+    { id: 4, name: 'Cintolgazán', level: 167 },
+    { id: 5, name: 'Archiemblema - Ficticio el Caballero', level: 170 },
+  ];
+  const parsed = parseMarketOcrCapture(capture, items);
+  assert.deepEqual(parsed.rows.map(row => [row.rawName, row.matchedItem?.id ?? null, row.price]), [
+    ['Hombreras de Prueba enmascarado', 1, 500000],
+    ['Cintolgaz', 3, 50000],
+    ['Archiemblema - Ficticio el Caballero', 5, 1250000],
+  ]);
+  assert.equal(parsed.rows[1].matchConfidence, 'fuzzy', 'a cut name is a guess, flagged as such');
 });

@@ -2,12 +2,13 @@ import { ArrowLeftRight, X } from 'lucide-react';
 import { auditGear } from './gear-audit-logic';
 import { slotNames, type Stats } from './builder-data';
 import { fmt } from './builder-logic';
+import { WakfuCharacteristicIcon } from './wakfu-icons';
 
-const statsRows: { label: string; value: (stats: Stats) => number; unit?: string }[] = [
-  { label: 'PA', value: stats => stats.ap },
-  { label: 'PM', value: stats => stats.mp },
-  { label: 'Crítico', value: stats => stats.critical, unit: '%' },
-  { label: 'Resistencia mínima', value: stats => Math.min(...stats.resistance) },
+const statsRows: { label: string; icon: string; value: (stats: Stats) => number; unit?: string }[] = [
+  { label: 'PA', icon: 'AP', value: stats => stats.ap },
+  { label: 'PM', icon: 'MP', value: stats => stats.mp },
+  { label: 'Crítico', icon: 'FEROCITY', value: stats => stats.critical, unit: '%' },
+  { label: 'Resistencia mínima', icon: 'RES_IN_PERCENT', value: stats => Math.min(...stats.resistance) },
 ];
 
 export function SetComparison({
@@ -59,7 +60,7 @@ export function SetComparison({
               const delta = compatible && before !== null && after !== null ? after - before : null;
               return (
                 <tr key={row.label}>
-                  <th scope="row" title={row.label === 'Resistencia mínima' ? 'Puntos planos del elemento con menor resistencia.' : undefined}>{row.label}</th>
+                  <th scope="row" title={row.label === 'Resistencia mínima' ? 'Puntos planos del elemento con menor resistencia.' : undefined}><WakfuCharacteristicIcon code={row.icon} size={15} /> {row.label}</th>
                   <td>{before === null ? '—' : `${fmt(before)}${row.unit ?? ''}`}</td>
                   <td>{after === null ? '—' : `${fmt(after)}${row.unit ?? ''}`}</td>
                   <td data-delta={delta === null ? undefined : Math.sign(delta)}>{delta === null ? '—' : `${delta > 0 ? '+' : ''}${fmt(delta)}${row.unit === '%' ? ' pp' : ''}`}</td>

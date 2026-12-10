@@ -5,6 +5,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -ReferencedAssemblies System.Drawing @'
 using System;
@@ -144,7 +145,10 @@ while ($true) {
     try {
         $parts = $request.Trim([char]0xFEFF, ' ').Split(' ') | ForEach-Object { [int]$_ }
         if ($parts.Count -ne 4 -or $parts[2] -lt 20 -or $parts[3] -lt 20 -or $parts[2] -gt 2400 -or $parts[3] -gt 2400) { throw 'bad request' }
-        $x, $y, $w, $h = $parts
+        $capture = [Drawing.Rectangle]::new($parts[0], $parts[1], $parts[2], $parts[3])
+        $visible = [Drawing.Rectangle]::Intersect($capture, [Windows.Forms.SystemInformation]::VirtualScreen)
+        if ($visible.Width -lt 20 -or $visible.Height -lt 20) { throw 'capture outside the desktop' }
+        $x, $y, $w, $h = $visible.X, $visible.Y, $visible.Width, $visible.Height
         $shot = New-Object Drawing.Bitmap $w, $h
         $g = [Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($x, $y, 0, 0, $shot.Size); $g.Dispose()
         # Game fonts are small: twice the size reads far better.
@@ -180,7 +184,8 @@ while ($true) {
             $lines += $entry
             # The socket row sits just above the type line ([Botas]); if the OCR missed that line,
             # above the price line instead.
-            if ($sockets.Count -eq 0 -and $line.Text -match '^[\[\(][\p{L} ]{3,24}[\]\)]$') { $sockets = [ReaderPixels]::Sockets($shot, $lx - 30, $ly - 26, $ly - 3) }
+            # An inventory tooltip can put the level on the same OCR line as «(Bastón (Dos manos))».
+            if ($sockets.Count -eq 0 -and $line.Text -match '^(?:[^\[\(]{1,5}\s)?[\[\(][\p{L} ()-]{3,48}[\]\)](?:\s+Niv\.?\s*\d{0,3})?\s*$') { $sockets = [ReaderPixels]::Sockets($shot, $lx - 30, $ly - 26, $ly - 3) }
             elseif ($sockets.Count -eq 0 -and $line.Text -match '^Prec') { $priceSockets = [ReaderPixels]::Sockets($shot, $lx - 4, $ly - 48, $ly - 24) }
         }
         if ($sockets.Count -eq 0) { $sockets = $priceSockets }

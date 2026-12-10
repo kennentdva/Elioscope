@@ -546,7 +546,14 @@ enum Download {
 
 async fn download_file(url: &str, dest: &Path) -> Download {
     let tmp = dest.with_extension("png.tmp");
-    let mut cmd = tokio::process::Command::new("curl");
+    #[cfg(windows)]
+    let curl = {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        PathBuf::from(root).join("System32").join("curl.exe")
+    };
+    #[cfg(not(windows))]
+    let curl = PathBuf::from("curl");
+    let mut cmd = tokio::process::Command::new(curl);
     cmd.args([
         "-fsSL",
         "--max-time",

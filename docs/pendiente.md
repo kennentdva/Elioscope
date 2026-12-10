@@ -7,30 +7,32 @@ Anotado el 2026-12-09, antes de una mudanza. Lo hecho hasta aquí está en `CHAN
   - ¿Sube la barra «n de N páginas»?
   - ¿Salen las páginas que faltan y «Lista completa» al terminar?
   - ¿Aparecen los objetos con sus ranuras en la lista?
+  - ¿Aparece el pergamino junto a las ranuras de las ofertas que tienen sublimación? Compruébalo también en «Ver precios guardados».
   - Hasta ahora solo se probó con capturas fijas.
+- **Historial de precios en Libro:** tras un escaneo real, comprobar que el informe conserva páginas, filas y piezas al reiniciar. Probar «Leer mis objetos en venta» con una publicación individual y un lote. La publicación individual debe aparecer para revisión y el lote debe quedar pendiente de registro manual. Las ofertas de compra y «No vendido» deben quedar fuera del registro de ventas.
 - **Ranuras de las ofertas** en Armador › «Mejorar mi build»: ¿cuadran con las del juego (vacías o con engarce, colores)? Pon el coste por ranura.
 - **Elementos de las piezas:** vuelve a leer el equipo con el modo lector y pulsa «Equipar todo». ¿Llegan los elementos de «Dominio/Resistencia de N elementos» sin marcarlos a mano?
+- **Gafas wobóticas:** la prueba usa la versión legendaria de nivel 155 y tres líneas «38 Dominio de melé». El casco aporta 36 de base más 114 de engarces. La regresión del Constructor verifica el recuento de «Equipar todo», los tres iconos y el total de 150 de melé en una build de prueba.
+- **Botas innovadoras y Cetwo del Wey:** verificar una lectura nueva con Wakfu. Las botas deben mostrar los cuatro engarces de resistencia a tierra (40 cada uno). El bastón debe mostrar tres engarces de distancia (38 cada uno) y la ranura azul vacía. Probar el bastón también cuando la ficha se abre por encima del cursor.
 - **Panel:** solo debe recogerse con Alt+Tab o Win+Tab, no con un clic fuera.
 
-## 2. Overlay más compacto
-Lo pidió el dueño: el panel aún se ve enredado para ser un overlay. Revisarlo pantalla por pantalla, con capturas antes y después:
-- menos texto de ayuda a la vista;
-- filas más bajas;
-- todo con iconos del juego.
+## 1b. Precios compartidos por servidor (Supabase)
+- Revisar con el dueño `supabase/migrations/003_market_prices.sql`. Si lo aprueba:
+  1. aplicarla en el proyecto de Comunidad;
+  2. poner `MARKET_SHARING_READY = true` en `apps/web/app/market-share.ts`;
+  3. probar con dos instalaciones.
+- Riesgo conocido: cualquiera puede enviar precios falsos. La mediana por instalación lo suaviza cuando hay varios jugadores, pero no con uno solo.
 
-Skills: `ui-ux-design-system`, `frontend-ui-engineering`, `accessibility-audit`.
+## 2. Overlay más compacto (hecho en Armador/Constructor; revisar resto si hace falta)
+- Hecho: lavado visual estilo Wakfu en el Constructor/Armador (cabeceras petrol-teal, rejilla 2×2, candados, ficha flotante al pasar el ratón, menos texto de ayuda, iconos originales en todas las vistas).
+- Opcional: revisar con capturas si queda alguna pestaña secundaria por compactar.
 
-## 3. Revisión antes de publicar
-Pasar `security-and-hardening`, `performance-optimization` y `code-review-and-quality` sobre todo lo de «Sin publicar», sobre todo:
-- el worker de PowerShell del mercado;
-- el lector de píxeles;
-- el almacenamiento local.
-
-Opcional: `constraint-driven-development` para dejar los requisitos escritos. Si se buscan skills nuevas en GitHub, proponer la lista al dueño antes de instalar nada.
+## 3. Revisión antes de publicar (hecho)
+- Pasada completa de seguridad y rendimiento aplicada (`links.rs`, `icons.rs`, `game_assets.rs`, `overlay_server.rs`, `wakfu_theme.rs`, `combat/mod.rs`, `market-scan.ps1`, `quests-logic.ts`, `003_market_prices.sql`, `builder-logic.ts`, `builder.tsx`, `catalog-explorer.tsx`, `upgrade-logic.ts`, `job-window-logic.ts`).
+- Pendiente solo decisión del dueño sobre `003_market_prices.sql` (Edge Function con límite por IP antes de activar `MARKET_SHARING_READY = true`) y cuándo hacer commit/etiqueta `v0.1.19`.
 
 ## 4. Más adelante
 - «Archiemblema – Patkilla el Caballero»: los nombres en dos líneas del Mercadillo no se reconocen.
-- Mostrar la sublimación de las ofertas en la lista del escaneo.
 - Sumar al optimizador el coste en kamas de rehacer engarces.
 - Mejoras de varias piezas a la vez.
 - Encantamientos en columnas, como Zenith.

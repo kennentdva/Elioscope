@@ -2,6 +2,7 @@ import { aptitudesFromPoints, characteristicLines, clampPoints } from './charact
 import { normalizeCraftBonuses } from './professions-logic.ts';
 import { normalizeBanks, normalizeCharacters, normalizeInventoryScope, normalizeProgress } from './characters-logic.ts';
 import { normalizeEnchantments } from './enchantments-logic.ts';
+import { normalizeBuildHistory } from './build-history-logic.ts';
 import {
   initialAptitudes,
   initialWorkspace,
@@ -206,6 +207,7 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     elements: normalizeBuildElements(data.elements),
     points,
     enchantments: normalizeEnchantments(data.enchantments),
+    ...(normalizeBuildHistory(data.history) ? { history: normalizeBuildHistory(data.history) } : {}),
   };
 }
 
@@ -567,16 +569,32 @@ export function currentSetStats(workspace: Workspace, catalog: Catalog, index?: 
   return { ap: baseBuildStats.ap + ap, mp: baseBuildStats.mp + mp, critical, resistance: Array<number>(4).fill(resistance) };
 }
 
+const indexItemsCache = new WeakMap<CatalogIndex, Map<number, IndexItem>>();
+function indexById(index: CatalogIndex | null | undefined): Map<number, IndexItem> | undefined {
+  if (!index) return undefined;
+  let map = indexItemsCache.get(index);
+  if (!map) {
+    map = new Map(index.items.map(item => [item.item_id, item]));
+    indexItemsCache.set(index, map);
+  }
+  return map;
+}
+
 /** Compares the equipped set with the same set after placing `itemId` in `slot`. Changes nothing. */
 export function previewEquip(workspace: Workspace, catalog: Catalog, index: CatalogIndex | null | undefined, slot: number, itemId: number): EquipPreview {
   const equipped = workspace.equipped ?? {};
+  const byId = indexById(index);
   const before = currentSetStats(workspace, catalog, index);
   const replaced = equipped[slot] !== undefined && equipped[slot] !== itemId ? equipped[slot] : undefined;
-  const blockedBy = (id: number, position: number) => catalog.candidates.find(c => c.item_id === id && c.option.slot === position)?.blocked_slots
-    ?? index?.items.find(item => item.item_id === id && item.slot_ids.includes(position))?.blocked_slots ?? [];
+  const blockedBy = (id: number, position: number) => {
+    const fromCat = catalog.candidates.find(c => c.item_id === id && c.option.slot === position)?.blocked_slots;
+    if (fromCat) return fromCat;
+    const item = byId?.get(id);
+    return item && item.slot_ids.includes(position) ? item.blocked_slots : [];
+  };
   const rarityOf = (id: number) => catalog.candidates.find(c => c.item_id === id)?.rarity
-    ?? index?.items.find(item => item.item_id === id)?.rarity ?? 'ordinary';
-  const nameOf = (id: number) => index?.items.find(item => item.item_id === id)?.name;
+    ?? byId?.get(id)?.rarity ?? 'ordinary';
+  const nameOf = (id: number) => byId?.get(id)?.name;
   const blocks = blockedBy(itemId, slot);
   const rarity = rarityOf(itemId);
   const conflicts = Object.entries(equipped)
@@ -590,7 +608,7 @@ export function previewEquip(workspace: Workspace, catalog: Catalog, index: Cata
   const next = equipWith(equipped, slot, itemId, conflicts);
   const after = summarizeEquippedSet({ ...workspace, equipped: next }, catalog, index);
   const level = catalog.candidates.find(c => c.item_id === itemId && c.option.slot === slot)?.option.required_level
-    ?? index?.items.find(item => item.item_id === itemId)?.level ?? 0;
+    ?? byId?.get(itemId)?.level ?? 0;
   const reason = after ? undefined : level > workspace.level ? 'level' : 'unverified';
   return { before, after, replaced, conflicts, ...(reason ? { reason } : {}) };
 }
@@ -613,6 +631,7 @@ export function equipmentEnchantmentsAfterChange(
 export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, index?: CatalogIndex | null): Stats | null {
   const pieces = Object.entries(workspace.equipped ?? {});
   if (!pieces.length) return null;
+  const byId = indexById(index);
   const picked: Candidate[] = [];
   const { ap, mp, critical, resistance } = workspace.aptitudes;
   const total = { ap: baseBuildStats.ap + ap, mp: baseBuildStats.mp + mp, critical, resistance: Array<number>(4).fill(resistance) };
@@ -622,9 +641,8 @@ export function summarizeEquippedSet(workspace: Workspace, catalog: Catalog, ind
       && candidate.option.slot === Number(slot)
       && !candidate.option.rune_level
       && (!candidate.option.sublimation || candidate.option.sublimation === 'none'));
-    const publicItem = variants.length === 0
-      ? index?.items.find(item => item.item_id === id && item.slot_ids.includes(Number(slot)))
-      : undefined;
+    const candidateItem = variants.length === 0 ? byId?.get(id) : undefined;
+    const publicItem = candidateItem && candidateItem.slot_ids.includes(Number(slot)) ? candidateItem : undefined;
     const piece = publicItem ? candidateFromIndex(publicItem, Number(slot), null) : variants[0];
     if (!piece || variants.length > 1 || piece.option.required_level > workspace.level) return null;
     if (picked.some(other => (piece.blocked_slots ?? []).includes(other.option.slot)

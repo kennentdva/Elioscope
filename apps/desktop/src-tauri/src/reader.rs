@@ -22,7 +22,8 @@ const MAX_TRIES: u8 = 3;
 const BOX_LINES: usize = 3;
 /// Region read around the cursor: the game opens its box to either side.
 const HALF_WIDTH: i32 = 560;
-const ABOVE: i32 = 260;
+// Tall weapon tooltips can open upwards from an inventory slot, with the header far above it.
+const ABOVE: i32 = 460;
 const BELOW: i32 = 620;
 
 #[derive(Clone, Serialize, Deserialize, Default)]

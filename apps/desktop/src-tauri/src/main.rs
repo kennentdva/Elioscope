@@ -263,6 +263,12 @@ fn set_always_on_top(window: tauri::Window, enabled: bool) -> Result<bool, Strin
 }
 
 #[tauri::command]
+fn app_restart(app: tauri::AppHandle) {
+    combat::ingame_window::close(&app);
+    app.restart();
+}
+
+#[tauri::command]
 fn hide_to_tray(window: tauri::Window) -> Result<(), String> {
     window
         .hide()
@@ -298,6 +304,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
+    let restart_item = MenuItem::with_id(app, "tray_restart", "Reiniciar Elioscope", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de Elioscope", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -308,6 +315,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             &hud_item,
             &update_item,
             &sep2,
+            &restart_item,
             &quit_item,
         ],
     )?;
@@ -338,6 +346,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move {
                     let _ = updater::perform_check(&handle, true).await;
                 });
+            }
+            "tray_restart" => {
+                combat::ingame_window::close(app);
+                app.restart();
             }
             "tray_quit" => {
                 combat::ingame_window::close(app);
@@ -427,6 +439,7 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        app_restart,
         shell::shell_mode,
         shell::shell_get_mode,
         reader::reader_enabled,
@@ -474,6 +487,7 @@ fn main() {
         read_live_combat_tick,
         set_always_on_top,
         hide_to_tray,
+        app_restart,
         shell::shell_mode,
         shell::shell_get_mode,
         reader::reader_enabled,

@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Pin, Search, Shirt, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Gauge, Hammer, Lock, LockOpen, Search, Shirt, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
@@ -12,7 +12,10 @@ import {
   type EquipPreview, type EquipmentFilters, type SetEquipmentRow,
 } from './builder-logic';
 import { ItemSource } from './item-source';
-import { WakfuCharacteristicIcon, type WakfuStatIconKey } from './wakfu-icons';
+import { MarketBlock } from './market-offers';
+import { seenWhen, type MarketInfo } from './market-scan-logic';
+import { kamasText } from './set-forge-logic';
+import { WakfuCharacteristicIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
 
 /** Wakfu rarities 0–7 with the colour family the game uses for each frame. */
 export const qualities = [
@@ -60,20 +63,59 @@ const verdictText: Record<RareCheck['verdict'], string> = {
 
 /** Relic or epic against the best ordinary piece of its slot (only one of each per build). */
 function RareVerdict({ check, quality, name, slot }: { check: RareCheck; quality?: number; name: (id: number) => string; slot: number }) {
-  const rows: [keyof RareCheck['diff'], string][] = [['ap', 'PA'], ['mp', 'PM'], ['range', 'alcance'], ['wp', 'PW'],
-    ['mastery', 'dominio'], ['resistance', 'resistencia'], ['critical', '% crítico'], ['hp', 'PdV']];
-  const parts = rows.filter(([key]) => check.diff[key]).map(([key, label]) => ({ key, text: `${signedAmount(check.diff[key], fmt)} ${label}`, sign: Math.sign(check.diff[key]) }));
+  const rows: [keyof RareCheck['diff'], string, string][] = [
+    ['ap', 'PA', 'AP'], ['mp', 'PM', 'MP'], ['range', 'alcance', 'RANGE'], ['wp', 'PW', 'WP'],
+    ['mastery', 'dominio', 'DMG_IN_PERCENT'], ['resistance', 'resistencia', 'RES_IN_PERCENT'],
+    ['critical', '% crítico', 'FEROCITY'], ['hp', 'PdV', 'HP'],
+  ];
+  const parts = rows.filter(([key]) => check.diff[key]).map(([key, label, icon]) => ({ key, icon, text: `${signedAmount(check.diff[key], fmt)} ${label}`, sign: Math.sign(check.diff[key]) }));
   return (
     <div className="rare-verdict" data-verdict={check.verdict} role="note">
       <p><strong>¿Vale la pena {quality === 7 ? 'este épico' : 'esta reliquia'}?</strong> Solo puedes llevar {quality === 7 ? 'un épico' : 'una reliquia'}.
         Frente a <b>{name(check.alternative)}</b>, la mejor {slot === 10 ? 'coraza' : 'pieza'} normal de tu nivel:</p>
-      <p className="rare-diff">{parts.length ? parts.map(part => <span key={part.key} className="delta" data-sign={part.sign}>{part.text}</span>) : 'Lo mismo.'}</p>
+      <p className="rare-diff">{parts.length ? parts.map(part => <span key={part.key} className="delta" data-sign={part.sign}><WakfuCharacteristicIcon code={part.icon} size={13} /> {part.text}</span>) : 'Lo mismo.'}</p>
       <p className="rare-say">{verdictText[check.verdict]}{slot === 10 ? ' Las corazas dan PA o PM; casi solo las reliquias y los épicos dan los dos.' : ''}</p>
     </div>
   );
 }
 
-function CharacteristicList({ value }: { value?: Characteristics }) {
+export function PieceHoverCard({
+  item, slot, graphic, price, owned, rect,
+}: {
+  item: { item_id: number; name: string; level: number; quality?: number; gfx_id?: number; characteristics?: Characteristics; passives?: string[] };
+  slot: number;
+  graphic?: number;
+  price?: number | null;
+  owned?: number;
+  rect: { left: number; right: number; top: number; bottom: number };
+}) {
+  const width = 290;
+  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const left = rect.right + 10 + width <= vw ? rect.right + 10 : Math.max(8, rect.left - width - 10);
+  const top = Math.max(8, Math.min(rect.top, vh - 340));
+  return (
+    <aside className="piece-hover-card" role="tooltip" style={{ ...qualityStyle(item.quality), left, top }}>
+      <header>
+        <span className="item-frame"><EquipmentIcon itemId={item.item_id} slot={slot} graphic={graphic ?? item.gfx_id} /></span>
+        <div>
+          <strong>{item.name}</strong>
+          <small>Nv. {item.level} · {slotNames[slot]}{item.quality !== undefined ? ` · ${qualities[item.quality]?.label}` : ''}</small>
+        </div>
+      </header>
+      <CharacteristicList value={item.characteristics} />
+      {item.passives && item.passives.length > 0 && <small className="piece-hover-note">{item.passives.join(' · ')}</small>}
+      {(price || (owned ?? 0) > 0) && (
+        <footer className="piece-hover-foot">
+          {price ? <span>Mercado: <b>{kamasText(price)}</b></span> : null}
+          {(owned ?? 0) > 0 ? <span>Tienes <b>×{fmt(owned!)}</b></span> : null}
+        </footer>
+      )}
+    </aside>
+  );
+}
+
+export function CharacteristicList({ value }: { value?: Characteristics }) {
   if (!value) return null;
   const rows: { key: string; label: string; icon: string; amount: string }[] = characteristicLabels
     .flatMap(([key, label, icon, unit]) => value[key] ? [{ key, label, icon, amount: `${signed(value[key] ?? 0)}${unit ?? ''}` }] : []);
@@ -116,8 +158,12 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, wantedSockets,
 }: {
+  /** Market price and offers of a piece (scan, later also the community). */
+  marketOf?: (id: number) => MarketInfo | undefined;
+  /** Socket colours of the piece worn in a slot, to rank offers by the sockets you need. */
+  wantedSockets?: (slot: number) => number[];
   /** Shown under a worn piece's stats: the elements of its «de N elementos» stats. */
   wornExtras?: (slot: number, id: number) => ReactNode;
   /** Every piece of a slot (no search), to check whether a relic or epic is worth it. */
@@ -176,8 +222,10 @@ export function EquipmentForge({
     if (sort === 'name') next.sort((a, b) => a.name.localeCompare(b.name, 'es') || b.level - a.level);
     if (sort === 'highest') next.sort((a, b) => b.level - a.level);
     if (sort.startsWith('stat:')) return sortByStat(next, sort.slice(5) as EquipmentFilters['stat']);
+    // Cheapest known first; pieces with no market price go last, by level.
+    if (sort === 'cheapest') next.sort((a, b) => (marketOf?.(a.id)?.kamas ?? Infinity) - (marketOf?.(b.id)?.kamas ?? Infinity) || b.level - a.level);
     return next;
-  }, [rows, filters, inventory, sort, ownedOnly]);
+  }, [rows, filters, inventory, sort, ownedOnly, marketOf]);
   const limit = limits.rows === rows ? limits.count : 40;
   const activeFilters = Number(filters.minLevel !== null) + Number(filters.maxLevel !== null)
     + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly) + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level');
@@ -206,7 +254,7 @@ export function EquipmentForge({
   const shownRow = (view === 'gear' ? find(hovered) : undefined) ?? inspectedRow ?? equippedRow;
   const detailPreview = view === 'gear' && shownRow ? preview(shownRow.slot, shownRow.id) : null;
   // What equipping the shown piece takes away, and whether a relic/epic beats the best ordinary piece.
-  const advice = (() => {
+  const advice = useMemo(() => {
     if (!shownRow || view !== 'gear') return null;
     const withPiece = (id: number) => summarizeSheet(sheetFor(equipWith(equipped, shownRow.slot, id, preview(shownRow.slot, id).conflicts)));
     const losses = equipped[shownRow.slot] === shownRow.id ? [] : keyLosses(summarizeSheet(sheet), withPiece(shownRow.id));
@@ -214,7 +262,7 @@ export function EquipmentForge({
     const rare = slotRows && isRareQuality(shownRow.quality)
       ? rarePieceCheck(shownRow, slotRows(shownRow.slot), level, withPiece) : null;
     return { losses, rare };
-  })();
+  }, [shownRow, view, equipped, sheet, level, slotRows, sheetFor, preview]);
   const emptyDetail = view === 'gear' && !shownRow && (
     <aside className="sheet-item workbench-inspector inspector-empty" aria-label="Detalle de la pieza">
       <p><strong>{slot ? slotNames[slot] : 'Ficha de la pieza'}</strong></p>
@@ -231,6 +279,7 @@ export function EquipmentForge({
             </div>
             <CharacteristicList value={characteristicsOf(shownRow.id)} />
             {equipped[shownRow.slot] === shownRow.id && wornExtras?.(shownRow.slot, shownRow.id)}
+            {marketOf && <MarketBlock info={marketOf(shownRow.id)} wanted={wantedSockets?.(shownRow.slot) ?? []} />}
             <p className="sheet-replace">
               {detailPreview.replaced ? <>Sustituye a <b>{name(detailPreview.replaced)}</b></> : equipped[shownRow.slot] === shownRow.id ? 'Equipada ahora' : 'Ranura vacía'}
             </p>
@@ -279,7 +328,7 @@ export function EquipmentForge({
               {(itemId || pinned) && <button type="button" className="workbench-pin" aria-pressed={Boolean(pinned)} disabled={!ready || busy}
                 aria-label={pinned ? `Desfijar ${name(pinned)} en ${slotNames[id]}` : `Fijar ${name(itemId)} en ${slotNames[id]}`}
                 title={pinned ? 'Desfijar para el armador' : 'Conservar al armar automáticamente'}
-                onClick={() => onPin(id, pinned ?? itemId)}><Pin size={12} /></button>}
+                onClick={() => onPin(id, pinned ?? itemId)}>{pinned ? <Lock size={12} /> : <LockOpen size={12} />}</button>}
               </div>
             );
           })}
@@ -358,7 +407,7 @@ export function EquipmentForge({
                   : typeOptions.filter(option => !option.group).map(option => <option value={option.key} key={option.key}>{option.label}</option>))}
               </select>}
               <select aria-label="Ordenar resultados" value={sort} onChange={event => setSort(event.target.value)}>
-                <option value="level">Cerca de mi nivel</option><option value="highest">Mayor nivel</option><option value="name">Nombre</option>
+                <option value="level">Cerca de mi nivel</option><option value="highest">Mayor nivel</option><option value="name">Nombre</option>{marketOf && <option value="cheapest">Más baratas (mercado)</option>}
                 <optgroup label="De mayor a menor">
                   {equipmentStatFilters.filter(([value]) => value !== 'any').map(([value, label]) => <option key={value} value={`stat:${value}`}>Más {label.toLowerCase()}</option>)}
                 </optgroup>
@@ -401,7 +450,8 @@ export function EquipmentForge({
                   <span className="item-frame"><EquipmentIcon itemId={row.id} slot={row.slot} graphic={graphics.get(row.id)} /></span>
                   <span className="forge-item-text">
                     <strong>{row.name}</strong>
-                    <small>Nv. {row.level}{!slot && ` · ${slotNames[row.slot]}`}{row.quality !== undefined && ` · ${qualities[row.quality]?.label}`}</small>
+                    <small>Nv. {row.level}{!slot && ` · ${slotNames[row.slot]}`}{row.quality !== undefined && ` · ${qualities[row.quality]?.label}`}
+                      {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={`Precio del mercado, visto ${seenWhen(market.at)}`}> · {kamasText(market.kamas)}</span>; })()}</small>
                   </span>
                   <span className="forge-deltas">
                     {listGems.map(gem => {
@@ -409,7 +459,7 @@ export function EquipmentForge({
                       const delta = before ? value - statValue(before, gem.key) : value;
                       if (!delta) return null;
                       return <span key={gem.key} className="delta" data-sign={Math.sign(delta)} data-stat={gem.key}>
-                        {signed(delta, gem.unit)} {gem.short}
+                        <WakfuIcon icon={gem.icon} size={13} /> {signed(delta, gem.unit)} {gem.short}
                       </span>;
                     })}
                   </span>

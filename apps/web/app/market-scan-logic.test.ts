@@ -82,6 +82,7 @@ test('offers are ranked by price plus the sockets still to open, and a newer sca
   const fresh = mergeScanOffers(old, [{ ...row, price: 800 }], 50, 40);
   assert.deepEqual(fresh[7].map(o => o.kamas), [800], 'the offer of the older scan may be sold');
   assert.deepEqual(mergeScanOffers(fresh, [{ ...row, price: 800 }], 51, 40)[7].length, 1, 'the same offer twice is kept once');
+  assert.deepEqual(mergeScanOffers(fresh, [{ ...row, price: 800, sublimation: true }], 51, 40)[7].map(o => o.sublimation), [false, true]);
 });
 
 import { scanCoverage } from './market-scan-logic.ts';
@@ -92,4 +93,55 @@ test('the scan says how many pages are read, which are missing, and when it is c
   assert.equal(scanCoverage([], 0).complete, false, 'no footer read yet: not complete');
   assert.equal(scanCoverage([1, 3, 5, 7, 9, 11, 13, 15], 16, 2).missing, '2, 4…');
   assert.equal(scanCoverage([99], 5).done, 0, 'a misread page past the end does not count');
+});
+
+import { savedPriceRows } from './market-scan-logic.ts';
+
+test('the saved prices can be listed and searched by name, accents ignored', () => {
+  const prices = { 1: { kamas: 500, at: 10 }, 2: { kamas: 90, at: 20 }, 3: { kamas: 7, at: 30 } };
+  const offers = { 2: [{ kamas: 90, sockets: [10, 41], sublimation: true, at: 20 }, { kamas: 120, sockets: [], sublimation: false, at: 20 }] };
+  const names: Record<number, string> = { 1: 'Capa de prueba', 2: 'Bordigón de prueba' };
+  const rows = savedPriceRows(prices, offers, id => names[id]);
+  assert.deepEqual(rows.map(row => row.name), ['Bordigón de prueba', 'Capa de prueba', 'Objeto 3']);
+  assert.deepEqual(rows[0], { id: 2, name: 'Bordigón de prueba', kamas: 90, at: 20, offers: 2, sockets: [10, 41], sublimation: true });
+  assert.equal(savedPriceRows({ 2: { kamas: 80, at: 20 } }, offers, id => names[id])[0].sublimation, false);
+  assert.deepEqual(savedPriceRows(prices, offers, id => names[id], 'bordigon').map(row => row.id), [2]);
+});
+
+import { compareOfferOptions, marketInfoOf, seenWhen, toggleMarketUnavailable } from './market-scan-logic.ts';
+
+test('toggleMarketUnavailable marks pieces as unavailable on the market and restores them cleanly', () => {
+  assert.deepEqual(toggleMarketUnavailable([], 42), [42]);
+  assert.deepEqual(toggleMarketUnavailable([42, 99], 42), [99]);
+});
+
+test('unidentified offers are flagged as sin descubrir instead of missing revealed sockets', () => {
+  const offers = [
+    { kamas: 8899, sockets: [], sublimation: false, at: 1 },
+    { kamas: 20_000, sockets: [10, 20, 40, 10], sublimation: false, at: 1 },
+  ];
+  const cmp = compareOfferOptions(offers, [1, 1, 1, 2], null);
+  assert.equal(cmp.ranked[0].kamas, 20_000);
+  assert.equal(cmp.ranked[0].unidentified, false);
+  assert.equal(cmp.cheapest?.kamas, 8899);
+  assert.equal(cmp.cheapest?.unidentified, true);
+  assert.equal(cmp.premium, 11_101);
+  assert.equal(cmp.perSocket, null, 'unidentified items have unknown socket count, so no per-socket average');
+
+  const revealed = compareOfferOptions([
+    { kamas: 10_000, sockets: [10, 20], sublimation: false, at: 1 },
+    { kamas: 20_000, sockets: [10, 20, 40, 10], sublimation: false, at: 1 },
+  ], [1, 1, 1, 2], null);
+  assert.equal(revealed.cheapest?.unidentified, false);
+  assert.equal(revealed.perSocket, 5000);
+});
+
+test('a piece\'s market info and when its price was seen, with the time', () => {
+  const now = new Date(2026, 11, 9, 22, 5).getTime();
+  assert.equal(seenWhen(new Date(2026, 11, 9, 21, 40).getTime(), now), 'hoy 21:40');
+  assert.equal(seenWhen(new Date(2026, 11, 8, 7, 3).getTime(), now), 'ayer 07:03');
+  assert.equal(seenWhen(new Date(2026, 11, 6, 18, 2).getTime(), now), 'hace 3 d · 06/12 18:02');
+  const offers = [{ kamas: 90, sockets: [10], sublimation: false, at: 5 }];
+  assert.deepEqual(marketInfoOf(2, { 2: { kamas: 90, at: 5 } }, { 2: offers }), { kamas: 90, at: 5, offers });
+  assert.equal(marketInfoOf(3, { 2: { kamas: 90, at: 5 } }, {}), undefined);
 });

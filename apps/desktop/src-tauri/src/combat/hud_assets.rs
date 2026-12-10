@@ -144,10 +144,43 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .k1-sub .prev { color: rgb(var(--td-light)); }
   .k1-sub .prev[hidden] { display: none; }
   .k1-counter.stale { opacity: calc(var(--hud-opacity) * 0.78); }
-  .k1-counter.hit { animation: k1-flare 0.45s ease-out; }
+  .k1-counter.hit { animation: k1-flare 0.42s ease-out; }
+  .k1-counter.hit .k1-val { animation: k1-val-pop 0.24s cubic-bezier(.2, .9, .3, 1.35); }
+  .k1-counter.crit-hit { animation: k1-crit-shake 0.36s ease-out; }
+  .k1-counter.crit-hit .k1-val { color: #ffe7a3; text-shadow: 0 0 10px rgba(242, 173, 78, 0.85), 0 1px 2px rgba(0, 0, 0, 0.95); }
+  .crit-pop {
+    position: absolute;
+    right: 10px;
+    top: -4px;
+    z-index: 6;
+    pointer-events: none;
+    font: 800 calc(11px * var(--font-scale)) / 1 "IBM Plex Mono", Consolas, monospace;
+    letter-spacing: 0.04em;
+    color: #ffe28a;
+    text-shadow: 0 1px 3px #000, 0 0 8px rgba(242, 173, 78, 0.9);
+    white-space: nowrap;
+    animation: crit-float 0.68s cubic-bezier(.16, .84, .32, 1) forwards;
+  }
   @keyframes k1-flare {
-    from { filter: drop-shadow(0 0 14px rgba(var(--td-rgb), 0.85)); }
-    to { filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36)); }
+    0% { filter: drop-shadow(0 0 14px var(--hit-glow, rgba(var(--td-rgb), 0.9))); }
+    100% { filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36)); }
+  }
+  @keyframes k1-val-pop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.09); }
+    100% { transform: scale(1); }
+  }
+  @keyframes k1-crit-shake {
+    0% { transform: translateX(0) scale(1.03); filter: drop-shadow(0 0 16px rgba(242, 173, 78, 0.95)); }
+    20% { transform: translateX(-2px); }
+    45% { transform: translateX(2px); }
+    70% { transform: translateX(-1px); }
+    100% { transform: translateX(0); filter: drop-shadow(0 0 6px rgba(var(--td-rgb), 0.36)); }
+  }
+  @keyframes crit-float {
+    0% { opacity: 0; transform: translateY(6px) scale(0.84); }
+    18% { opacity: 1; transform: translateY(-2px) scale(1.08); }
+    100% { opacity: 0; transform: translateY(-24px) scale(0.96); }
   }
   .k1-frame, .k1-fill { position: absolute; pointer-events: none; }
   .k1-frame {
@@ -207,6 +240,12 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .sp[hidden] { display: none; }
   .sp-heal { --sp-rgb: var(--heal-rgb); --sp-light: var(--heal-light); }
   .sp-armor { --sp-rgb: var(--armor-rgb); --sp-light: var(--armor-light); }
+  .sp.pulse { animation: sp-pulse 0.36s ease-out; }
+  @keyframes sp-pulse {
+    0% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(var(--sp-rgb), 0.92)); }
+    45% { transform: scale(1.07); }
+    100% { transform: scale(1); filter: drop-shadow(0 0 3px rgba(var(--sp-rgb), 0.3)); }
+  }
   .sp-frame, .sp-fill { position: absolute; pointer-events: none; }
   .sp-frame {
     inset: 0;
@@ -348,6 +387,25 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
   }
   .cast-tile.crit { border-color: #f2ad4e; box-shadow: 0 0 10px rgba(242, 173, 78, 0.48); }
+  .cast-tile.fresh { animation: cast-pop 0.24s cubic-bezier(.2, .9, .3, 1.3); }
+  .cast-tile.fresh.crit::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 7px;
+    border: 2px solid #ffe28a;
+    pointer-events: none;
+    animation: crit-ring 0.42s ease-out forwards;
+  }
+  @keyframes cast-pop {
+    0% { opacity: 0; transform: scale(0.72) translateY(3px); }
+    65% { opacity: 1; transform: scale(1.07) translateY(-1px); }
+    100% { opacity: var(--hud-opacity); transform: scale(1) translateY(0); }
+  }
+  @keyframes crit-ring {
+    0% { opacity: 0.95; transform: scale(0.88); }
+    100% { opacity: 0; transform: scale(1.26); }
+  }
   .cast-tile.older { opacity: calc(var(--hud-opacity) * 0.82); }
   .cast-tile.hovered {
     transform: translateY(-2px) scale(1.08);
@@ -367,9 +425,19 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .plan-strip .cast-tile { width: calc(30px * var(--icon-scale)); height: calc(30px * var(--icon-scale)); border-color: rgba(180, 194, 201, 0.45); }
   .plan-strip .cast-tile.done { opacity: calc(var(--hud-opacity) * 0.38); filter: grayscale(0.85); }
   .plan-strip .cast-tile.done::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center;
-    font: 800 calc(16px * var(--font-scale)) / 1 sans-serif; color: #7be3a0; text-shadow: 0 1px 3px #000; }
+    font: 800 calc(16px * var(--font-scale)) / 1 sans-serif; color: #7be3a0; text-shadow: 0 1px 3px #000;
+    animation: plan-done-pop 0.22s cubic-bezier(.2, .9, .3, 1.35); }
   .plan-strip .cast-tile.next { width: calc(38px * var(--icon-scale)); height: calc(38px * var(--icon-scale)); opacity: 1;
-    border: 2px solid #f2d48e; box-shadow: 0 0 0 2px rgba(242, 212, 142, 0.35), 0 0 14px rgba(242, 190, 90, 0.85); }
+    border: 2px solid #f2d48e; box-shadow: 0 0 0 2px rgba(242, 212, 142, 0.35), 0 0 14px rgba(242, 190, 90, 0.85);
+    animation: plan-next-pulse 1.8s ease-in-out infinite; }
+  @keyframes plan-done-pop {
+    0% { opacity: 0; transform: scale(0.5); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes plan-next-pulse {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(242, 212, 142, 0.32), 0 0 12px rgba(242, 190, 90, 0.72); }
+    50% { box-shadow: 0 0 0 3px rgba(242, 212, 142, 0.55), 0 0 18px rgba(242, 190, 90, 1); }
+  }
   .plan-strip .plan-step { position: absolute; left: 2px; top: 1px; font: 800 calc(9px * var(--font-scale)) / 1 sans-serif;
     color: #fff; text-shadow: 0 1px 2px #000, 0 0 2px #000; }
   .plan-strip .plan-alt { display: block; margin-top: 1px; font-weight: 500; font-size: calc(9px * var(--font-scale)); color: #c9b88e; text-transform: none; letter-spacing: 0; }
@@ -447,6 +515,11 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   .m-row.enemy { border-left: 3px solid rgba(255, 110, 96, 0.85); }
   .m-row.local .m-who span { color: rgb(var(--td-light)); }
+  .m-row.hit { animation: meter-hit 0.34s ease-out; }
+  @keyframes meter-hit {
+    0% { border-color: rgba(242, 212, 142, 0.85); background: rgba(34, 46, 56, 0.94); }
+    100% { border-color: rgba(255, 255, 255, 0.12); background: rgba(12, 16, 20, 0.88); }
+  }
   .m-head {
     display: flex; justify-content: space-between;
     font: 600 calc(9px * var(--font-scale)) / 1.2 "IBM Plex Mono", Consolas, monospace;
@@ -506,7 +579,15 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   .toast .t-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #7fd18b; color: #0b1114; font-size: 14px; flex: none; }
   .toast[data-ok="false"] .t-mark { background: #f0a040; }
   @keyframes toast-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+  body.no-anim *, body.no-anim *::after { animation: none !important; transition: none !important; }
+  body.no-anim .crit-pop { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .toast, .k1-counter.hit, .k1-counter.hit .k1-val, .k1-counter.crit-hit,
+    .sp.pulse, .cast-tile.fresh, .cast-tile.fresh.crit::after,
+    .plan-strip .cast-tile.done::after, .plan-strip .cast-tile.next, .m-row.hit { animation: none !important; }
+    .m-fill, .cast-tile { transition: none !important; }
+    .crit-pop { display: none !important; }
+  }
   /* Farming view: outside fights, only the bar and the session numbers. */
   body.farm-mode #root > :not(#bar):not(#farm):not(#reader-note) { display: none !important; }
   body.farm-mode #bar .pill:not(#btn-recap):not(#btn-guide), body.farm-mode #bar .sep + .sep { display: none !important; }
@@ -671,11 +752,69 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     hudIconScale: 1.0,
     hudWidth: null,
     hudHeight: null,
+    hudAnimations: true,
   };
   let latestSnapshot = null;
   let recentCasts = [];
   let hoveredIdx = null;
   let lastTotal = -1;
+  let lastHeal = -1;
+  let lastArmor = -1;
+  let castSeq = 0;
+  const animatedCastSeqs = new Set();
+  const lastMeterVals = new Map();
+  const numAnimState = {};
+
+  const animEnabled = () =>
+    cfg.hudAnimations !== false && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  function setAnimatedNumber(el, key, target, emptyText) {
+    const prev = numAnimState[key];
+    if (prev && prev.raf) { cancelAnimationFrame(prev.raf); prev.raf = 0; }
+    if (emptyText !== null && emptyText !== undefined) {
+      numAnimState[key] = { value: 0, raf: 0 };
+      el.textContent = emptyText;
+      return;
+    }
+    const from = prev ? prev.value : target;
+    if (!animEnabled() || !prev || target <= from) {
+      numAnimState[key] = { value: target, raf: 0 };
+      el.textContent = fmt.format(target);
+      return;
+    }
+    const start = performance.now();
+    const dur = 180;
+    const state = { value: from, raf: 0 };
+    numAnimState[key] = state;
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const cur = Math.round(from + (target - from) * eased);
+      state.value = cur;
+      el.textContent = fmt.format(cur);
+      if (p < 1) {
+        state.raf = requestAnimationFrame(tick);
+      } else {
+        state.value = target;
+        state.raf = 0;
+      }
+    };
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function triggerCritPop(amount) {
+    if (!animEnabled()) return;
+    counterEl.classList.remove('crit-hit');
+    void counterEl.offsetWidth;
+    counterEl.classList.add('crit-hit');
+    const pop = document.createElement('span');
+    pop.className = 'crit-pop';
+    pop.textContent = amount > 0 ? '+' + fmt.format(amount) + ' ★' : '★ ¡CRÍT!';
+    const cleanup = () => { if (pop.isConnected) pop.remove(); };
+    pop.addEventListener('animationend', cleanup, { once: true });
+    setTimeout(cleanup, 800);
+    counterEl.appendChild(pop);
+  }
 
   function hudCall(path) {
     if (!isIngame) return;
@@ -828,6 +967,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     if (farmMode) renderFarm(farm);
     const classic = cfg.hudLayout === 'classic';
     document.body.classList.toggle('classic', classic);
+    document.body.classList.toggle('no-anim', cfg.hudAnimations === false);
     // Over the game, say why the counter is still empty instead of showing a bare zero.
     const reader = latestSnapshot && latestSnapshot.reader;
     const showNote = Boolean(isIngame && reader && reader.status !== 'receiving' && reader.message);
@@ -890,9 +1030,14 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const tagBase = useObserved ? 'Daño observado' : isTurnMode ? (turnActive ? 'Turno' : 'Últ. turno') : 'Combate';
     k1Tag.textContent = isTurnMode && !useObserved && activeFighter ? tagBase + ' · ' + activeFighter.name : tagBase;
     k1Tag.title = k1Tag.textContent;
-    k1Val.textContent = fight ? fmt.format(val) : '—';
+    setAnimatedNumber(k1Val, 'dmg', val, fight ? null : '—');
     counterEl.classList.toggle('stale', isTurnMode && !turnActive && val > 0);
-    if (lastTotal >= 0 && val > lastTotal) {
+    if (lastTotal >= 0 && val > lastTotal && animEnabled()) {
+      const domEl = isTurnMode
+        ? (activeFighter && activeFighter.lastTurnElements && activeFighter.lastTurnElements[0] && activeFighter.lastTurnElements[0].element)
+        : (fight && fight.elements && fight.elements[0] && fight.elements[0].element);
+      const glow = (domEl && EL_COLORS[domEl]) || 'rgba(var(--td-rgb), 0.9)';
+      counterEl.style.setProperty('--hit-glow', glow);
       counterEl.classList.remove('hit');
       void counterEl.offsetWidth;
       counterEl.classList.add('hit');
@@ -939,8 +1084,20 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     spHeal.hidden = !showH;
     spArmor.hidden = !showA;
     supportEl.hidden = !(showH || showA);
-    if (showH) valHeal.textContent = fmt.format(healAmt);
-    if (showA) valArmor.textContent = fmt.format(armorAmt);
+    if (showH) {
+      setAnimatedNumber(valHeal, 'heal', healAmt, null);
+      if (lastHeal >= 0 && healAmt > lastHeal && animEnabled()) {
+        spHeal.classList.remove('pulse'); void spHeal.offsetWidth; spHeal.classList.add('pulse');
+      }
+    }
+    lastHeal = healAmt;
+    if (showA) {
+      setAnimatedNumber(valArmor, 'armor', armorAmt, null);
+      if (lastArmor >= 0 && armorAmt > lastArmor && animEnabled()) {
+        spArmor.classList.remove('pulse'); void spArmor.offsetWidth; spArmor.classList.add('pulse');
+      }
+    }
+    lastArmor = armorAmt;
 
     // Planned combo of the character whose turn it is (Combate › Combos in Elioscope).
     // Same rules as `comboProgress` and `pickCombo` in apps/web/app/combo-logic.ts: change both together.
@@ -1032,10 +1189,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       comboEl.hidden = false;
       comboEl.innerHTML = '';
       casts.forEach((c, idx) => {
+        const isFresh = Boolean(c._seq && !animatedCastSeqs.has(c._seq) && animEnabled());
+        if (c._seq) animatedCastSeqs.add(c._seq);
         const tile = document.createElement('div');
         tile.className =
           'cast-tile' +
           (c.crit ? ' crit' : '') +
+          (isFresh ? ' fresh' : '') +
           (idx < casts.length - 2 ? ' older' : '') +
           (hoveredIdx === idx ? ' hovered' : '');
         if (c.icon) {
@@ -1353,10 +1513,13 @@ pub const HUD_HTML: &str = r#"<!doctype html>
       const sumVal = Math.max(1, listedSorted.reduce((s, f) => s + rowValue(f), 0));
       for (const f of listedSorted.filter((x) => classic || rowValue(x) > 0).slice(0, isIngame && isSized() ? 12 : 6)) {
         const v = rowValue(f);
+        const prevMeter = lastMeterVals.get(f.name);
+        const rowHit = prevMeter !== undefined && v > prevMeter && animEnabled();
+        lastMeterVals.set(f.name, v);
         const pct = sumVal > 0 ? Math.round((v / sumVal) * 100) : 0;
         const w = v > 0 ? Math.max(4, Math.round((v / maxVal) * 100)) : 0;
         const row = document.createElement('div');
-        row.className = 'm-row' + (f.isAlly ? '' : ' enemy') + (f.local ? ' local' : '');
+        row.className = 'm-row' + (f.isAlly ? '' : ' enemy') + (f.local ? ' local' : '') + (rowHit ? ' hit' : '');
         const fill = document.createElement('div');
         fill.className = 'm-fill';
         fill.style.width = w + '%';
@@ -1454,8 +1617,15 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     });
     src.addEventListener('cast', (e) => {
       try {
-        recentCasts.push(JSON.parse(e.data));
+        const c = JSON.parse(e.data);
+        c._seq = ++castSeq;
+        recentCasts.push(c);
         if (recentCasts.length > 16) recentCasts = recentCasts.slice(-16);
+        if (animatedCastSeqs.size > 64) {
+          const oldest = animatedCastSeqs.values().next().value;
+          animatedCastSeqs.delete(oldest);
+        }
+        if (c.crit) triggerCritPop(c.amount || 0);
         render();
       } catch {}
     });

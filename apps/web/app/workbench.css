@@ -425,17 +425,31 @@
 
 .upgrade-panel { margin: 10px 0; }
 .upgrade-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.upgrade-minimums { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; border: 1px solid var(--line); border-radius: 7px; padding: 8px; margin: 8px 0; }
+.upgrade-minimums legend { padding-inline: 6px; color: var(--gold); font-weight: 650; }
+.upgrade-minimums > .hint { grid-column: 1 / -1; }
 .upgrade-locks { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .upgrade-locks .chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; }
 .upgrade-locks .chip[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .upgrade-list { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 4px; }
-.upgrade-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
-.upgrade-list li > div { display: grid; gap: 2px; min-width: 0; }
+.upgrade-plans { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 10px; align-items: start; }
+.upgrade-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.upgrade-list > li > div { grid-column: 1 / -1; display: grid; gap: 6px; min-width: 0; }
 .upgrade-list small { color: var(--muted); }
 .upgrade-deltas { display: flex; flex-wrap: wrap; gap: 4px; font-size: .74rem; }
-.upgrade-deltas span { padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--good, #3fbf55) 16%, transparent); }
+.upgrade-deltas > span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 4px; background: var(--surface); }
 .upgrade-deltas span[data-bad='true'] { background: color-mix(in srgb, var(--bad, #e0463a) 18%, transparent); }
+.upgrade-piece-pairs { display: grid; gap: 4px; }
+.upgrade-piece-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.upgrade-piece-label { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 6px; align-items: center; min-width: 0; padding: 4px; background: var(--surface); border-radius: 5px; }
+.upgrade-piece-label .item-frame { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--q, var(--line)); border-radius: 5px; }
+.upgrade-piece-label .gear-glyph { width: 32px; height: 32px; }
+.upgrade-piece-label b, .upgrade-piece-label small, .upgrade-details section > small { display: block; overflow-wrap: anywhere; }
+.upgrade-piece-label b { font-size: .83rem; }
+.upgrade-details > summary { cursor: pointer; font-size: .8rem; }
+.upgrade-details section { padding: 4px; min-width: 0; }
 .upgrade-list .upgrade-warn { color: var(--warn, #e6b450); }
+.upgrade-list .upgrade-companion { color: var(--text); }
 .upgrade-cost { font-variant-numeric: tabular-nums; font-size: .8rem; white-space: nowrap; }
 .upgrade-panel .inline-icon { display: inline; vertical-align: -1px; }
 
@@ -457,3 +471,457 @@
 .upgrade-offer-sockets { display: inline-flex; gap: 2px; min-width: 70px; }
 .upgrade-offers small { color: var(--muted, #9aa); }
 .upgrade-list .upgrade-offers li { display: flex; padding: 0; border: 0; border-radius: 0; background: none; }
+
+.market-scan .market-scan-beat.ok { color: var(--good, #3fbf55); }
+.market-scan .market-scan-beat.miss { color: var(--warn, #e6b450); }
+
+.market-scan-saved > summary { cursor: pointer; font-size: .85rem; }
+.market-scan-saved input[type='search'] { width: 100%; margin: 4px 0; }
+.market-scan-saved .hint { margin: 2px 0; }
+
+/* Market price on Equipo rows and the piece sheet */
+.forge-item-price { color: var(--gold, #d8b45a); font-variant-numeric: tabular-nums; }
+.market-block { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: .82rem; }
+.market-block p { margin: 0 0 2px; }
+.market-block small, .market-block-empty { color: var(--muted); }
+.market-block-empty { border-style: dashed; }
+
+.market-scan-share { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; align-items: center; font-size: .82rem; }
+.market-scan-share small { grid-column: 2; }
+.market-scan-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.market-scan-state { margin-left: 6px; padding: 1px 7px; border-radius: 9px; font: 600 .72rem/1.5 var(--mono, monospace); background: var(--deep); color: var(--muted); }
+.market-scan-state[data-state='on'] { color: var(--good, #3fbf55); box-shadow: 0 0 0 1px var(--good, #3fbf55); }
+.market-scan-state[data-state='paused'] { color: var(--warn, #e6b450); box-shadow: 0 0 0 1px var(--warn, #e6b450); }
+
+
+/* Compact overlay cards & preparation badges in Mejorar mi build */
+.upgrade-panel { margin: 8px 0; }
+.upgrade-minimums { gap: 6px; padding: 6px 8px; margin: 6px 0; }
+.upgrade-minimums legend { font-size: .8rem; }
+.upgrade-plans { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 8px; }
+.upgrade-list > li { gap: 6px; padding: 8px; border-radius: 7px; }
+.upgrade-list > li > div { gap: 4px; }
+.upgrade-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.upgrade-badge { font-size: .7rem; font-weight: 650; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.upgrade-badge[data-kind='ready'] { color: var(--good, #3fbf55); background: color-mix(in srgb, var(--good, #3fbf55) 14%, transparent); }
+.upgrade-badge[data-kind='prep'] { color: var(--warn, #e6b450); background: color-mix(in srgb, var(--warn, #e6b450) 16%, transparent); }
+.upgrade-prep { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; color: var(--text); font-size: .75rem; }
+
+
+/* ── Wakfu In-Game Window Art, Framing & Typography Polish ───────────────── */
+.app-shell[data-theme="panel"] {
+  scrollbar-color: var(--sand-deep) var(--deep);
+}
+.app-shell[data-theme="panel"] .topbar-inner {
+  min-height: 48px;
+  padding-block: 5px;
+  gap: 8px 12px;
+}
+.app-shell[data-theme="panel"] .brand {
+  font-size: 1.08rem;
+  color: var(--cream);
+  text-shadow: 0 2px 0 var(--outline);
+}
+.app-shell[data-theme="panel"] .brand-icon {
+  border: 2px solid var(--outline);
+  background: linear-gradient(180deg, var(--head-a), var(--head-b));
+  color: var(--cream);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 4px rgba(0, 0, 0, .45);
+}
+.app-shell[data-theme="panel"] .tab {
+  font-family: var(--title);
+  font-size: .86rem;
+  letter-spacing: .01em;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+}
+.app-shell[data-theme="panel"] .tab.active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 2px 4px rgba(0, 0, 0, .4);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .6);
+}
+.app-shell[data-theme="panel"] .forge-title h1 {
+  color: var(--cream);
+  text-shadow: 0 2px 0 var(--outline);
+}
+
+/* Carved Wakfu slate windows with dark outline & subtle top bevel */
+.app-shell[data-theme="panel"] .workbench .forge-panel,
+.app-shell[data-theme="panel"] .workbench-content > .set-forge,
+.app-shell[data-theme="panel"] .forge-card {
+  border: 2px solid var(--outline);
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, var(--raised)), var(--deep));
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, .09), inset 0 0 0 1px rgba(255, 255, 255, .03), 0 6px 16px rgba(0, 0, 0, .42);
+}
+
+/* Signature Wakfu petrol-teal header bar */
+.app-shell[data-theme="panel"] .workbench .forge-head,
+.app-shell[data-theme="panel"] .set-forge-head {
+  background: linear-gradient(180deg, var(--head-a), var(--head-b));
+  border-bottom: 2px solid var(--outline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24);
+  color: var(--cream);
+}
+.app-shell[data-theme="panel"] .workbench .forge-head h2,
+.app-shell[data-theme="panel"] .set-forge-head h2 {
+  font-family: var(--title);
+  color: var(--cream);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+}
+.app-shell[data-theme="panel"] .workbench .forge-count,
+.app-shell[data-theme="panel"] .set-forge-head p {
+  color: color-mix(in srgb, var(--cream) 82%, transparent);
+}
+.app-shell[data-theme="panel"] .forge-card > h3,
+.app-shell[data-theme="panel"] .upgrade-panel > header {
+  margin: -8px -10px 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--outline);
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--head-a) 88%, var(--surface)), color-mix(in srgb, var(--head-b) 92%, var(--deep)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2);
+  color: var(--cream);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+}
+.app-shell[data-theme="panel"] .upgrade-panel > header h3 {
+  font-family: var(--title);
+  color: var(--cream);
+}
+
+/* Beveled Wakfu inventory tabs */
+.app-shell[data-theme="panel"] .workbench .workbench-tabs {
+  padding: 4px;
+  gap: 4px;
+  border: 2px solid var(--outline);
+  background: var(--deep);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .5);
+}
+.app-shell[data-theme="panel"] .workbench .forge-tab {
+  font-family: var(--title);
+  font-size: .84rem;
+  min-height: 33px;
+  border: 1px solid var(--outline);
+  border-radius: 5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tab) 90%, #fff 8%), var(--tab));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.app-shell[data-theme="panel"] .workbench .forge-tab[aria-selected='true'] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tab-on) 88%, #fff 12%), var(--tab-on));
+  color: var(--cream);
+  border-color: var(--gold);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 220, .25), inset 0 -2px 0 var(--gold);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .65);
+}
+
+/* Beveled Wakfu equipment sockets & engraved padlock */
+.app-shell[data-theme="panel"] .workbench .slot-cell {
+  border: 2px solid color-mix(in srgb, var(--q, var(--line)) 55%, var(--outline));
+  background: radial-gradient(ellipse at 50% 25%, color-mix(in srgb, var(--raised) 76%, var(--q, var(--surface))), var(--deep));
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .65), inset 0 0 0 1px rgba(255, 255, 255, .05);
+}
+.app-shell[data-theme="panel"] .workbench .slot-cell:is(:hover, [aria-pressed='true']) {
+  border-color: var(--gold);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55), 0 0 0 1px color-mix(in srgb, var(--gold) 55%, transparent);
+}
+.app-shell[data-theme="panel"] .workbench-pin {
+  border: 1px solid var(--outline);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .65);
+}
+.app-shell[data-theme="panel"] .workbench-pin[aria-pressed='true'] {
+  background: linear-gradient(180deg, var(--cream), var(--gold));
+  color: var(--ink);
+  border-color: var(--outline);
+}
+
+/* Tactile Wakfu chips, inputs & upgrade cards */
+.app-shell[data-theme="panel"] .chip {
+  border: 1px solid var(--outline);
+  background: linear-gradient(180deg, var(--raised), var(--surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+.app-shell[data-theme="panel"] .chip[aria-pressed='true'] {
+  background: linear-gradient(180deg, var(--head-a), var(--head-b));
+  color: var(--cream);
+  border-color: var(--outline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24);
+}
+.app-shell[data-theme="panel"] input,
+.app-shell[data-theme="panel"] select {
+  border: 1px solid var(--value-line);
+  background: var(--deep);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .45);
+}
+.app-shell[data-theme="panel"] .upgrade-list > li,
+.app-shell[data-theme="panel"] .forge-proposal {
+  border: 2px solid var(--outline);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--raised) 85%, var(--surface)), var(--surface));
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, .08), 0 4px 12px rgba(0, 0, 0, .35);
+}
+.app-shell[data-theme="panel"] .upgrade-head-row strong {
+  font-family: var(--title);
+  font-size: .96rem;
+  color: var(--cream);
+  letter-spacing: .01em;
+}
+.app-shell[data-theme="panel"] .upgrade-deltas > span {
+  border: 1px solid var(--value-line);
+  background: var(--deep);
+  font-variant-numeric: tabular-nums;
+}
+.app-shell[data-theme="panel"] .upgrade-cost {
+  font-family: var(--title);
+  color: var(--gold);
+  font-size: .9rem;
+}
+
+/* Mandatory piece picker & full-set tile preview */
+.forge-pin-picker { flex-basis: 100%; position: relative; margin: 2px 0; }
+.forge-pin-picker input { width: 100%; min-height: 30px; padding: 4px 8px; font-size: .78rem; }
+.forge-pin-results { list-style: none; margin: 3px 0 0; padding: 3px; display: grid; gap: 2px; border: 1px solid var(--value-line); border-radius: 6px; background: var(--deep); }
+.forge-pin-option { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 4px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: left; font-size: .78rem; }
+.forge-pin-option:hover:not(:disabled) { background: var(--raised); }
+.forge-pin-option .gear-glyph { width: 22px; height: 22px; }
+.forge-pin-option small { color: var(--muted); }
+.upgrade-full-set { display: flex; flex-wrap: wrap; gap: 3px; }
+.upgrade-set-tile { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; border: 1px solid var(--line); background: var(--deep); opacity: .58; }
+.upgrade-set-tile[data-changed='true'] { opacity: 1; border-color: var(--q, var(--gold)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--q, var(--gold)) 55%, transparent); }
+.upgrade-set-tile .gear-glyph { width: 22px; height: 22px; }
+
+
+/* ── Armador Visual Overhaul (Wakfu Craft Grid & Framing) ────────────────── */
+.set-forge-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 6px 6px 0 0;
+}
+.set-forge-head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.set-forge-head-title h2 { margin: 0; font-size: 1.08rem; line-height: 1.1; }
+.set-forge-head-title p { margin: 2px 0 0; font-size: .75rem; }
+.set-forge-head .forge-run-button {
+  min-width: 148px;
+  min-height: 36px;
+  padding: 6px 14px;
+  margin: 0;
+}
+.forge-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px;
+}
+@media (max-width: 820px) {
+  .forge-cards { grid-template-columns: minmax(0, 1fr); }
+}
+.forge-mechanic-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--value-line, var(--line));
+  border-left: 3px solid var(--gold);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 10%, var(--deep)), var(--deep));
+  font-size: .78rem;
+}
+.forge-mechanic-banner strong {
+  display: block;
+  font-family: var(--title);
+  font-size: .88rem;
+  color: var(--gold);
+  line-height: 1.15;
+}
+.forge-mechanic-banner span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+.forge-points-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--row-alt, var(--raised));
+  font-size: .76rem;
+  color: var(--muted);
+}
+.element-chip[aria-pressed='true'] {
+  border-color: var(--el, var(--gold)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--el, var(--gold)) 55%, transparent), 0 0 8px color-mix(in srgb, var(--el, var(--gold)) 25%, transparent) !important;
+}
+.goal-reference-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .78rem;
+}
+.goal-reference-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.forge-settings .priority-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.forge-settings .priority-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--value-line, var(--line));
+  background: var(--deep);
+  font-size: .8rem;
+}
+.forge-settings .priority-list li > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.forge-settings .priority-list li > span b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--tab-on, var(--raised));
+  color: var(--cream, var(--gold));
+  font-size: .7rem;
+}
+.forge-settings .priority-list .icon-button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+}
+.forge-filters-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+}
+.forge-checks-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding-top: 2px;
+  font-size: .78rem;
+}
+.app-shell[data-theme="panel"] .workbench .forge-proposal header {
+  background: linear-gradient(180deg, var(--head-a), var(--head-b));
+  border-bottom: 2px solid var(--outline);
+  border-radius: 6px 6px 0 0;
+  color: var(--cream);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+.app-shell[data-theme="panel"] .workbench .forge-proposal header strong {
+  color: var(--cream);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+}
+.app-shell[data-theme="panel"] .workbench .forge-proposal header small {
+  color: color-mix(in srgb, var(--cream) 82%, transparent);
+}
+
+/* Floating Wakfu piece hover card in Armador & Mejorar mi build */
+.piece-hover-card {
+  position: fixed;
+  z-index: 90;
+  width: 290px;
+  max-height: 330px;
+  overflow: hidden;
+  pointer-events: none;
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 2px solid var(--q, var(--gold));
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--raised) 94%, var(--q, var(--surface))), var(--deep));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 12px 28px rgba(0, 0, 0, .72);
+  color: var(--text);
+}
+.piece-hover-card header {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--q, var(--line)) 45%, var(--line));
+}
+.piece-hover-card header .item-frame {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--q, var(--line));
+  border-radius: 6px;
+  background: var(--deep);
+}
+.piece-hover-card header strong {
+  display: block;
+  font-family: var(--title);
+  font-size: .95rem;
+  color: var(--q, var(--cream));
+  line-height: 1.15;
+}
+.piece-hover-card header small {
+  display: block;
+  margin-top: 2px;
+  font-size: .72rem;
+  color: var(--muted);
+}
+.piece-hover-card .sheet-characteristics {
+  margin: 0;
+  font-size: .76rem;
+}
+.piece-hover-note {
+  font-size: .72rem;
+  color: var(--warn, #e6b450);
+}
+.piece-hover-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  font-size: .75rem;
+  color: var(--muted);
+}
+.piece-hover-foot b { color: var(--gold); font-variant-numeric: tabular-nums; }
+
+.upgrade-piece-label { position: relative; }
+.upgrade-piece-tools { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; opacity: .55; }
+.upgrade-piece-label:hover .upgrade-piece-tools, .upgrade-piece-tools:focus-within { opacity: 1; }
+.upgrade-piece-tools .icon-button { width: 20px; height: 20px; min-height: 20px; padding: 0; }
+
+/* Build Change History (Inicio OCR -> Actual) */
+.build-history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.build-history-head h2 { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.build-history-save { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.build-history-save input { min-height: 32px; padding: 4px 8px; font-size: .8rem; width: min(210px, 100%); }
+.build-history-diffs { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: .8rem; }
+.build-history-diffs li { display: grid; grid-template-columns: 95px minmax(0, 1fr); align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; background: var(--deep); border: 1px solid var(--line); }
+.build-history-diffs .bh-slot { color: var(--muted); font-size: .74rem; }
+.build-history-diffs .bh-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.build-history-diffs .gear-glyph { width: 18px; height: 18px; }
+.build-history-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.build-history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--deep); }
+.build-history-list li[data-active='true'] { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 8%, var(--deep)); }
+.build-history-list .bh-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: transparent; border: 0; color: var(--text); text-align: left; padding: 0; }
+.build-history-list .bh-badge { font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--tab-on, var(--raised)); color: var(--cream, var(--gold)); }
+.build-history-list small { color: var(--muted); font-size: .74rem; }

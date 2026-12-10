@@ -41,6 +41,20 @@ test('the request carries the in-game base, characteristics and only the minimum
   assert.throws(() => buildForgeRequest({ ...defaultForm, elements: [] }, index, { level: 200, aptitudes }), /elemento/);
 });
 
+test('Tymador values both convertible masteries in either stance, including mastery from equipment shards', async () => {
+  const index = await loadIndex();
+  const gear = [{ characteristics: { mastery_melee: 36 } }, { characteristics: { mastery_melee: 114 } },
+    { characteristics: { mastery_distance: 96, mastery_critical: 20 } }];
+  const form = { ...defaultForm, extras: ['mastery_critical' as const], classId: 13 };
+  for (const reach of ['melee', 'distance'] as const) {
+    const scenario = { ...form, reach };
+    const request = buildForgeRequest(scenario, index, { level: 170, aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 } });
+    assert.deepEqual(new Set(request.damage_masteries), new Set(['mastery_melee', 'mastery_distance', 'mastery_critical']));
+    assert.equal(setSheet(gear, scenario, {}).mastery, 266);
+  }
+  assert.equal(setSheet(gear, { ...form, classId: 0, reach: 'distance' }, {}).mastery, 116);
+});
+
 test('the sheet shown for a proposal matches what SetForge counted', async () => {
   const index = await loadIndex();
   const mod = await import('../../../packages/core/pkg/elioscope_core.js');
@@ -256,13 +270,21 @@ test('pieces start at the gear step of the build level, minus the margin asked',
   assert.equal(levelBracket(10), 0);
 });
 
-test('prices: the game average is the fallback; the catalog, a market scan and own trades win in that order', () => {
+test('prices: the newest scan or own trade wins; then the Catálogo price; the game average only as a last resort', () => {
+  // Changed on purpose (2026-12-09): the owner wants the newest market price, and the game's
+  // average price is not kept up to date by the game, so it never beats a real one.
   const prices = knownPrices;
-  const catalog = { candidates: [{ item_id: 1, option: { kamas: 500 } }, { item_id: 1, option: { kamas: 900 } }] } as unknown as Parameters<typeof prices>[1];
-  const records = [{ kind: 'purchase', id: 'p', occurred_at: 1, item_id: 2, quantity: 2, kamas: 300 }] as unknown as Parameters<typeof prices>[0];
-  const known = prices(records, catalog, { 1: { kamas: 10 }, 2: { kamas: 20 }, 3: { kamas: 30 }, 4: { kamas: 40 } }, { 2: { kamas: 99 }, 4: { kamas: 44 } });
-  assert.equal(known.get(1), 500, 'the first catalog listing, over the average');
-  assert.equal(known.get(4), 44, 'a scanned offer, over the average');
-  assert.equal(known.get(2), 150, 'own purchase, per unit');
+  const catalog = { candidates: [{ item_id: 1, option: { kamas: 500 } }, { item_id: 1, option: { kamas: 900 } }, { item_id: 5, option: { kamas: 70 } }] } as unknown as Parameters<typeof prices>[1];
+  const records = [
+    { kind: 'purchase', id: 'p', occurred_at: 100, item_id: 2, quantity: 2, kamas: 300 },
+    { kind: 'purchase', id: 'q', occurred_at: 900, item_id: 4, quantity: 1, kamas: 60 },
+  ] as unknown as Parameters<typeof prices>[0];
+  const known = prices(records, catalog,
+    { 1: { kamas: 10, at: 50 }, 2: { kamas: 20, at: 10 }, 3: { kamas: 30, at: 5 }, 4: { kamas: 40, at: 1 } },
+    { 2: { kamas: 99, at: 500 }, 4: { kamas: 44, at: 800 } });
+  assert.equal(known.get(1), 500, 'the Catálogo price beats the game average, however recent');
+  assert.equal(known.get(2), 99, 'today\'s scan beats an older own purchase');
+  assert.equal(known.get(4), 60, 'a newer own purchase beats an older scan');
   assert.equal(known.get(3), 30, 'only the average is known');
+  assert.equal(known.get(5), 70, 'only the Catálogo price is known');
 });

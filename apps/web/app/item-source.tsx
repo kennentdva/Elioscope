@@ -1,8 +1,8 @@
 'use client';
 
-import { WakfuJobIcon } from './wakfu-icons';
-import { Skull } from 'lucide-react';
+import { WakfuIcon, WakfuJobIcon } from './wakfu-icons';
 import { useEffect, useState } from 'react';
+import { ItemPicture } from './armory';
 import { loadProfessionsIndex, type ProfessionsIndex } from './builder-data';
 import { fmt } from './builder-logic';
 import { professionName } from './professions-logic';
@@ -24,7 +24,8 @@ export function ItemSource({ itemId, owned, onCraft, itemName: pieceName, origin
   if (failed) return null;
   if (!index) return <p className="sheet-note">Buscando cómo se obtiene…</p>;
   const recipes = index.recipes.filter(recipe => recipe.result_id === itemId);
-  const itemName = (id: number) => index.items.find(item => item.id === id)?.name ?? `Objeto ${id}`;
+  const byId = new Map(index.items.map(item => [item.id, item]));
+  const itemName = (id: number) => byId.get(id)?.name ?? `Objeto ${id}`;
   return (
     <section className="item-source" aria-label="Cómo se obtiene">
       <h3>Cómo se obtiene</h3>
@@ -34,13 +35,13 @@ export function ItemSource({ itemId, owned, onCraft, itemName: pieceName, origin
           <div key={recipe.id} className="item-source-recipe">
             <p><WakfuJobIcon jobId={recipe.job_id} size={18} /> Se fabrica: <b>{professionName(recipe.job_id)}</b> nv. {recipe.level}</p>
             <ul>
-              {recipe.ingredients.map(([id, quantity]) => <li key={id}><span>{itemName(id)}</span><b>×{fmt(quantity)}</b></li>)}
+              {recipe.ingredients.map(([id, quantity]) => <li key={id}><span><ItemPicture gfxId={byId.get(id)?.gfx_id} size={18} /> {itemName(id)}</span><b>×{fmt(quantity)}</b></li>)}
             </ul>
           </div>
         ))}
         {onCraft && <button type="button" className="button secondary compact" onClick={() => onCraft(itemId)}>Planificar en Oficios</button>}
       </> : (
-        <p className="sheet-note"><Skull size={13} /> No se fabrica: se consigue como botín, en misiones o en tiendas.</p>
+        <p className="sheet-note"><WakfuIcon icon="loot" size={14} /> No se fabrica: se consigue como botín, en misiones o en tiendas.</p>
       )}
       {origin && <ItemOrigin itemId={itemId} itemName={pieceName ?? index.items.find(item => item.id === itemId)?.name ?? ''} ctx={origin} />}
     </section>

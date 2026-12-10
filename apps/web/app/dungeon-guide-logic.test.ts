@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dungeonForFight, dungeonGuideUrl, dungeonLabel, findDungeon, searchDungeons, guideAnchor, guideRange, type DungeonInfo } from './dungeon-guide-logic.ts';
+import { dungeonTactics } from './dungeon-tactics.ts';
 
 // Shaped like the community CDN's dungeons.json: [fr, en, es, pt].
 const dungeons: DungeonInfo[] = [
@@ -55,4 +56,12 @@ test('the dungeon search reads names in any language and a level', () => {
   assert.deepEqual(searchDungeons(dungeons, 'CITÉ').map(d => d.id), [900]);
   assert.deepEqual(searchDungeons(dungeons, '85').map(d => d.id), [3]);
   assert.equal(searchDungeons(dungeons, '').length, dungeons.length);
+});
+
+test('the Tropikes tactics stay on this dungeon and do not apply to Kannibouls', () => {
+  const card = dungeonTactics({ id: 104 });
+  assert.ok(card);
+  assert.equal(card.steps.length, 3);
+  assert.match(card.steps[1].detail, /casilla donde terminará/);
+  assert.equal(dungeonTactics(dungeons[0]), undefined);
 });

@@ -25,6 +25,7 @@ export type ParsedMarketRow = {
   rawPrice: string;
   price: number | null;
   warnings: MarketRowWarning[];
+  saleStatus?: 'sold' | 'unsold';
   /** Vertical centre of the row on screen, to match the socket marks. */
   y?: number;
 };
@@ -182,6 +183,12 @@ function matchMarketItem(
     if (fuzzyHits.length === 1) {
       return { item: fuzzyHits[0], confidence: 'fuzzy' };
     }
+    // The OCR cut the end of the name («Cintolgaz» for «Cintolgazán»): the only piece of that
+    // level whose name starts so. Without a level, too many names share a start to guess.
+    if (level) {
+      const starts = normalizedIndex.filter(entry => entry.item.level === level && entry.norm.startsWith(norm));
+      if (starts.length === 1) return { item: starts[0].item, confidence: 'fuzzy' };
+    }
   }
 
   return { item: null, confidence: 'none' };
@@ -319,6 +326,26 @@ export function parseMarketOcrCapture(
     exactMap.set(entry.norm, list);
   }
 
+  // A long name wraps onto a second line (~21 px under the first at 1080p) with the level,
+  // quantity and price between both: that line alone forms a cluster with nothing but name
+  // words. It belongs to the nearest row next to it, not to a row of its own.
+  const nameSpan = columnSpans.find(col => col.key === 'name');
+  const onlyName = (cluster: (typeof clusters)[number]) => nameSpan !== undefined && cluster.words.every(word => {
+    const cx = word.x + word.w / 2;
+    return cx >= nameSpan.left && cx < nameSpan.right;
+  });
+  const wrapGap = Math.max(26, avgHeaderH * 2);
+  for (let i = 0; i < clusters.length; i++) {
+    if (!onlyName(clusters[i])) continue;
+    const near = [i - 1, i + 1]
+      .filter(j => j >= 0 && j < clusters.length && !onlyName(clusters[j]) && Math.abs(clusters[j].meanCy - clusters[i].meanCy) <= wrapGap)
+      .sort((a, b) => Math.abs(clusters[a].meanCy - clusters[i].meanCy) - Math.abs(clusters[b].meanCy - clusters[i].meanCy))[0];
+    if (near === undefined) continue;
+    clusters[near].words.push(...clusters[i].words);
+    clusters.splice(i, 1);
+    i--;
+  }
+
   const rows: ParsedMarketRow[] = [];
   for (const cluster of clusters) {
     const byCol: Record<MarketColumnKey, OcrWord[]> = {
@@ -334,15 +361,21 @@ export function parseMarketOcrCapture(
       const span = columnSpans.find(col => cx >= col.left && cx < col.right) ?? columnSpans.at(-1)!;
       byCol[span.key].push(word);
     }
+    // Reading order: line by line (a wrapped name), then left to right.
     const joinCol = (key: MarketColumnKey) =>
       byCol[key]
-        .sort((a, b) => a.x - b.x)
+        .sort((a, b) => (Math.abs(a.y - b.y) > Math.max(a.h, b.h) * 0.6 ? a.y - b.y : 0) || a.x - b.x)
         .map(word => word.text.trim())
         .join(' ')
         .trim();
 
     const rawDate = joinCol('date');
-    const rawName = joinCol('name');
+    const nameColumn = joinCol('name');
+    const saleStatus = header.some(h => h.key === 'date')
+      ? /\bno vendido\b/.test(normalizeSearch(nameColumn)) ? 'unsold'
+        : /\bvendido\b/.test(normalizeSearch(nameColumn)) ? 'sold' : undefined
+      : undefined;
+    const rawName = saleStatus ? nameColumn.replace(/\s+(?:no\s+)?vendido\b\s*$/i, '') : nameColumn;
     const rawLevel = joinCol('level');
     const rawEnchant = joinCol('enchant');
     const rawQuantity = joinCol('quantity');
@@ -385,6 +418,7 @@ export function parseMarketOcrCapture(
       rawPrice,
       price,
       warnings,
+      ...(saleStatus ? { saleStatus } : {}),
       y: Math.round(cluster.meanCy),
     });
   }

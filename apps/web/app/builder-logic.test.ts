@@ -51,6 +51,13 @@ test('switching sets preserves a fixed piece from the real index even before cat
   assert.deepEqual(openBuild(other, 'fixed').pins, fixed.pins);
 });
 
+test('a new build starts with every characteristic point free, whatever the open build had', () => {
+  const spent = { ...initialWorkspace, activeBuildId: 'old', points: { str_melee: 20, agi_dodge: 10 } };
+  const fresh = openBuild(spent, 'new', 'Nueva');
+  assert.ok(!fresh.points || Object.keys(fresh.points).length === 0, 'no points applied on a new build');
+  assert.deepEqual(openBuild(fresh, 'old').points, spent.points, 'the old build keeps its own');
+});
+
 test('equipment can be filtered by exact game type and a positive domain or variable resistance', () => {
   const baseline = { slot: 1, name: 'Arma', level: 150, reviewed: false, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] } };
   const rows = [

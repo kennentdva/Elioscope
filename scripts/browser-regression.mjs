@@ -109,6 +109,30 @@ function storedWorkspace(page) {
   }));
 }
 
+test('Constructor reports the saved count and refreshes the melee shards on a level-155 helmet', { timeout: 30_000 }, () => withPage(async page => {
+  const goggles = index.items.find(item => item.item_id === 22757);
+  const meleeSockets = [{ color: 1, shard: 27097, level: 8 }, { color: 1, shard: 27097, level: 8 }, { color: 1, shard: 27097, level: 8 }, { color: 2 }];
+  const reads = [
+    { itemId: goggles.item_id, name: goggles.name, level: goggles.level, slot: 9, sockets: meleeSockets, shardLines: Array(3).fill('38 Dominio de melé') },
+    { itemId: dagger.item_id, name: dagger.name, level: dagger.level, slot: 2, sockets: [], shardLines: [] },
+  ];
+  await page.addInitScript(fixtures => localStorage.setItem('elioscope.item-read', JSON.stringify(fixtures)), reads);
+  await seedLegacy(page, { ...oldWorkspace, equipped: { 9: goggles.item_id }, enchantments: { 9: { sockets: [{ color: 1, shard: 27098, level: 8 }] } } });
+  await tab(page, 'Constructor');
+  await button(page, 'Equipar todo (2)').click();
+  await page.getByText('Equipadas 2 piezas leídas del juego.', { exact: true }).waitFor({ timeout: 4500 });
+  const saved = await storedWorkspace(page);
+  assert.deepEqual(saved.equipped, { 2: dagger.item_id, 9: goggles.item_id });
+  assert.deepEqual(saved.enchantments[9].sockets, meleeSockets);
+  const row = page.getByRole('region', { name: 'Piezas leídas del juego' }).getByRole('listitem').filter({ hasText: goggles.name });
+  assert.equal(await row.locator('[title="Dominio de melé · nivel 8"] img[src$="/MELEE_DMG.png"]').count(), 3);
+  const sheet = page.getByRole('region', { name: 'Estadísticas del conjunto' });
+  const melee = sheet.locator('.sheet-stats > div').filter({ has: page.getByText('Dominio de melé', { exact: true }) });
+  assert.equal(await melee.locator('dd').textContent(), '150', '36 base plus 114 from shards');
+  await button(row, 'Poner engarces').click();
+  await page.getByText(`${goggles.name} equipada con sus engarces del juego.`, { exact: true }).waitFor();
+}));
+
 test('one-screen Constructor cancels and confirms a two-hand replacement, then optimizes around a fixed piece', { timeout: 90_000 }, () => withPage(async page => {
   await seedLegacy(page);
   await tab(page, 'Constructor');
@@ -144,7 +168,7 @@ test('Mejorar mi build proposes single changes, never on a locked piece, and app
   await tab(page, 'Constructor');
   await tab(page, 'Armador');
   await button(page, 'Buscar mejoras').click();
-  const rows = page.locator('.upgrade-list li');
+  const rows = page.locator('.upgrade-list > li');
   await rows.first().waitFor();
   await page.locator(`.upgrade-locks button[title^="Casco: ${helmet.name}"]`).click();
   assert.equal((await storedWorkspace(page)).pins[9], helmet.item_id);
@@ -152,11 +176,64 @@ test('Mejorar mi build proposes single changes, never on a locked piece, and app
   await rows.first().waitFor();
   assert.ok((await rows.allTextContents()).every(content => !content.startsWith('Casco:')), 'the locked helmet is never changed');
   const first = await rows.first().locator('strong').textContent();
-  await button(rows.first(), 'Aplicar').click();
+  await rows.first().getByRole('button', { name: /^Aplicar(?: cambios)?$/ }).click();
   await button(page, 'Deshacer').waitFor();
   const slot = Object.entries({ 'Arma principal': 1, 'Segunda mano': 2 }).find(([label]) => first?.startsWith(label));
   assert.equal((await storedWorkspace(page)).equipped[9], helmet.item_id, 'the locked piece stays');
   if (slot) assert.notEqual((await storedWorkspace(page)).equipped[slot[1]], oldWorkspace.equipped[slot[1]]);
+}));
+
+test('Mejorar mi build previews an epic move and applies and undoes both pieces together', { timeout: 60_000 }, () => withPage(async page => {
+  const sample = (item_id, name, slot, rarity, mastery_elemental) => ({
+    ...helmet, item_id, name, level: 150, rarity, quality: rarity === 'epic' ? 7 : 4,
+    slot_ids: [slot], blocked_slots: [], characteristics: { mastery_elemental },
+  });
+  const pieces = [sample(900001, 'Casco épico anterior', 9, 'epic', 70), sample(900002, 'Casco épico nuevo', 9, 'epic', 90),
+    sample(900003, 'Casco legendario de prueba', 9, 'ordinary', 250),
+    sample(900004, 'Capa anterior', 7, 'ordinary', 50), sample(900005, 'Capa épica de prueba', 7, 'epic', 100)];
+  pieces[0].characteristics.res_water = 60;
+  await page.route('**/engine/catalog-index.json', route => route.fulfill({ json: { ...index, items: pieces } }));
+  await page.addInitScript(() => localStorage.setItem('elioscope.market-offers', JSON.stringify({
+    900003: [{ kamas: 3000, sockets: [], sublimation: false, at: 1 }],
+    900005: [{ kamas: 3990, sockets: [40, 30, 10], sublimation: false, at: 1 }],
+  })));
+  const equipped = { 7: 900004, 9: 900001 };
+  await seedLegacy(page, { ...oldWorkspace, equipped });
+  await tab(page, 'Constructor');
+  await tab(page, 'Armador');
+  const upgrades = page.getByRole('region', { name: 'Mejorar mi build' });
+  await upgrades.getByRole('spinbutton', { name: 'PA mínimo', exact: true }).fill('30');
+  await button(page, 'Buscar mejoras').click();
+  await upgrades.getByText(/No encontré una mejora que cumpla tus mínimos/).waitFor();
+  await upgrades.getByRole('spinbutton', { name: 'PA mínimo', exact: true }).fill('7');
+  await upgrades.getByRole('spinbutton', { name: /Pérdida máxima por elemento/ }).fill('100');
+  await button(page, 'Volver a buscar').click();
+  const rows = page.locator('.upgrade-list > li');
+  await rows.filter({ hasText: 'Casco épico nuevo' }).waitFor();
+  const move = rows.filter({ hasText: 'Casco legendario de prueba' });
+  await move.getByText(/El épico pasa a Capa con Capa épica de prueba en vez de Capa anterior/).waitFor();
+  await move.getByText(/Pierdes resistencia: Agua/).waitFor();
+  await move.getByText('1 pieza sin descubrir (coste de ranuras pendiente).').waitFor();
+  await move.getByText('1 ranura pendiente sin valorar.').waitFor();
+  await upgrades.getByRole('spinbutton', { name: 'Abrir o recolorear una ranura (K)' }).fill('1000');
+  await upgrades.getByRole('spinbutton', { name: 'Presupuesto para mejoras (K)' }).fill('12000');
+  await button(page, 'Volver a buscar').click();
+  await upgrades.getByText(/Encontré una mejora que cumple tus mínimos y tiene el coste completo/).waitFor();
+  await move.getByText(/11[.\s]?990 K/).waitFor();
+  assert.equal(await move.locator('.upgrade-piece-label .gear-glyph').count(), 4);
+  await move.getByText('Estadísticas de las piezas y ofertas').click();
+  await move.locator('.sheet-characteristics').first().waitFor();
+  const capeLock = page.locator('.upgrade-locks button[title^="Capa: Capa anterior"]');
+  await capeLock.click();
+  await button(move, 'Aplicar las dos').waitFor({ state: 'hidden' });
+  await capeLock.click();
+  await button(page, 'Volver a buscar').click();
+  await button(move, 'Aplicar las dos').click();
+  await button(page, 'Deshacer').waitFor();
+  assert.deepEqual((await storedWorkspace(page)).equipped, { 7: 900005, 9: 900003 });
+  await button(page, 'Deshacer').click();
+  await button(page, 'Deshacer').waitFor({ state: 'hidden' });
+  assert.deepEqual((await storedWorkspace(page)).equipped, equipped);
 }));
 
 test('a prior IndexedDB workspace survives sharing, reload, selecting the original and planning in Oficios', { timeout: 80_000 }, () => withPage(async page => {
@@ -293,6 +370,10 @@ test('Community previews a set before opt-in and cancelling leaves outbound shar
 // The desktop-only parts (Combate › Combos, the dungeon guide, the HUD's guide button) only
 // render with the Tauri bridge: a fictitious one, with a fictitious fight in progress.
 test('desktop: the HUD guide button and the Combate tab with a fight in progress render without errors', { timeout: 40_000 }, () => withPage(async page => {
+  await page.route('https://vertylo.github.io/wakassets/jsons/dungeons.json', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: [{ id: 104, level: 171, name: ['Donjon des Tropikes', 'tropickle dungeon', 'mazmorra de los tropikos', 'calabouco dos tropikos'] }],
+  }));
   const fighter = (name, isAlly, spells) => ({
     name, isAlly, local: isAlly, breedId: isAlly ? 9 : 2000, classKey: null, classIcon: null, damage: 100, healing: 0, armor: 0, taken: 0,
     casts: spells.length, crits: 0, blocks: 0, elements: [], damageOutside: [], healOutside: [], shieldOutside: [],
@@ -326,6 +407,10 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   // No dungeon known: the HUD's guide button opens Guía › Mazmorras to pick one.
   await page.evaluate(() => window.__fire('combat:open-guide'));
   await page.getByPlaceholder('Buscar mazmorra o nivel…').waitFor();
+  await page.getByRole('button', { name: /Mazmorra de los tropikos/i }).click();
+  const tactics = page.getByRole('region', { name: 'Táctica de la mazmorra' });
+  await tactics.getByText('Quita la protección del jefe').waitFor();
+  await button(tactics, 'Ver guía completa').waitFor();
   await page.evaluate(() => window.__fire('combat:focus-tab'));
   await page.locator('.combo-editor > summary').waitFor();
   await page.locator('.combo-editor > summary').click();
@@ -334,9 +419,11 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   await page.evaluate(json => {
     const next = JSON.parse(json);
     next.fights[0].fighters = next.fights[0].fighters.map(fighter => ({ ...fighter, breedId: null, turns: [] }));
+    next.fights[0].dungeon = { inDungeon: true, stasis: null, name: 'Mazmorra de los tropikos' };
     window.__fire('combat:update', next);
   }, JSON.stringify(state));
   await text(page, 'Combos');
+  await tactics.getByText('Ataca antes de que vuelva a jugar').waitFor();
   // Guía › Qué hago shows one of the game's tips, read from the install (here a fictitious one).
   await page.getByRole('tab', { name: 'Guía', exact: true }).click();
   // The HUD's 📖 left the book on Mazmorras: turn the pages to «Qué hago».
@@ -346,4 +433,76 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   await page.locator('.wk-game-tip b', { hasText: 'máquina de prueba' }).waitFor();
   await screenshot(page, 'escritorio-consejo');
   await screenshot(page, 'escritorio-combate');
+}));
+
+test('desktop, one screen: the market scan goes on with the panel folded, the orb counts pages, and a full list stops it', { timeout: 60_000 }, () => withPage(async page => {
+  // Two public items whose name and level no other piece shares, so a page saves their price.
+  const counts = new Map();
+  for (const item of index.items) counts.set(`${item.name}|${item.level}`, (counts.get(`${item.name}|${item.level}`) ?? 0) + 1);
+  const [one, two] = index.items.filter(item => item.level >= 100 && counts.get(`${item.name}|${item.level}`) === 1 && /^[\p{L} ]+$/u.test(item.name)).slice(0, 2);
+  // A fabricated Mercadillo page, laid out as the Windows OCR reads it (one line per header word).
+  const word = (text, x, y) => ({ text, words: [{ text, x, y, w: text.length * 8, h: 14 }] });
+  const capture = (item, kamas, page) => ({ width: 1920, height: 1080, marks: [
+    { x: 1010, y: 425, w: 21, h: 21, color: 1, full: true },
+    { x: 1052, y: 425, w: 21, h: 21, color: 4, full: false },
+  ], lines: [
+    word('Nombre', 606, 384), word('Niv.', 948, 384), word('Encantamiento', 1019, 384), word('Cantidad', 1187, 384), word('Precio', 1351, 384),
+    { text: item.name, words: item.name.split(' ').map((text, at) => ({ text, x: 673 + at * 60, y: 430, w: 55, h: 14 })) },
+    word(String(item.level), 952, 430), word('1', 1226, 430), word(kamas, 1314, 429), word(`Página ${page}/2`, 1291, 966),
+  ] });
+  await page.addInitScript(() => {
+    const listeners = {};
+    window.__calls = [];
+    window.__fire = (name, payload) => (listeners[name] || []).forEach(listener => listener({ payload }));
+    window.__TAURI__ = {
+      core: { invoke: async command => { window.__calls.push(command); return command === 'market_scan_start' ? true : command === 'launch_get' ? {} : command === 'review_market_window' ? window.__ownMarket : null; } },
+      event: { listen: async (name, listener) => { (listeners[name] ||= []).push(listener); return () => {}; } },
+    };
+  });
+  await navigate(page);
+  await button(page, 'Elioscope').click();
+  await page.locator('nav.radial').getByRole('button', { name: /Libro/ }).first().click();
+  await button(page, 'Empezar').click();
+  await page.evaluate(payload => window.__fire('market:page', payload), capture(one, '12.000', 1));
+  await page.locator('.market-scan-progress').getByText('1 de 2 páginas', { exact: false }).waitFor();
+  // Back to Wakfu with one screen: the panel folds into the orb and the scan must not stop.
+  await button(page, 'Recoger en el orbe').click();
+  await page.locator('.orb-badge').getByText('1/2').waitFor();
+  assert.ok(!(await page.evaluate(() => window.__calls)).includes('market_scan_stop'), 'folding the panel stopped the scan');
+  // Pause and resume from the orb's menu, without opening the panel: the page count is kept.
+  await page.locator('.orb').click();
+  await button(page, 'Pausar escaneo').click();
+  await page.waitForFunction(() => window.__calls.includes('market_scan_stop'));
+  await page.locator('.radial-task').getByText('En pausa 1/2').waitFor();
+  await button(page, 'Seguir escaneando').click();
+  await page.waitForFunction(() => window.__calls.filter(call => call === 'market_scan_start').length === 2);
+  await page.locator('.radial-task').getByText('Mercado 1/2').waitFor();
+  await page.evaluate(() => { window.__calls = []; });
+  await page.evaluate(payload => window.__fire('market:page', payload), capture(two, '34.000', 2));
+  await page.waitForFunction(() => window.__calls.includes('market_scan_stop'));
+  await page.locator('nav.radial').getByRole('button', { name: /Libro/ }).first().click();
+  await page.getByText('Lista completa: 2 de 2 páginas', { exact: false }).waitFor();
+  const rows = page.getByRole('list', { name: 'Objetos leídos' });
+  await rows.locator('li[data-state="saved"]').nth(1).getByRole('img', { name: 'Sublimación detectada' }).waitFor();
+  await page.getByText('Ver los 2 precios guardados').click();
+  await page.getByRole('list', { name: 'Precios guardados' }).getByRole('img', { name: 'Sublimación detectada' }).first().waitFor();
+  const history = page.getByRole('region', { name: 'Historial de precios' });
+  await history.getByText('Escaneos guardados (1)').click();
+  await history.getByText('2 de 2 páginas · 2 filas · 2 piezas con precio', { exact: true }).waitFor();
+  const own = capture(one, '45.000', 1);
+  own.lines.unshift(word('Poner en venta un objeto (1/400)', 611, 350));
+  await page.evaluate(payload => { window.__ownMarket = payload; }, own);
+  await button(history, 'Leer mis objetos en venta').click();
+  await button(history, 'Guardar anuncios (1)').click();
+  await history.getByText('Anuncios propios guardados: 1').waitFor();
+
+  await navigate(page);
+  await button(page, 'Elioscope').click();
+  await page.locator('nav.radial').getByRole('button', { name: /Libro/ }).first().click();
+  await history.getByText('Escaneos guardados (1)').click();
+  await history.getByText('2 de 2 páginas · 2 filas · 2 piezas con precio', { exact: true }).waitFor();
+  await history.getByRole('searchbox', { name: 'Buscar objeto para ver sus precios' }).fill(String(one.name));
+  await history.getByRole('button', { name: new RegExp(`#${one.item_id}$`) }).click();
+  await history.getByText('Anuncio propio', { exact: true }).waitFor();
+  await history.getByText('Oferta individual', { exact: true }).waitFor();
 }));

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { BreakEntry, DevotionEntry, DungeonEntry, JournalLearning } from './builder-data';
 import { createDungeonEntry } from './builder-logic';
 import { challengeMoment, breakSessions, dungeonStats, estimateSalidaNetKamas, formatTurnPace, groupSalidas, historyRanges, knownLevels, levelForecast, levelProgress, levelSizes, lootKind, type BreakSession, type HistoryRange, type Salida, type SalidaAlly } from './journal-logic';
-import { LootFallbackIcon } from './wakfu-icons';
+import { LootFallbackIcon, WakfuElementIcon } from './wakfu-icons';
 
 /** Breaking done up to this long after a salida counts as "after this salida". */
 const BREAK_AFTER_MS = 20 * 60 * 1000;
@@ -245,7 +245,7 @@ function SalidaRow({ salida, active, onSelect }: { salida: Salida; active: boole
         </span>
       </span>
       {salida.inDungeon && <Castle size={13} className="dj-tower" aria-label="Mazmorra" />}
-      {(salida.name || salida.stasisSeen) && <span className="dj-stasis">S{salida.stasis}</span>}
+      {(salida.name || salida.stasisSeen) && <span className="dj-stasis"><WakfuElementIcon element="stasis" size={12} /> S{salida.stasis}</span>}
       <span className={`dj-result ${salida.victory ? 'win' : 'loss'}`} title={salida.victory ? 'Victoria' : 'Derrota'}>
         {salida.victory ? <Check size={13} /> : <X size={13} />}
       </span>

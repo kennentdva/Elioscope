@@ -790,6 +790,17 @@ impl CombatState {
     /// fight) stays silent when no card was open, so stray clicks show nothing.
     /// Cards read in the same fight are kept by fighter name.
     pub fn read_enemy_card(&self, app: &AppHandle, auto: bool) {
+        static CARD_READ_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                CARD_READ_IN_FLIGHT.store(false, Ordering::Release);
+            }
+        }
+        if CARD_READ_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let guard = ResetGuard;
         let fight_id = self
             .core
             .lock()
@@ -818,6 +829,7 @@ impl CombatState {
         }
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
+            let _guard = guard;
             let result = enemy_card::read_enemy_card().await;
             let state = app.state::<CombatState>();
             let mut next = if previous.is_object() { previous.clone() } else { json!({}) };
@@ -1089,8 +1101,17 @@ impl CombatState {
                 let mut badge_reads: Vec<(u64, u64)>;
                 let now = Instant::now();
                 // Folder discovery touches the registry and AppData; keep it outside the lock.
+                // Once an active log folder is streaming, poll every 30 s instead of every 2 s.
                 let candidates = (now >= next_detection).then(|| {
-                    next_detection = now + Duration::from_secs(2);
+                    let active_now = app_for_tail
+                        .state::<CombatState>()
+                        .core
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .watcher
+                        .active()
+                        .is_some();
+                    next_detection = now + Duration::from_secs(if active_now { 30 } else { 2 });
                     let mut roots = CandidateRoots::from_env();
                     roots.discovered = discovered
                         .lock()
@@ -1621,14 +1642,22 @@ pub async fn combat_parse_manual_log(
     state: State<'_, CombatState>,
     text: String,
 ) -> Result<Value, String> {
-    let mut tracker = TurnTracker::new();
-    for line in text.lines() {
-        tracker.process_raw_line(line);
+    const MAX_MANUAL_LOG_BYTES: usize = 25 * 1024 * 1024;
+    if text.len() > MAX_MANUAL_LOG_BYTES {
+        return Err("El registro manual supera el límite de 25 MB.".into());
     }
-    let cfg = state.settings();
-    Ok(tracker.recorder.to_json(
-        &state.icons,
-        cfg.icon_mode == "local",
-        state.local_base().as_deref(),
-    ))
+    let icons = Arc::clone(&state.icons);
+    let local_icons = state.settings().icon_mode == "local";
+    let local_base = state.local_base();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut tracker = TurnTracker::new();
+        for line in text.lines() {
+            tracker.process_raw_line(line);
+        }
+        tracker
+            .recorder
+            .to_json(&icons, local_icons, local_base.as_deref())
+    })
+    .await
+    .map_err(|_| "Se interrumpió el análisis del registro manual.".to_string())
 }

@@ -914,6 +914,14 @@ export function CombatAnalyzer({
                   />
                   <span>Mostrar estados y pasivas en el HUD</span>
                 </label>
+                <label className="rc-check-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.hudAnimations !== false}
+                    onChange={e => updateSettings({ hudAnimations: e.target.checked })}
+                  />
+                  <span>Animaciones en el HUD de combate (números, críticos y hechizos)</span>
+                </label>
                 <label className="rc-toggle">
                   <input
                     type="checkbox"
@@ -1362,19 +1370,19 @@ export function CombatAnalyzer({
             {/* Compact Flat Summary Strip (No bloated glowing KPI cards) */}
             <div className="rc-summary-strip">
               <div className="rc-stat">
-                <span>{activeFight.totalDamage > 0 ? 'Daño aliado' : 'Daño observado'}</span>
+                <span><WakfuIcon icon="damage" size={14} /> {activeFight.totalDamage > 0 ? 'Daño aliado' : 'Daño observado'}</span>
                 <strong>{fmt(activeFight.totalDamage > 0 ? activeFight.totalDamage : activeFight.observedDamage ?? 0)}</strong>
               </div>
               <div className="rc-stat">
-                <span>Curas</span>
+                <span><WakfuIcon icon="heal" size={14} /> Curas</span>
                 <strong className="heal-txt">{fmt(activeFight.totalHealing)}</strong>
               </div>
               <div className="rc-stat">
-                <span>Armadura</span>
+                <span><WakfuIcon icon="armor" size={14} /> Armadura</span>
                 <strong className="armor-txt">{fmt(activeFight.totalArmor)}</strong>
               </div>
               <div className="rc-stat">
-                <span>{(activeFight.totalXp ?? 0) > 0 ? 'XP y Botín' : 'Botín y Kamas'}</span>
+                <span><WakfuIcon icon={(activeFight.totalXp ?? 0) > 0 ? 'xp' : 'loot'} size={14} /> {(activeFight.totalXp ?? 0) > 0 ? 'XP y Botín' : 'Botín y Kamas'}</span>
                 <strong>
                   {(activeFight.totalXp ?? 0) > 0
                     ? `+${fmt(activeFight.totalXp ?? 0)} XP`
@@ -1758,7 +1766,9 @@ export function CombatAnalyzer({
                                 {card && (
                                   <small className="rc-card-line">
                                     {card.level ? `Niv. ${card.level}` : ''}
-                                    {card.resistances.length > 0 && ` · ${card.resistances.map(r => `${ELEMENT_ES[r.element] ?? r.element} ${r.percent}%`).join(' · ')}`}
+                                    {card.resistances.map(r => (
+                                      <span key={r.element}> · <WakfuElementIcon element={r.element} size={13} /> {r.percent}%</span>
+                                    ))}
                                     {weak && ` · débil a ${weak}`}
                                   </small>
                                 )}

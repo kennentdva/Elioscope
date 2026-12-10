@@ -135,7 +135,7 @@ export function mergeScanOffers(store: ScanOffers, rows: (ParsedMarketRow & { so
     if (id === undefined || row.price === null || row.price <= 0 || (row.quantity ?? 1) !== 1) continue;
     const offer: MarketOffer = { kamas: row.price, sockets: row.sockets ?? [], sublimation: row.sublimation ?? false, at };
     const kept = (next[id] ?? []).filter(old => old.at >= since);
-    if (!kept.some(old => old.kamas === offer.kamas && old.sockets.join() === offer.sockets.join())) kept.push(offer);
+    if (!kept.some(old => old.kamas === offer.kamas && Boolean(old.sublimation) === offer.sublimation && old.sockets.join() === offer.sockets.join())) kept.push(offer);
     next[id] = kept.sort((a, b) => a.kamas - b.kamas).slice(0, offersPerItem);
   }
   return next;
@@ -148,15 +148,16 @@ export function saveScanOffers(offers: ScanOffers) {
   localStorage.setItem(offersKey, JSON.stringify(offers));
 }
 
-export type RankedOffer = MarketOffer & { matched: number; missing: number; shards: number; total: number };
+export type RankedOffer = MarketOffer & { matched: number; missing: number; shards: number; unidentified: boolean; total: number };
 
 /**
  * Offers of one piece by what they really cost: price plus each socket you would still
  * have to open or recolour. `wanted` are the colours you need (1 red, 2 green, 3 blue, 4 any);
  * a gold socket takes any shard. Shards already set are counted, not priced: their level
- * is not shown in the list.
+ * is not shown in the list. An offer with no sockets on a socketable piece (`wanted.length > 0`)
+ * is unidentified in the Mercadillo («sin descubrir»): its final sockets are unknown.
  */
-export function rankOffers(offers: MarketOffer[], wanted: number[], socketCost: number): RankedOffer[] {
+export function rankOffers(offers: MarketOffer[], wanted: number[], socketCost: number | null): RankedOffer[] {
   return offers.map(offer => {
     const free = offer.sockets.map(code => Math.floor(code / 10));
     let matched = 0;
@@ -167,18 +168,58 @@ export function rankOffers(offers: MarketOffer[], wanted: number[], socketCost: 
       if (at < 0 && colour !== 4) at = free.indexOf(4);
       if (at >= 0) { matched++; free[at] = -1; }
     }
+    const unidentified = offer.sockets.length === 0 && wanted.length > 0;
     const missing = wanted.length - matched;
-    return { ...offer, matched, missing, shards: offer.sockets.filter(code => code % 10 === 1).length, total: offer.kamas + missing * socketCost };
-  }).sort((a, b) => a.total - b.total || a.missing - b.missing || b.shards - a.shards);
+    return { ...offer, matched, missing, shards: offer.sockets.filter(code => code % 10 === 1).length, unidentified, total: offer.kamas + missing * (socketCost ?? 0) };
+  }).sort((a, b) => {
+    // An offer that already fits has a known socket cost, even with no estimate.
+    const pending = socketCost === null ? Number(a.missing > 0) - Number(b.missing > 0) : 0;
+    return pending || a.total - b.total || a.missing - b.missing || b.shards - a.shards;
+  });
+}
+
+/**
+ * Compares the cheapest ready-to-use offer (`missing === 0`) against the cheapest raw offer so
+ * the player can judge small absolute differences (e.g. +11.101 K) without entering a socket fee.
+ */
+export function compareOfferOptions(offers: MarketOffer[], wanted: number[], socketCost: number | null) {
+  const ranked = rankOffers(offers, wanted, socketCost);
+  const ready = wanted.length ? ranked.find(offer => offer.missing === 0) : undefined;
+  const cheapest = ranked.length ? ranked.reduce((best, offer) => offer.kamas < best.kamas ? offer : best) : undefined;
+  const premium = ready && cheapest && cheapest.missing > 0 ? Math.max(0, ready.kamas - cheapest.kamas) : 0;
+  const perSocket = premium > 0 && cheapest && !cheapest.unidentified && cheapest.missing > 0
+    ? Math.round(premium / cheapest.missing)
+    : null;
+  return { ranked, ready, cheapest, premium, perSocket };
 }
 
 const socketCostKey = 'elioscope.socket-cost';
-export function storedSocketCost(): number {
-  const value = Number(typeof localStorage === 'undefined' ? 0 : localStorage.getItem(socketCostKey));
-  return Number.isFinite(value) && value > 0 ? value : 0;
+export function storedSocketCost(): number | null {
+  const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(socketCostKey);
+  // Older versions stored "0" when the field was cleared.
+  if (raw === 'free') return 0;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
-export function saveSocketCost(kamas: number) {
-  localStorage.setItem(socketCostKey, String(Math.max(0, Math.round(kamas) || 0)));
+export function saveSocketCost(kamas: number | null) {
+  if (kamas === null) localStorage.removeItem(socketCostKey);
+  else localStorage.setItem(socketCostKey, kamas === 0 ? 'free' : String(Math.round(kamas)));
+}
+
+const unavailableKey = 'elioscope.market-unavailable';
+/** Pieces the player marked as not available on the Mercadillo right now. */
+export function storedMarketUnavailable(): number[] {
+  try {
+    const raw = JSON.parse(typeof localStorage === 'undefined' ? '[]' : localStorage.getItem(unavailableKey) ?? '[]');
+    return Array.isArray(raw) ? [...new Set(raw.filter((id): id is number => Number.isSafeInteger(id) && id > 0))] : [];
+  } catch { return []; }
+}
+export function saveMarketUnavailable(ids: readonly number[]) {
+  const clean = [...new Set(ids.filter(id => Number.isSafeInteger(id) && id > 0))].sort((a, b) => a - b);
+  if (typeof localStorage !== 'undefined') localStorage.setItem(unavailableKey, JSON.stringify(clean));
+}
+export function toggleMarketUnavailable(ids: readonly number[], itemId: number): number[] {
+  return ids.includes(itemId) ? ids.filter(id => id !== itemId) : [...ids, itemId];
 }
 
 /**
@@ -199,4 +240,45 @@ export function scanCoverage(read: Iterable<number>, total: number, maxRanges = 
   }
   const missing = ranges.join(', ') + (count > maxRanges ? '…' : '');
   return { done: seen.size, total, complete: total > 0 && seen.size === total, missing };
+}
+
+export type SavedPriceRow = { id: number; name: string; kamas: number; at: number; offers: number; sockets: number[]; sublimation: boolean };
+
+/**
+ * Everything the scans saved, to look it up: one row per piece with its cheapest price, how
+ * many offers were seen and the enchantments of one offer at that price. Filtered by name, accents ignored.
+ */
+export function savedPriceRows(prices: ScanPrices, offers: ScanOffers, nameOf: (id: number) => string | undefined, query = ''): SavedPriceRow[] {
+  const want = fold(query.trim());
+  return Object.entries(prices).flatMap(([key, price]) => {
+    const id = Number(key);
+    const name = nameOf(id) ?? `Objeto ${id}`;
+    if (want && !fold(name).includes(want)) return [];
+    const seen = offers[id] ?? [];
+    const atPrice = seen.filter(offer => offer.kamas === price.kamas);
+    const cheapest = atPrice.find(offer => offer.sublimation) ?? atPrice[0];
+    return [{ id, name, kamas: price.kamas, at: price.at, offers: seen.length, sockets: cheapest?.sockets ?? [], sublimation: cheapest?.sublimation ?? false }];
+  }).sort((a, b) => a.name.localeCompare(b.name, 'es') || a.kamas - b.kamas);
+}
+
+/** What the market says of one piece: cheapest price, when it was seen, and its offers. */
+export type MarketInfo = { kamas: number; at: number; offers: MarketOffer[]; source?: 'me' | 'community'; installs?: number };
+
+export function marketInfoOf(id: number, prices: ScanPrices, offers: ScanOffers): MarketInfo | undefined {
+  const price = prices[id];
+  return price ? { kamas: price.kamas, at: price.at, offers: offers[id] ?? [] } : undefined;
+}
+
+/**
+ * When a price was seen, with the time: prices move during the day, so «hoy 21:40» says more
+ * than «hoy». Older ones keep the date («hace 3 d · 06/12 18:02»).
+ */
+export function seenWhen(at: number, now = Date.now()): string {
+  const day = (time: number) => { const d = new Date(time); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const date = new Date(at);
+  const hhmm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days <= 0) return `hoy ${hhmm}`;
+  if (days === 1) return `ayer ${hhmm}`;
+  return `hace ${days} d · ${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')} ${hhmm}`;
 }

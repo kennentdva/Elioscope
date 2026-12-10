@@ -5,6 +5,7 @@ import { Search } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { slotNames, type Catalog, type MarketItem, type Movement, type Trade } from './builder-data';
 import { currency, duplicateTradeMessage, fmt, formatCount, suggestMarketKamas } from './builder-logic';
+import { marketView } from './market-history-logic';
 import {
   listingUnitPrices,
   parseMarketOcrCapture,
@@ -120,8 +121,9 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
   }
 
   function applyRow(row: ParsedMarketRow) {
+    if (row.saleStatus === 'unsold' || parsedCapture?.detectedFilter === 'unsold') return;
     setPossibleDuplicate(false);
-    if (parsedCapture?.detectedFilter === 'sold') setKind('sale');
+    if (row.saleStatus === 'sold' || parsedCapture?.detectedFilter === 'sold') setKind('sale');
     setItem(row.matchedItem ? String(row.matchedItem.id) : '');
     setItemSearch(row.matchedItem ? row.matchedItem.name : row.rawName);
     setSlot('');
@@ -215,7 +217,7 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
             {parsedCapture.detectedFilter && !parsedCapture.columns.includes('date') ? null : parsedCapture.detectedFilter && (
               <p className="callout">{filterHintLabels[parsedCapture.detectedFilter]}</p>
             )}
-            {onSavePrices && !parsedCapture.columns.includes('date') && (() => {
+            {onSavePrices && !parsedCapture.columns.includes('date') && marketView(parsedCapture.fallbackLines.map(text => ({ text }))) === 'other' && (() => {
               // No date column: this is «Buscar» (offers), not the sales history.
               const offers = listingUnitPrices(parsedCapture.rows);
               return offers.length > 0 && (
@@ -238,7 +240,7 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
                     <small>
                       Fecha: {row.dateIso ?? (row.rawDate ? `${row.rawDate} (ilegible)` : '—')} ·{' '}
                       Cant.: {row.quantity ? fmt(row.quantity) : (row.rawQuantity || '—')} ·{' '}
-                      Precio: {row.price ? currency(row.price) : (row.rawPrice || '—')}
+                      Precio: {row.price ? currency(row.price) : (row.rawPrice || '—')}{row.saleStatus === 'unsold' ? ' · No vendido' : ''}
                     </small>
                     {row.warnings.length > 0 && (
                       <div className="round-chips">
@@ -251,6 +253,7 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
                   <button
                     type="button"
                     className="button secondary compact"
+                    disabled={row.saleStatus === 'unsold' || parsedCapture.detectedFilter === 'unsold' || marketView(parsedCapture.fallbackLines.map(text => ({ text }))) !== 'other'}
                     onClick={() => applyRow(row)}
                   >
                     Usar fila

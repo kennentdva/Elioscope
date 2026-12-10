@@ -17,6 +17,8 @@ export interface NativeCombatSettings {
   hudLayout?: 'compact' | 'classic' | string;
   /** Active states with icons in the HUD. */
   showStates?: boolean;
+  /** Subtle live combat HUD animations (count-up, crit flash, cast pop, combo pulse). */
+  hudAnimations?: boolean;
   /** Read the enemy card on its own after a right click in a fight. */
   autoEnemyCard?: boolean;
   /** Farming session in the HUD outside fights. */

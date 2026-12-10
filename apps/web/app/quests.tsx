@@ -3,6 +3,7 @@
 import { Check, ExternalLink, ScrollText } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getTauriBridge } from './combat-native';
+import { WakfuIcon } from './wakfu-icons';
 import {
   defaultQuestTypes, localizeQuests, normalizeQuests, questKey, questTypeLabels, questView, WIKI_CREDIT, WIKI_SITE, wikiUrl,
   type Quest, type QuestTexts, type QuestType,
@@ -109,7 +110,7 @@ export function QuestGuide({ level, characterId }: { level: number; characterId?
         {quests === null ? 'Cargando misiones de la wiki…'
           : failed ? 'No se pudieron cargar las misiones. ¿Hay internet?'
             : query ? `${view.count} misiones con «${query}».`
-              : <>Nivel {view.from}–{view.to}: <b>{view.count}</b> misiones · <b>{fmt.format(view.xpLeft)}</b> XP por hacer.</>}
+              : <>Nivel {view.from}–{view.to}: <b>{view.count}</b> misiones · <WakfuIcon icon="xp" size={13} /> <b>{fmt.format(view.xpLeft)}</b> XP por hacer.</>}
       </p>
 
       <div className="quest-list">
@@ -135,7 +136,7 @@ export function QuestGuide({ level, characterId }: { level: number; characterId?
                     <span className="quest-level">{quest.level}</span>
                     <span className="quest-name" title={quest.local ? quest.name : undefined}>{quest.local ?? quest.name}<small>{questTypeLabels[quest.type]}</small></span>
                     <span className="quest-reward">
-                      {quest.xp > 0 && <b>{fmt.format(quest.xp)} XP</b>}
+                      {quest.xp > 0 && <b><WakfuIcon icon="xp" size={13} /> {fmt.format(quest.xp)} XP</b>}
                       {quest.kamas > 0 && <b>{fmt.format(quest.kamas)} ₭</b>}
                       {quest.rewards.length > 0 && <small>{(quest.localRewards ?? quest.rewards).join(' · ')}</small>}
                     </span>

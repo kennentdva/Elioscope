@@ -1,15 +1,15 @@
 'use client';
 
-import { RefreshCw, Share2, Users } from 'lucide-react';
+import { RefreshCw, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon } from './armory';
-import { playRoleNames, playRoles, slotNames, type DungeonEntry, type PlayRole } from './builder-data';
+import { playRoleIcons, playRoleNames, playRoles, slotNames, type DungeonEntry, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import {
   communityReady, compositionsAt, loadSummary, setSharing, setsFor, share, sharingOn, unsent, type CommunitySummary,
 } from './community';
 import { encodeFight, encodeSet, fightFromEntry, type SetSource } from './share-format';
-import { BREED_NAMES } from './wakfu-icons';
+import { BREED_NAMES, WakfuBreedIcon, WakfuCharacteristicIcon } from './wakfu-icons';
 
 const roleCode: Record<PlayRole, string> = { dmg_melee: 'm', dmg_distance: 'd', tank: 't', support: 's', heal: 'h', placement: 'p' };
 
@@ -76,8 +76,10 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
         <div className="chip-row" role="group" aria-label="Roles del conjunto">
           {playRoles.map(role => {
             const pressed = chosen.includes(role);
-            return <button key={role} type="button" className="chip" aria-pressed={pressed}
-              onClick={() => onIdentity(job, pressed ? chosen.filter(r => r !== role) : [...chosen, role])}>{playRoleNames[role]}</button>;
+            return <button key={role} type="button" className="chip icon-chip" aria-pressed={pressed}
+              onClick={() => onIdentity(job, pressed ? chosen.filter(r => r !== role) : [...chosen, role])}>
+              <WakfuCharacteristicIcon code={playRoleIcons[role]} size={15} />{playRoleNames[role]}
+            </button>;
           })}
         </div>
       </div>
@@ -109,7 +111,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
 
       {community && mostWorn && (
         <div className="community-sets">
-          <p><Share2 size={14} /> Lo que llevan {fmt(community.players)} aventureros {BREED_NAMES[job!]}{chosen[0] ? ` (${playRoleNames[chosen[0]].toLowerCase()})` : ''} cerca del nivel {level}:</p>
+          <p><WakfuBreedIcon breedId={job!} size={18} /> Lo que llevan {fmt(community.players)} aventureros {BREED_NAMES[job!]}{chosen[0] ? ` (${playRoleNames[chosen[0]].toLowerCase()})` : ''} cerca del nivel {level}:</p>
           <ul className="forge-pieces">
             {Object.entries(community.slots).sort((a, b) => Number(a[0]) - Number(b[0])).map(([slot, top]) => (
               <li key={slot}>
@@ -127,7 +129,7 @@ export function CommunityBox({ level, job, roles, onIdentity, equipped, forged, 
           <p><Users size={14} /> Grupos de mazmorra más vistos cerca del nivel {level}:</p>
           <ul>
             {comps.map(comp => (
-              <li key={comp.jobs.join('.')}>{comp.jobs.map(j => BREED_NAMES[j] ?? `Clase ${j}`).join(' + ')}
+              <li key={comp.jobs.join('.')}>{comp.jobs.map((j, i) => <span key={`${j}-${i}`}>{i > 0 ? ' + ' : ''}<WakfuBreedIcon breedId={j} size={16} /> {BREED_NAMES[j] ?? `Clase ${j}`}</span>)}
                 <small> · {fmt(comp.fights)} combates · gana {Math.round(comp.win_rate * 100)} % · {fmt(Math.round(comp.minutes))} min</small></li>
             ))}
           </ul>

@@ -1,9 +1,11 @@
 'use client';
 
 import { ArrowUpFromLine, Check, Compass, Plus, Search, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
+import { WakfuCharacteristicIcon } from './wakfu-icons';
 import { loadCatalogIndex, slotNames, type Catalog, type CatalogIndex, type IndexItem } from './builder-data';
+import { seenWhen, type MarketInfo } from './market-scan-logic';
 import { currency, fmt, formatCount } from './builder-logic';
 
 const rarityLabel: Record<IndexItem['rarity'], string> = {
@@ -18,7 +20,10 @@ export function CatalogExplorer({
   onPromote,
   onRemove,
   onExportCatalog,
+  marketOf,
 }: {
+  /** Price seen on the market scan: shown, and offered as the price to verify. */
+  marketOf?: (id: number) => MarketInfo | undefined;
   workspaceLevel: number;
   activeCatalog: Catalog | null;
   onPromote: (version: string, item: IndexItem, kamas: number | null) => void;
@@ -43,20 +48,24 @@ export function CatalogExplorer({
     return () => { active = false; };
   }, []);
 
-  const promotedMap = new Map<number, number | null>();
-  for (const candidate of activeCatalog?.candidates ?? []) {
-    if (!promotedMap.has(candidate.item_id)) promotedMap.set(candidate.item_id, candidate.option.kamas);
-  }
+  const promotedMap = useMemo(() => {
+    const map = new Map<number, number | null>();
+    for (const candidate of activeCatalog?.candidates ?? []) {
+      if (!map.has(candidate.item_id)) map.set(candidate.item_id, candidate.option.kamas);
+    }
+    return map;
+  }, [activeCatalog]);
 
   const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+  const indexed = useMemo(() => (index?.items ?? []).map(item => ({ item, norm: normalize(item.name) })), [index]);
   const normalizedQuery = normalize(query.trim());
-  const matches = (index?.items ?? []).filter(item => {
+  const matches = useMemo(() => indexed.filter(({ item, norm }) => {
     if (maxLevel !== null && item.level > maxLevel) return false;
     if (slot && !item.slot_ids.includes(slot)) return false;
     if (rarity !== 'all' && item.rarity !== rarity) return false;
-    if (normalizedQuery && !normalize(item.name).includes(normalizedQuery) && String(item.item_id) !== normalizedQuery) return false;
+    if (normalizedQuery && !norm.includes(normalizedQuery) && String(item.item_id) !== normalizedQuery) return false;
     return true;
-  });
+  }).map(({ item }) => item), [indexed, maxLevel, slot, rarity, normalizedQuery]);
 
   const activeCount = promotedMap.size;
 
@@ -144,7 +153,9 @@ export function CatalogExplorer({
           {matches.slice(0, 60).map(item => {
             const added = promotedMap.has(item.item_id);
             const savedPrice = promotedMap.get(item.item_id) ?? null;
-            const draftPrice = prices[item.item_id] ?? (savedPrice ? String(savedPrice) : '');
+            const market = marketOf?.(item.item_id);
+            const fromMarket = prices[item.item_id] === undefined && !savedPrice && market !== undefined;
+            const draftPrice = prices[item.item_id] ?? (savedPrice ? String(savedPrice) : market ? String(market.kamas) : '');
             const minRes = Math.min(...item.stats.resistance);
             const slotsLabel = item.slot_ids.map(id => slotNames[id] ?? `Ranura ${id}`).join(' / ');
             return (
@@ -160,12 +171,13 @@ export function CatalogExplorer({
                     )}
                     {added && <span className="tag"><Check size={12} /> En catálogo</span>}
                   </div>
-                  <small>{slotsLabel} · Nv. {item.level}{savedPrice ? ` · ${currency(savedPrice)}` : ''}</small>
+                  <small>{slotsLabel} · Nv. {item.level}{savedPrice ? ` · ${currency(savedPrice)}` : ''}
+                    {market && <> · mercado {currency(market.kamas)} <span className="muted">({seenWhen(market.at)})</span></>}</small>
                   <div className="item-stats">
-                    {item.stats.ap !== 0 && <span>{item.stats.ap > 0 ? '+' : ''}{item.stats.ap} PA</span>}
-                    {item.stats.mp !== 0 && <span>{item.stats.mp > 0 ? '+' : ''}{item.stats.mp} PM</span>}
-                    {minRes !== 0 && <span>{minRes > 0 ? '+' : ''}{minRes} res.</span>}
-                    {item.stats.critical !== 0 && <span>{item.stats.critical > 0 ? '+' : ''}{item.stats.critical}% crítico</span>}
+                    {item.stats.ap !== 0 && <span><WakfuCharacteristicIcon code="AP" size={13} /> {item.stats.ap > 0 ? '+' : ''}{item.stats.ap} PA</span>}
+                    {item.stats.mp !== 0 && <span><WakfuCharacteristicIcon code="MP" size={13} /> {item.stats.mp > 0 ? '+' : ''}{item.stats.mp} PM</span>}
+                    {minRes !== 0 && <span><WakfuCharacteristicIcon code="RES_IN_PERCENT" size={13} /> {minRes > 0 ? '+' : ''}{minRes} res.</span>}
+                    {item.stats.critical !== 0 && <span><WakfuCharacteristicIcon code="FEROCITY" size={13} /> {item.stats.critical > 0 ? '+' : ''}{item.stats.critical}% crítico</span>}
                   </div>
                   {item.passives && <small className="muted" title="Estos efectos no se suman a la ficha">Efectos no calculados: {item.passives.join(' · ')}</small>}
                 </div>
@@ -181,6 +193,7 @@ export function CatalogExplorer({
                       value={draftPrice}
                       onChange={event => setPrices(prev => ({ ...prev, [item.item_id]: event.target.value }))}
                     />
+                    {fromMarket && <small className="muted">del mercado</small>}
                   </label>
                   <button
                     type="button"

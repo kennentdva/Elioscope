@@ -492,6 +492,9 @@ fn zip_entries(path: &Path) -> std::io::Result<Vec<ZipEntry>> {
     let count = le16(&tail, eocd + 10) as usize;
     let dir_size = le32(&tail, eocd + 12) as usize;
     let dir_offset = le32(&tail, eocd + 16) as u64;
+    if dir_size > 32 * 1024 * 1024 || dir_offset.saturating_add(dir_size as u64) > len {
+        return Err(bad());
+    }
     file.seek(SeekFrom::Start(dir_offset))?;
     let mut dir = vec![0; dir_size];
     file.read_exact(&mut dir)?;
@@ -531,7 +534,7 @@ fn read_entry(path: &Path, entry: &ZipEntry) -> std::io::Result<Vec<u8>> {
     file.read_exact(&mut data)?;
     match entry.method {
         0 => Ok(data),
-        8 => miniz_oxide::inflate::decompress_to_vec(&data).map_err(|_| bad()),
+        8 => miniz_oxide::inflate::decompress_to_vec_with_limit(&data, 64 * 1024 * 1024).map_err(|_| bad()),
         _ => Err(bad()),
     }
 }

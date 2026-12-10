@@ -1,8 +1,9 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, Ban, CopyPlus, Hammer, Pin, Plus, SlidersHorizontal, Undo2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Ban, CopyPlus, Hammer, Lock, LockOpen, Plus, ShoppingBag, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EquipmentIcon, RunningJalato } from './armory';
+import { PieceHoverCard } from './equipment-forge';
 import { NumberField } from './builder-controls';
 import { slotNames, type CatalogIndex, type Characteristics, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
@@ -11,10 +12,12 @@ import { enchantmentSummaryBonus, resolveRandomElements, usualElements, maxShard
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
 import { UpgradePanel } from './upgrade-panel';
-import { BREED_NAMES, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
+import { classMechanic, classRecommendedRoles, classRolePlan } from './class-mechanics';
+import { saveMarketUnavailable, storedMarketUnavailable, toggleMarketUnavailable } from './market-scan-logic';
+import { BREED_NAMES, WakfuBreedIcon, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import {
   levelBracket, targetsAtLevel,
-  applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, isPresetPoints, kamasText,
+  applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
   missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
@@ -71,17 +74,17 @@ function Delta({ value, suffix = '' }: { value: number; suffix?: string }) {
 
 function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) {
   const t = sheet.totals;
-  const row = (label: string, key: string, suffix = '') => (
-    <span><b>{fmt(t[key] ?? 0)}{suffix}</b> {label}{current && <Delta value={(t[key] ?? 0) - (current.totals[key] ?? 0)} />}</span>
+  const row = (label: string, key: string, icon: string, suffix = '') => (
+    <span><WakfuCharacteristicIcon code={icon} size={13} /> <b>{fmt(t[key] ?? 0)}{suffix}</b> {label}{current && <Delta value={(t[key] ?? 0) - (current.totals[key] ?? 0)} />}</span>
   );
   return (
     <div className="forge-sheet">
       <div className="forge-sheet-gems">
-        {row('PA', 'ap')}{row('PM', 'mp')}{row('PW', 'wp')}{row('Alc.', 'range')}{row('Crít.', 'critical', ' %')}
+        {row('PA', 'ap', 'AP')}{row('PM', 'mp', 'MP')}{row('PW', 'wp', 'WP')}{row('Alc.', 'range', 'RANGE')}{row('Crít.', 'critical', 'FEROCITY', ' %')}
       </div>
       <div className="forge-sheet-main">
-        <span><b>{fmt(t.hp ?? 0)}</b> PdV{current && <Delta value={(t.hp ?? 0) - (current.totals.hp ?? 0)} />}</span>
-        <span><b>{fmt(sheet.mastery)}</b> dominio{current && <Delta value={sheet.mastery - current.mastery} />}</span>
+        <span><WakfuCharacteristicIcon code="HP" size={13} /> <b>{fmt(t.hp ?? 0)}</b> PdV{current && <Delta value={(t.hp ?? 0) - (current.totals.hp ?? 0)} />}</span>
+        <span><WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={13} /> <b>{fmt(sheet.mastery)}</b> dominio{current && <Delta value={sheet.mastery - current.mastery} />}</span>
       </div>
       <div className="forge-sheet-res" aria-label="Resistencia por elemento">
         {sheet.resistancePercent.map((percent, element) => (
@@ -129,13 +132,28 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   onElements: (elements: number[]) => void;
 }) {
   const [settings, setForm] = useState<ForgeForm>(defaultForm);
-  const form = elements ? { ...settings, elements } : settings;
+  const form = { ...settings, elements: elements ?? settings.elements, classId: identity.job };
+  const mechanic = classMechanic(form.classId);
   const job = identity.job ?? '';
   const [role, setRole] = useState<Role>('damage');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ proposals: ForgeProposal[]; form: ForgeForm; inputs: string } | null>(null);
   const [undo, setUndo] = useState<{ pieces: Record<number, number>; enchantments: Record<number, PieceEnchantment> } | null>(null);
+  const [marketUnavailable, setMarketUnavailable] = useState<number[]>([]);
+  useEffect(() => { setMarketUnavailable(storedMarketUnavailable()); }, []);
+  const toggleUnavailable = (id: number) => {
+    setMarketUnavailable(prev => {
+      const next = toggleMarketUnavailable(prev, id);
+      saveMarketUnavailable(next);
+      return next;
+    });
+  };
+  // Unavailable items are skipped unless owned or pinned; `excluded` is strictly per-build.
+  const effectiveExcluded = useMemo(() => {
+    const pinnedSet = new Set(Object.values(pins));
+    return [...new Set([...excluded, ...marketUnavailable.filter(id => !((inventory[id] ?? 0) > 0) && !pinnedSet.has(id))])];
+  }, [excluded, marketUnavailable, inventory, pins]);
   const [applying, setApplying] = useState(false);
   const proposalsHeading = useRef<HTMLHeadingElement>(null);
   const [loaded, setLoaded] = useState(false);
@@ -174,7 +192,9 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   const [shardMode, setShardMode] = useState<'none' | 'auto' | 'mine' | 'manual'>(() =>
     form.bonus.mastery || form.bonus.resistance || form.bonus.hp || form.bonus.critical ? 'manual' : 'none');
   const shardFocus: ShardFocus = role === 'defensive' ? 'hp' : role === 'healing' ? 'mastery_heal' : form.reach === 'distance' ? 'mastery_distance' : 'mastery_melee';
-  const shardPlan = useMemo(() => planShards(level, shardFocus, form.extras), [level, shardFocus, form.extras]);
+  const convertedShard = role === 'damage' ? mechanic?.alternateMastery?.[form.reach] : undefined;
+  const shardPlan = useMemo(() => planShards(level, shardFocus, convertedShard ? [convertedShard, ...form.extras] : form.extras),
+    [level, shardFocus, convertedShard, form.extras]);
   // «Los mejores»: the usual plan follows level, role and reach while it is chosen.
   useEffect(() => {
     if (shardMode !== 'auto') return;
@@ -208,7 +228,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     lastLevel.current = level;
     if (reference) setForm(value => ({ ...value, targets: { ...value.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } }));
   }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inputs = JSON.stringify([level, form, clampedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]);
+  const inputs = JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], index?.version]);
   const stale = result !== null && result.inputs !== inputs;
   useEffect(() => {
     const heading = proposalsHeading.current;
@@ -243,14 +263,12 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     const template = entry?.roles.find(r => r.role === nextRole) ?? entry?.roles[0];
     if (!template) return;
     if (template.role !== nextRole) setRole(template.role);
-    const next = applyTemplate(form, template, level);
+    const next = applyTemplate(form, template, level, typeof nextJob === 'number' ? nextJob : undefined);
     const { elements: chosen, ...preferences } = next;
     setForm(value => ({ ...value, ...preferences }));
     onElements(chosen);
-    // Fill typical characteristics when none are set or they are still an untouched role preset.
-    if (isPresetPoints(points, level)) {
-      onPoints(typicalPoints(level, { role: template.role, reach: template.reach, extras: template.extras }));
-    }
+    // The characteristics are the player's: choosing a class or a role never fills them (the owner
+    // asked for new builds to start with every point free). The links below apply a typical split.
     if (nextJob) {
       const mappedRole: PlayRole = template.role === 'defensive' ? 'tank'
         : template.role === 'healing' ? 'heal'
@@ -265,19 +283,20 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     setRunning(true);
     setError('');
     try {
-      // Free characteristic points would leave the solver short: fill them with the role's typical split first.
+      // Free characteristic points would leave the solver short: it counts on the role's typical
+      // split, but only for this search. The build keeps its points free until the player applies them.
       let usedPoints = clampedPoints;
       setFilledNote('');
       if (pointsSummary.spent < pointsSummary.total) {
         usedPoints = clampPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: form.reach, extras: form.extras }), level);
-        onPoints(usedPoints);
-        setFilledNote(`Tenías ${fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir: se aplicó el reparto típico de ${roleNames[role].toLowerCase()} (${form.reach === 'melee' ? 'melé' : 'distancia'}). Puedes cambiarlo en Características.`);
+        setFilledNote(`Tienes ${fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir: para armar conté con el reparto típico de ${roleNames[role].toLowerCase()} (${form.reach === 'melee' ? 'melé' : 'distancia'}), sin aplicarlo a tu build.`);
       }
-      const request = buildForgeRequest(form, index, { level, aptitudes, points: usedPoints, pinned: pins, banned: excluded, verified, inventory, prices: allPrices });
+      const request = buildForgeRequest(form, index, { level, aptitudes, points: usedPoints, pinned: pins, banned: effectiveExcluded, verified, inventory, prices: allPrices });
       const answer = await forgeInWorker(request);
       const proposals = answer.proposals.filter(proposal => Object.entries(request.pinned).every(([slot, id]) =>
         proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
-      setResult({ proposals, form, inputs: JSON.stringify([level, form, usedPoints, pins, excluded, inventory, [...allPrices], [...verified], index?.version]) });
+      // The build's own points (free ones included): the typical split only fed this search.
+      setResult({ proposals, form, inputs: JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], index?.version]) });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -302,6 +321,26 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     }
   }
 
+  const [pinQuery, setPinQuery] = useState('');
+  const [hoveredPiece, setHoveredPiece] = useState<{ itemId: number; slot: number; rect: { left: number; right: number; top: number; bottom: number } } | null>(null);
+  const showHover = (itemId: number, slot: number, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setHoveredPiece({ itemId, slot, rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom } });
+  };
+  const pinMatches = useMemo(() => {
+    const q = pinQuery.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+    if (q.length < 2 || !index) return [];
+    const out: IndexItem[] = [];
+    for (const item of index.items) {
+      if (!item.characteristics || item.level > level) continue;
+      const norm = item.name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es');
+      if (norm.includes(q)) {
+        out.push(item);
+        if (out.length >= 6) break;
+      }
+    }
+    return out;
+  }, [pinQuery, index, level]);
   const unused = (Object.keys(priorityNames) as Priority[]).filter(p => !form.priorities.includes(p));
   const goalFields: [keyof ForgeForm['targets'], string, string, number][] = [
     ['ap', 'PA', 'AP', 30], ['mp', 'PM', 'MP', 20], ['range', 'Alcance', 'RANGE', 10],
@@ -311,8 +350,16 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   return (
     <section className="panel set-forge" aria-label="Armar set desde cero">
       <div className="set-forge-head">
-        <h2>Armador automático</h2>
-        <p>{index ? `${fmt(index.items.length)} piezas en el catálogo` : 'Cargando catálogo…'} · {Object.keys(pins).length} fijadas</p>
+        <div className="set-forge-head-title">
+          {jobTemplates && <WakfuBreedIcon breedId={jobTemplates.id} size={24} />}
+          <div>
+            <h2>Armador automático</h2>
+            <p>{index ? `${fmt(index.items.length)} piezas` : 'Cargando catálogo…'} · {Object.keys(pins).length} fijadas · {fmt(allPrices.size)} con precio</p>
+          </div>
+        </div>
+        <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
+          {running ? <RunningJalato /> : <Hammer size={16} />} {running ? 'Armando…' : 'Armar set'}
+        </button>
       </div>
       <div className="forge-cards">
       <section className="forge-card" aria-label="Qué buscas">
@@ -321,8 +368,11 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         <label className="field compact-field"><span>Clase</span>
           <select value={job} onChange={event => {
             const next = event.target.value ? Number(event.target.value) : '';
-            if (next) useTemplate(next, role);
-            else onIdentity(undefined, []);
+            if (next) {
+              const preferred = classRecommendedRoles(next)[0] ?? role;
+              setRole(preferred);
+              useTemplate(next, preferred);
+            } else onIdentity(undefined, []);
           }}>
             <option value="">Elegir…</option>
             {templates.classes.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
@@ -330,7 +380,15 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         </label>
         <label className="field compact-field"><span>Rol</span>
           <select value={role} disabled={!jobTemplates} onChange={event => { const next = event.target.value as Role; setRole(next); useTemplate(job, next); }}>
-            {(jobTemplates?.roles ?? []).map(entry => <option key={entry.role} value={entry.role}>{roleNames[entry.role]}</option>)}
+            {(jobTemplates ? [...jobTemplates.roles].sort((a, b) => {
+              const order = classRecommendedRoles(jobTemplates.id);
+              const ia = order.indexOf(a.role);
+              const ib = order.indexOf(b.role);
+              return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+            }) : []).map(entry => {
+              const plan = jobTemplates ? classRolePlan(jobTemplates.id, entry.role) : undefined;
+              return <option key={entry.role} value={entry.role}>{plan ? `${roleNames[entry.role]} · ${plan.label}` : roleNames[entry.role]}</option>;
+            })}
             {!jobTemplates && <option value="damage">Daño</option>}
           </select>
         </label>
@@ -349,10 +407,14 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           <div className="chip-row" role="group" aria-label="Distancia">
             {(['melee', 'distance'] as const).map(reach => (
               <button key={reach} type="button" className="chip icon-chip" aria-pressed={form.reach === reach} onClick={() => patch({ reach })}
-                title={reach === 'melee' ? 'Busca Dominio de melé: golpes a 1 o 2 casillas' : 'Busca Dominio distancia: golpes a 3 casillas o más'}>
+                title={mechanic?.stance ? `${mechanic.stance[reach]}: valora ambos dominios para el golpe elemental`
+                  : reach === 'melee' ? 'Busca Dominio de melé: golpes a 1 o 2 casillas' : 'Busca Dominio distancia: golpes a 3 casillas o más'}>
                 <WakfuCharacteristicIcon code={reach === 'melee' ? 'MELEE_DMG' : 'RANGED_DMG'} size={16} />{reach === 'melee' ? 'Melé' : 'Distancia'}</button>
             ))}
           </div>
+          {mechanic?.stance && <small className="hint" title={mechanic.name}>
+            {mechanic.stance[form.reach]} · El daño elemental aprovecha el dominio de melé y de distancia.
+          </small>}
         </div>
         <div className="field compact-field"><span>Dominios extra</span>
           <div className="chip-row" role="group" aria-label="Dominios extra">
@@ -365,29 +427,38 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           </div>
         </div>
       </div>
-      {roleTemplate && (
-        <small className="hint">
-          {roleTemplate.builds > 0 ? `Plantilla: media de ${fmt(roleTemplate.builds)} builds de ${jobTemplates?.name} (${roleNames[role].toLowerCase()}).` : `${jobTemplates?.name} es nueva y aún no hay builds públicos: la plantilla parte de los valores típicos de todas las clases; ajústala a tu build.`}
-          {!isPresetPoints(points, level) && (
-            <> · <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate.role, reach: roleTemplate.reach, extras: roleTemplate.extras }))}>Aplicar reparto típico de {roleNames[role].toLowerCase()}</button></>
-          )}
-        </small>
+      {mechanic && (
+        <div className="forge-mechanic-banner">
+          {jobTemplates && <WakfuBreedIcon breedId={jobTemplates.id} size={22} />}
+          <div>
+            <strong>{mechanic.name}</strong>
+            <span>{classRolePlan(form.classId, role)?.note ?? mechanic.summary}</span>
+          </div>
+        </div>
       )}
-      {pointsSummary.spent < pointsSummary.total && (
-        <small className="hint">
-          Tienes {fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir.{' '}
-          <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: roleTemplate?.reach ?? form.reach, extras: roleTemplate?.extras ?? form.extras }))}>
-            Rellenar reparto típico
-          </button>
-          {onOpenCharacteristics && <> · <button type="button" className="dj-link" onClick={onOpenCharacteristics}>Editar características</button></>}
-        </small>
+      {(pointsSummary.spent < pointsSummary.total || (roleTemplate && pointsSummary.spent > 0)) && (
+        <div className="forge-points-bar">
+          {pointsSummary.spent < pointsSummary.total ? (
+            <>
+              <span>{fmt(pointsSummary.total - pointsSummary.spent)} pts sin repartir</span>
+              <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: roleTemplate?.reach ?? form.reach, extras: roleTemplate?.extras ?? form.extras }))}>
+                Rellenar típico
+              </button>
+              {onOpenCharacteristics && <button type="button" className="dj-link" onClick={onOpenCharacteristics}>Editar</button>}
+            </>
+          ) : roleTemplate ? (
+            <button type="button" className="dj-link" onClick={() => onPoints(typicalPoints(level, { role: roleTemplate.role, reach: roleTemplate.reach, extras: roleTemplate.extras }))}>
+              Aplicar reparto típico de {roleNames[role].toLowerCase()}
+            </button>
+          ) : null}
+        </div>
       )}
 
       </section>
 
       <section className="forge-card" aria-label="Objetivos de la ficha">
         <h3>Objetivos de la ficha</h3>
-        <div className="goal-grid">
+        <div className="goal-grid" title={`Totales como en la ficha del juego: base + características + equipo${shardMode !== 'none' ? ' + engarces' : ''}. 0 = sin mínimo.`}>
           {goalFields.map(([key, label, icon, max]) => (
             <div className="goal-field" key={key}>
               <WakfuCharacteristicIcon code={icon} size={18} />
@@ -395,29 +466,30 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
             </div>
           ))}
         </div>
-        <small className="hint">Totales como en la ficha del juego: base + características + equipo{shardMode !== 'none' ? ' + engarces' : ''}. 0 = sin mínimo.</small>
         {reference && (
           <div className="goal-reference">
-            <p><b>Lo que busca la gente</b> · {jobTemplates?.name} {roleNames[role].toLowerCase()} a nv. {level}{roleTemplate?.builds ? ` (${fmt(roleTemplate.builds)} builds; ${reference.from})` : ''}:</p>
+            <div className="goal-reference-head">
+              <span>{jobTemplates && <WakfuBreedIcon breedId={jobTemplates.id} size={15} />} <b>Referencia nv. {level}</b>{roleTemplate?.builds ? ` (${fmt(roleTemplate.builds)} builds)` : ''}</span>
+              <button type="button" className="button ghost compact" onClick={() => patch({ targets: { ...form.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } })}>Usar</button>
+            </div>
             <p className="goal-reference-values">
               <span><WakfuCharacteristicIcon code="AP" size={14} />{reference.ap} PA</span>
               <span><WakfuCharacteristicIcon code="MP" size={14} />{reference.mp} PM</span>
               <span><WakfuCharacteristicIcon code="RANGE" size={14} />{reference.range} alc.</span>
               <span><WakfuCharacteristicIcon code="WP" size={14} />{reference.wp} PW</span>
-              <span><WakfuCharacteristicIcon code="FEROCITY" size={14} />{reference.critical} % crít.</span>
+              <span><WakfuCharacteristicIcon code="FEROCITY" size={14} />{reference.critical} %</span>
             </p>
-            {typical && <p className="hint">Media de todas las clases cerca del nv. {typical.level}: {fmt(Math.round(typical.hp))} PdV · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res.</p>}
-            <button type="button" className="button ghost compact" onClick={() => patch({ targets: { ...form.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } })}>Usar estos objetivos</button>
           </div>
         )}
-        {!reference && <small className="hint">Elige clase y rol en «Qué buscas» para ver lo que suele buscar la gente a tu nivel.</small>}
       </section>
 
       <section className="forge-card" aria-label="Contar con">
         <h3>Contar con</h3>
         <p className="forge-count-line"><b>Características</b> {fmt(pointsSummary.spent)}/{fmt(pointsSummary.total)} pts
-          {charBonus.ap ? ` · +${charBonus.ap} PA` : ''}{charBonus.mp ? ` · +${charBonus.mp} PM` : ''}{charBonus.range ? ` · +${charBonus.range} Alc.` : ''}
-          {charBonus.res_elemental ? ` · +${charBonus.res_elemental} res.` : ''}
+          {charBonus.ap ? <> · <WakfuCharacteristicIcon code="AP" size={13} /> +{charBonus.ap} PA</> : null}
+          {charBonus.mp ? <> · <WakfuCharacteristicIcon code="MP" size={13} /> +{charBonus.mp} PM</> : null}
+          {charBonus.range ? <> · <WakfuCharacteristicIcon code="RANGE" size={13} /> +{charBonus.range} Alc.</> : null}
+          {charBonus.res_elemental ? <> · <WakfuCharacteristicIcon code="RES_IN_PERCENT" size={13} /> +{charBonus.res_elemental} res.</> : null}
           {onOpenCharacteristics && <> · <button type="button" className="dj-link" onClick={onOpenCharacteristics}>Editar</button></>}
         </p>
         <div className="field compact-field"><span>Engarces</span>
@@ -436,7 +508,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
               {shardPlan.slots.map(entry => {
                 const def = shardDefinitions.find(shard => shard.id === entry.shardId);
                 return <li key={entry.slot} title={`${slotNames[entry.slot]}: 4 × ${def?.label} (${fmt(entry.perSocket)} c/u${entry.doubled ? ', duplicado' : ''})`}>
-                  <span className="shard-plan-slot">{slotNames[entry.slot]}</span>
+                  <span className="shard-plan-slot"><EquipmentIcon slot={entry.slot} /> {slotNames[entry.slot]}</span>
                   {def && <WakfuCharacteristicIcon code={def.icon} size={14} />}
                   <b>{fmt(entry.perSocket * 4)}</b>{entry.doubled && <em className="shard-double">×2</em>}
                 </li>;
@@ -451,72 +523,102 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           <NumberField label="+PdV" value={form.bonus.hp} max={20000} change={v => patch({ bonus: { ...form.bonus, hp: v ?? 0 } })} />
           <NumberField label="+Crít. %" value={form.bonus.critical} max={100} change={v => patch({ bonus: { ...form.bonus, critical: v ?? 0 } })} />
         </div>}
-        <small className="hint">Sublimaciones: el armador aún no las recomienda; las que pongas en Encantamientos se suman a la ficha.</small>
         <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
-      </section>
-      <section className="forge-card forge-settings" aria-label="Ajustes">
-        <h3>Ajustes</h3>
-      <div className="set-forge-form">
-        <fieldset>
-          <legend>Prioridad</legend>
-          <ol className="priority-list">
-            {form.priorities.map((priority, position) => (
-              <li key={priority}>
-                <span>{position + 1}. {priorityIcons[priority] && <WakfuCharacteristicIcon code={priorityIcons[priority]!} size={15} />} {priorityNames[priority]}</span>
-                <button type="button" className="icon-button" aria-label={`Subir ${priorityNames[priority]}`} disabled={position === 0}
-                  onClick={() => { const next = [...form.priorities]; [next[position - 1], next[position]] = [next[position], next[position - 1]]; patch({ priorities: next }); }}><ArrowUp size={14} /></button>
-                <button type="button" className="icon-button" aria-label={`Bajar ${priorityNames[priority]}`} disabled={position === form.priorities.length - 1}
-                  onClick={() => { const next = [...form.priorities]; [next[position + 1], next[position]] = [next[position], next[position + 1]]; patch({ priorities: next }); }}><ArrowDown size={14} /></button>
-                <button type="button" className="icon-button" aria-label={`Quitar ${priorityNames[priority]}`} disabled={form.priorities.length === 1}
-                  onClick={() => patch({ priorities: form.priorities.filter(p => p !== priority) })}><X size={14} /></button>
-              </li>
-            ))}
-          </ol>
-          {unused.length > 0 && (
-            <label className="field compact-field add-priority"><span><Plus size={12} /> Añadir</span>
-              <select value="" onChange={event => event.target.value && patch({ priorities: [...form.priorities, event.target.value as Priority] })}>
-                <option value="">…</option>
-                {unused.map(p => <option key={p} value={p}>{priorityNames[p]}</option>)}
-              </select>
-            </label>
-          )}
-          <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación (piden rango JcJ)</label>
-          <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo piezas que tengo ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
-          <label className="field compact-field">
-            <span>Rareza máxima</span>
-            <select aria-label="Rareza máxima" value={form.maxQuality ?? ''} onChange={event => patch({ maxQuality: event.target.value === '' ? null : Number(event.target.value) })}>
-              <option value="">Todas</option>
-              <option value="2">Hasta raro</option>
-              <option value="3">Hasta mítico</option>
-              <option value="4">Hasta legendario</option>
-            </select>
-          </label>
-          <small className="hint">Con precio: {fmt(allPrices.size)} piezas.{form.budget != null ? ' Con presupuesto, las legendarias, reliquias y épicas sin precio se descartan: contarían como gratis.' : ''}</small>
-          <NumberField label="Piezas hasta N niveles por debajo" value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
-          <small className="hint">0 = solo piezas de tu tramo (nv. {levelBracket(level)}–{level}). Si no llega a los objetivos, prueba con 15 o 30.</small>
-        </fieldset>
-      </div>
-
         <div className="forge-locks">
           <b>Fijadas ({Object.keys(pins).length})</b>
           {Object.entries(pins).map(([slot, id]) => <button key={slot} type="button" className="chip" aria-pressed="true" title="Quitar: el armador podrá cambiarla"
-            onClick={() => onTogglePin?.(Number(slot), id)}><Pin size={12} /> {name(id)} <X size={11} /></button>)}
-          <b>Descartadas ({excluded.length})</b>
-          {excluded.map(id => <button key={id} type="button" className="chip" title="Volver a permitirla"
-            onClick={() => onToggleExclude?.(id)}><Ban size={12} /> {name(id)} <X size={11} /></button>)}
-          {!Object.keys(pins).length && !excluded.length && <small className="hint">Fija una pieza que ya tienes para que salga en todos los sets, o descarta las imposibles o carísimas, con <Pin size={11} /> y <Ban size={11} /> en cada propuesta o en la ficha de Equipo.</small>}
+            onClick={() => onTogglePin?.(Number(slot), id)}><Lock size={12} /> {name(id)} <X size={11} /></button>)}
+          {onTogglePin && index && (
+            <div className="forge-pin-picker">
+              <input
+                type="search"
+                value={pinQuery}
+                onChange={event => setPinQuery(event.target.value)}
+                placeholder="Construir a partir de… (ej. Sello fulgurante)"
+                aria-label="Añadir pieza obligatoria"
+              />
+              {pinMatches.length > 0 && (
+                <ul className="forge-pin-results">
+                  {pinMatches.map(item => {
+                    const pickSlot = item.slot_ids.find(s => pins[s] === undefined) ?? item.slot_ids[0];
+                    const already = Object.values(pins).includes(item.item_id);
+                    return (
+                      <li key={item.item_id}>
+                        <button type="button" className="forge-pin-option" disabled={already}
+                          onMouseEnter={e => showHover(item.item_id, pickSlot, e.currentTarget)}
+                          onMouseLeave={() => setHoveredPiece(null)}
+                          onClick={() => {
+                          onTogglePin(pickSlot, item.item_id);
+                          setPinQuery('');
+                          setHoveredPiece(null);
+                        }}>
+                          <EquipmentIcon itemId={item.item_id} slot={pickSlot} graphic={item.gfx_id} />
+                          <span><b>{item.name}</b> <small>Nv. {item.level} · {slotNames[pickSlot]}</small></span>
+                          <Lock size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+          {excluded.length > 0 && <>
+            <b>Descartadas en esta build ({excluded.length})</b>
+            {excluded.map(id => <button key={id} type="button" className="chip" title="Volver a permitirla en esta build"
+              onClick={() => onToggleExclude?.(id)}><Ban size={12} /> {name(id)} <X size={11} /></button>)}
+          </>}
+          {marketUnavailable.length > 0 && <>
+            <b>No hay en mercado ({marketUnavailable.length})</b>
+            {marketUnavailable.map(id => <button key={id} type="button" className="chip" title="Marcar como disponible de nuevo en el mercado"
+              onClick={() => toggleUnavailable(id)}><ShoppingBag size={12} /> {name(id)} <X size={11} /></button>)}
+          </>}
         </div>
       </section>
+      <section className="forge-card forge-settings" aria-label="Ajustes">
+        <h3>Prioridad y filtros</h3>
+      <div className="set-forge-form">
+        <fieldset>
+          <ol className="priority-list">
+            {form.priorities.map((priority, position) => (
+              <li key={priority}>
+                <span><b>{position + 1}</b> {priorityIcons[priority] && <WakfuCharacteristicIcon code={priorityIcons[priority]!} size={15} />} {priorityNames[priority]}</span>
+                <button type="button" className="icon-button" aria-label={`Subir ${priorityNames[priority]}`} disabled={position === 0}
+                  onClick={() => { const next = [...form.priorities]; [next[position - 1], next[position]] = [next[position], next[position - 1]]; patch({ priorities: next }); }}><ArrowUp size={13} /></button>
+                <button type="button" className="icon-button" aria-label={`Bajar ${priorityNames[priority]}`} disabled={position === form.priorities.length - 1}
+                  onClick={() => { const next = [...form.priorities]; [next[position + 1], next[position]] = [next[position], next[position + 1]]; patch({ priorities: next }); }}><ArrowDown size={13} /></button>
+                <button type="button" className="icon-button" aria-label={`Quitar ${priorityNames[priority]}`} disabled={form.priorities.length === 1}
+                  onClick={() => patch({ priorities: form.priorities.filter(p => p !== priority) })}><X size={13} /></button>
+              </li>
+            ))}
+          </ol>
+          <div className="forge-filters-row">
+            {unused.length > 0 && (
+              <label className="field compact-field add-priority"><span><Plus size={12} /> Prioridad</span>
+                <select value="" onChange={event => event.target.value && patch({ priorities: [...form.priorities, event.target.value as Priority] })}>
+                  <option value="">Añadir…</option>
+                  {unused.map(p => <option key={p} value={p}>{priorityNames[p]}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="field compact-field">
+              <span>Rareza máxima</span>
+              <select aria-label="Rareza máxima" value={form.maxQuality ?? ''} onChange={event => patch({ maxQuality: event.target.value === '' ? null : Number(event.target.value) })}>
+                <option value="">Todas</option>
+                <option value="2">Hasta raro</option>
+                <option value="3">Hasta mítico</option>
+                <option value="4">Hasta legendario</option>
+              </select>
+            </label>
+            <NumberField label={`Tramo (-niv. bajo ${level})`} value={form.floor} max={245} change={v => patch({ floor: v ?? 0 })} />
+          </div>
+          <div className="forge-checks-row">
+            <label className="check"><input type="checkbox" checked={form.allowNation} onChange={event => patch({ allowNation: event.target.checked })} /> Piezas de nación</label>
+            <label className="check"><input type="checkbox" checked={form.onlyOwned} onChange={event => patch({ onlyOwned: event.target.checked })} /> Solo mías ({fmt(Object.values(inventory).filter(n => n > 0).length)})</label>
+          </div>
+        </fieldset>
       </div>
-
-      <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
-        {running ? <RunningJalato /> : <Hammer size={17} />} {running ? 'Armando…' : 'Armar set'}
-      </button>
-
-
-      <div className="set-forge-run">
-        {typical && role === 'damage' && <small className="hint">Media de {typical.builds} builds de daño, nv. {typical.level}: {fmt(Math.round(typical.ap))} PA · {fmt(Math.round(typical.mp))} PM · {fmt(Math.round(typical.critical))} % crít. · {fmt(Math.round(typical.mastery))} dominio · {fmt(Math.round(typical.resistance))} % res. (con engarces).</small>}
-        {Object.keys(pins).length > 0 && <small className="hint">Respeta las {Object.keys(pins).length} piezas fijadas.</small>}
+      </section>
       </div>
       {filledNote && <p className="notice" role="status">{filledNote}</p>}
       {error && <p className="callout" role="alert">{error}</p>}
@@ -525,10 +627,11 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
       )}
 
       {index && Object.keys(equipped).length > 0 && (
-        <UpgradePanel items={index.items} level={level} equipped={equipped} enchantments={enchantments} form={form}
-          base={baseCharacter(level, aptitudes, undefined, clampedPoints)} hpPercent={hpPercent} pins={pins} excluded={excluded}
+        <UpgradePanel key={buildId} items={index.items} level={level} equipped={equipped} enchantments={enchantments} form={form} budget={form.budget} onBudget={value => patch({ budget: value })}
+          base={baseCharacter(level, aptitudes, undefined, clampedPoints)} hpPercent={hpPercent} pins={pins} excluded={effectiveExcluded}
           prices={allPrices} inventory={inventory} name={name} graphics={graphics} busy={applying}
-          onApply={pieces => void applySet(pieces)} onTogglePin={onTogglePin} />
+          onApply={pieces => void applySet(pieces)} onTogglePin={onTogglePin} onToggleExclude={onToggleExclude}
+          onToggleMarketUnavailable={toggleUnavailable} marketUnavailable={marketUnavailable} />
       )}
 
       {result && (
@@ -555,13 +658,18 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
                   {proposal.items.map(item => {
                     const piece = byId.get(item.item_id);
                     return (
-                      <li key={item.slot} title={item.unverified ? 'Condiciones de uso sin verificar' : undefined}>
+                      <li key={item.slot} title={item.unverified ? 'Condiciones de uso sin verificar' : undefined}
+                        onMouseEnter={e => showHover(item.item_id, item.slot, e.currentTarget)}
+                        onMouseLeave={() => setHoveredPiece(null)}>
                         <span className="item-frame"><EquipmentIcon itemId={item.item_id} slot={item.slot} graphic={graphics.get(item.item_id)} /></span>
                         <span>{name(item.item_id)}<small>{slotNames[item.slot]} · Nv. {piece?.level ?? '?'}{piece?.rarity === 'epic' ? ' · épica' : piece?.rarity === 'relic' ? ' · reliquia' : ''}</small></span>
                         <span className="forge-piece-tools">
                           <button type="button" className="icon-button" aria-pressed={pins[item.slot] === item.item_id} title="Fijar: saldrá en todos los sets"
-                            aria-label={`Fijar ${name(item.item_id)}`} onClick={() => onTogglePin?.(item.slot, item.item_id)}><Pin size={13} /></button>
-                          <button type="button" className="icon-button" title="Descartar: no volverá a salir" aria-label={`Descartar ${name(item.item_id)}`}
+                            aria-label={`Fijar ${name(item.item_id)}`} onClick={() => onTogglePin?.(item.slot, item.item_id)}>{pins[item.slot] === item.item_id ? <Lock size={13} /> : <LockOpen size={13} />}</button>
+                          <button type="button" className="icon-button" aria-pressed={marketUnavailable.includes(item.item_id)}
+                            title={marketUnavailable.includes(item.item_id) ? 'Marcar como disponible en el mercado' : 'Marcar: no está en el mercado'}
+                            aria-label={`Sin stock en mercado: ${name(item.item_id)}`} onClick={() => toggleUnavailable(item.item_id)}><ShoppingBag size={13} /></button>
+                          <button type="button" className="icon-button" title="Descartar solo en esta build" aria-label={`Descartar ${name(item.item_id)}`}
                             onClick={() => onToggleExclude?.(item.item_id)}><Ban size={13} /></button>
                         </span>
                         {item.owned ? <em className="owned">La tienes</em>
@@ -592,6 +700,11 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
 
       <InventoryScan index={index} level={level} name={name} graphics={graphics} owned={inventory}
         onSave={onInventory} owner={owner} onKamas={kamas => patch({ budget: kamas })} />
+      {hoveredPiece && (() => {
+        const item = byId.get(hoveredPiece.itemId);
+        return item ? <PieceHoverCard item={item} slot={hoveredPiece.slot} graphic={graphics.get(item.item_id)}
+          price={allPrices.get(item.item_id)} owned={inventory[item.item_id]} rect={hoveredPiece.rect} /> : null;
+      })()}
 
     </section>
   );

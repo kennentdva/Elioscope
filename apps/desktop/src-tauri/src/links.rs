@@ -46,6 +46,8 @@ pub async fn open_dungeon_window(app: AppHandle, url: String, focus: bool) -> Re
             .initialization_script(include_str!("guide-frame.js"))
             .always_on_top(true)
             .focused(focus)
+            // Keep the frameless window on wakfu.guide so third-party links cannot spoof the frame or break close controls.
+            .on_navigation(|url| is_guide_url(url.as_str()))
             .build()
             .map_err(|e| format!("No se pudo abrir la guía: {e}"))?,
     };
@@ -95,7 +97,9 @@ pub fn open_dungeon_guide(url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("explorer")
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let explorer = std::path::PathBuf::from(root).join("explorer.exe");
+        std::process::Command::new(explorer)
             .arg(&url)
             .spawn()
             .map(|_| ())

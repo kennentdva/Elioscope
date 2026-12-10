@@ -68,6 +68,15 @@ test('rewards in Spanish: items, emotes, titles and tagged pets; unknown ones as
   assert.deepEqual(quest.localRewards, ['Bolsa celestial', 'Wooden Door']);
 });
 
+test('prototype keys in untrusted wiki rows do not leak functions or crash search', () => {
+  const malicious = [{ title: { page: 'P', name: 'constructor', questGroup: 'G', level: '50', type: 'toString', xp: '10', kamas: '0', rewards: 'valueOf\nEmote toString' } }];
+  const [quest] = localizeQuests(normalizeQuests(malicious), texts({ x: 'y' }));
+  assert.equal(quest.type, 'Other');
+  assert.equal(quest.local, undefined);
+  assert.equal(quest.localRewards, undefined);
+  assert.equal(questView([quest], 50, { types: ['Other'], query: 'constructor' }).count, 1);
+});
+
 test('the desktop lets the app download from the wiki (CSP connect-src)', async () => {
   const { readFile } = await import('node:fs/promises');
   const conf = JSON.parse(await readFile(new URL('../../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));

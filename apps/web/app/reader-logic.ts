@@ -253,7 +253,10 @@ export function findItemBox(
         .find(entry => folded.endsWith(fold(entry.label)));
       if (!shard) return undefined;
       // The number right before the stat name; the OCR may add junk in front («9) 19 …»).
-      const value = Number(/(\d+)\s*$/.exec(folded.slice(0, -fold(shard.label).length).trim())?.[1] ?? NaN);
+      const amount = folded.slice(0, -fold(shard.label).length).trim()
+        // Windows OCR reads the last zero as «C)» on some orange resistance lines.
+        .replace(/(?<=\d)c$/, '0');
+      const value = Number(/(\d+)\s*$/.exec(amount)?.[1] ?? NaN);
       if (!Number.isFinite(value)) return undefined;
       const shardLevel = Array.from({ length: 11 }, (_, i) => i + 1).find(lv => valueOf(shard.id, lv, slot) === value);
       return shardLevel ? { shard, level: shardLevel } : undefined;

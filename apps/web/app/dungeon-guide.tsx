@@ -6,6 +6,7 @@ import { dungeonNotes } from './dungeon-notes-logic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTauriBridge } from './combat-native';
 import { dungeonForFight, dungeonGuideUrl, dungeonLabel, findDungeon, GUIDE_CREDIT, searchDungeons, type DungeonInfo } from './dungeon-guide-logic';
+import { dungeonTactics } from './dungeon-tactics';
 
 export type FightFoes = { badge?: string | null; enemies: string[] };
 
@@ -63,7 +64,7 @@ export function useGuideAutoOpen(fight: FightFoes | undefined, live: boolean) {
   const opened = useRef(new Set<number>());
   const dungeon = live && fight && dungeons ? dungeonForFight(dungeons, fight) : undefined;
   useEffect(() => {
-    if (!dungeon || opened.current.has(dungeon.id) || !getTauriBridge() || !guideOpensAlone()) return;
+    if (!dungeon || dungeonTactics(dungeon) || opened.current.has(dungeon.id) || !getTauriBridge() || !guideOpensAlone()) return;
     opened.current.add(dungeon.id);
     void openDungeonGuide(dungeon, false);
   }, [dungeon]);
@@ -97,6 +98,19 @@ export function DungeonNotesCard({ dungeon, dungeons, journal, compact }: {
 
 function Credit() {
   return <p className="dungeon-guide-credit">Guía de {GUIDE_CREDIT}, traducida al español por Google. Es su web: Elioscope solo la abre en la mazmorra que toca.</p>;
+}
+
+function DungeonTacticsCard({ dungeon, open, compact }: { dungeon: DungeonInfo; open?: () => void; compact?: boolean }) {
+  const tactics = dungeonTactics(dungeon);
+  if (!tactics) return null;
+  return <section className={`dungeon-notes dungeon-tactics${compact ? ' compact' : ''}`} aria-label="Táctica de la mazmorra">
+    <h4><BookOpen size={14} aria-hidden="true" /> {dungeonLabel(dungeon)}</h4>
+    <ol>
+      {tactics.steps.map(step => <li key={step.title}><strong>{step.title}</strong><p>{step.detail}</p></li>)}
+    </ol>
+    <small>Fuentes: {tactics.sources} · Revisión {tactics.reviewed}</small>
+    {open && <button type="button" className="button secondary compact" onClick={open}><ExternalLink size={14} /> Ver guía completa</button>}
+  </section>;
 }
 
 function AutoToggle() {
@@ -138,13 +152,19 @@ export function DungeonGuide({ recent, fight, journal = [] }: { recent?: string;
         {sorted.length > 0 && !found.length && <li className="dungeon-guide-empty">Ninguna mazmorra con «{query}».</li>}
         {found.map(entry => (
           <li key={entry.id}>
-            <button type="button" aria-pressed={entry.id === dungeon?.id} onClick={() => { setChosen(entry.id); void openDungeonGuide(entry).then(setProblem); }}>
-              <span>{dungeonLabel(entry)}</span><small>Niv. {entry.level}</small><ExternalLink size={13} aria-hidden="true" />
+            <button type="button" aria-pressed={entry.id === dungeon?.id} onClick={() => {
+              setChosen(entry.id);
+              setProblem(null);
+              if (!dungeonTactics(entry)) void openDungeonGuide(entry).then(setProblem);
+            }}>
+              <span>{dungeonLabel(entry)}</span><small>Niv. {entry.level}</small>
+              {dungeonTactics(entry) ? <BookOpen size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
             </button>
           </li>
         ))}
       </ul>
       {problem && <p className="dungeon-guide-problem" role="alert">{problem}</p>}
+      {dungeon && <DungeonTacticsCard dungeon={dungeon} open={() => void openDungeonGuide(dungeon).then(setProblem)} />}
       {dungeon && dungeons && <DungeonNotesCard dungeon={dungeon} dungeons={dungeons} journal={journal} />}
       <AutoToggle />
       <Credit />
@@ -158,6 +178,7 @@ export function FightDungeonGuide({ fight, journal = [] }: { fight?: FightFoes; 
   const dungeon = fight && dungeons ? dungeonForFight(dungeons, fight) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
   if (!dungeon || !dungeons) return null;
+  const confirmed = fight?.badge && findDungeon(dungeons, fight.badge)?.id === dungeon.id;
   return (
     <>
     <section className="fight-dungeon-guide" aria-label="Guía de la mazmorra">
@@ -170,6 +191,7 @@ export function FightDungeonGuide({ fight, journal = [] }: { fight?: FightFoes; 
         <ExternalLink size={14} /> Ver la guía
       </button>
     </section>
+    {confirmed && <DungeonTacticsCard dungeon={dungeon} compact />}
     <DungeonNotesCard dungeon={dungeon} dungeons={dungeons} journal={journal} compact />
     </>
   );

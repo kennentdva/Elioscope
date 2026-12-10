@@ -32,7 +32,7 @@ export function setSharing(on: boolean) {
   localStorage.setItem(optKey, on ? '1' : '0');
 }
 
-function installId() {
+export function installId() {
   let id = localStorage.getItem(installKey);
   if (!id || !/^[0-9a-f]{32}$/.test(id)) {
     id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -114,4 +114,9 @@ export function compositionsAt(summary: CommunitySummary | null, level: number) 
     .filter(([key]) => key.startsWith(prefix))
     .map(([key, body]) => ({ jobs: key.slice(prefix.length).split('.').map(Number), ...(body as CompSummary) }))
     .sort((a, b) => b.fights - a.fights);
+}
+
+/** A request to the community project with the publishable key (also used by market-share). */
+export function communityRequest(path: string, init: RequestInit = {}) {
+  return fetch(`${URL_BASE}/${path}`, { ...init, headers: { apikey: KEY, ...(init.headers as Record<string, string> | undefined) } });
 }

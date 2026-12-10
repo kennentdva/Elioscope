@@ -72,8 +72,11 @@ fn read_theme(folder: &Path) -> Option<InstalledTheme> {
         return None;
     }
     let id = folder.file_name()?.to_string_lossy().to_string();
-    let name = fs::read_to_string(folder.join("theme.xml"))
+    let theme_xml = folder.join("theme.xml");
+    let name = fs::metadata(&theme_xml)
         .ok()
+        .filter(|m| m.len() <= 64 * 1024)
+        .and_then(|_| fs::read_to_string(&theme_xml).ok())
         .and_then(|xml| NAME.captures(&xml).map(|c| c[1].trim_matches(|ch| ch == '[' || ch == ']').to_string()))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| id.trim_start_matches("theme_").replace('_', " "));

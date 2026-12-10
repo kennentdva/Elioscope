@@ -28,6 +28,19 @@ export type JobFilters = {
 
 export const PAGE_SIZE = 10;
 
+const profCache = new WeakMap<ProfessionsIndex, { byId: Map<number, ProfessionsIndex['items'][number]>; crafted: Set<number> }>();
+function profLookups(index: ProfessionsIndex) {
+  let cached = profCache.get(index);
+  if (!cached) {
+    cached = {
+      byId: new Map(index.items.map(item => [item.id, item])),
+      crafted: new Set(index.recipes.map(recipe => recipe.result_id)),
+    };
+    profCache.set(index, cached);
+  }
+  return cached;
+}
+
 export function jobRecipeRows(
   index: ProfessionsIndex,
   jobId: number,
@@ -36,7 +49,7 @@ export function jobRecipeRows(
   bonuses: CraftBonuses | undefined,
   filters: JobFilters = {},
 ): JobRecipeRow[] {
-  const items = new Map(index.items.map(item => [item.id, item]));
+  const { byId: items } = profLookups(index);
   const needle = normalizeSearch(filters.query ?? '');
   const multiplier = craftXpMultiplier(bonuses);
   const rows: JobRecipeRow[] = [];
@@ -84,8 +97,7 @@ export function jobMonsterResources(
   drops?: ReadonlyMap<number, { monsters: number; bestRate: number }> | null,
 ) {
   const needle = normalizeSearch(query);
-  const crafted = new Set(index.recipes.map(recipe => recipe.result_id));
-  const byId = new Map(index.items.map(item => [item.id, item]));
+  const { byId, crafted } = profLookups(index);
   const ids = new Set(index.recipes.filter(recipe => recipe.job_id === jobId)
     .flatMap(recipe => recipe.ingredients.map(([id]) => id)));
   return [...ids].flatMap(id => {

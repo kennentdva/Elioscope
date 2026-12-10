@@ -32,6 +32,8 @@ pub struct CombatSettings {
     pub show_armor: bool,
     /// Active states (with icons) of the ally in turn and the foes, in the HUD.
     pub show_states: bool,
+    /// Subtle animations in the live HUD (count-up numbers, crit flash, cast pop, combo pulse).
+    pub hud_animations: bool,
     /// Read the enemy card on its own after a right click in a fight.
     pub auto_enemy_card: bool,
     /// Read the dungeon and stasis indicator at fight boundaries.
@@ -116,6 +118,7 @@ impl Default for CombatSettings {
             show_heals: true,
             show_armor: true,
             show_states: true,
+            hud_animations: true,
             auto_enemy_card: true,
             auto_dungeon_badge: true,
             farm_hud: false,
@@ -381,6 +384,26 @@ mod tests {
 
         store.set_combo("Pruebo", "", &[], &[]);
         assert_eq!(store.get().combos.iter().filter(|c| c.fighter == "Pruebo").count(), 3, "no steps removes only that one");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hud_animations_default_on_for_legacy_files_and_persist_off() {
+        let dir = std::env::temp_dir().join(format!("elioscope-anim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("combat_settings.json");
+        fs::write(&path, r#"{"hudEnabled":true}"#).unwrap();
+
+        let mut store = SettingsStore::open(path.clone());
+        assert!(store.get().hud_animations, "legacy settings enable HUD animations by default");
+
+        let mut next = store.get();
+        next.hud_animations = false;
+        store.update(next);
+
+        let reopened = SettingsStore::open(path);
+        assert!(!reopened.get().hud_animations, "turning animations off persists");
         let _ = fs::remove_dir_all(&dir);
     }
 }

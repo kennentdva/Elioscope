@@ -199,7 +199,10 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
             <h3>{behind.length ? `${behind.length} pieza${behind.length === 1 ? ' se quedó' : 's se quedaron'} atrás` : 'Tu equipo está a tu altura'}</h3>
             {behind.length > 0 ? (
               <ul className="wk-behind">
-                {behind.map(piece => <li key={piece.id}><span>{itemName?.(piece.id)}</span><b>Niv. {piece.level}</b></li>)}
+                {behind.map(piece => {
+                  const slot = Number(Object.entries(equipped ?? {}).find(([, id]) => id === piece.id)?.[0]);
+                  return <li key={piece.id}><span>{Number.isFinite(slot) ? itemIcon?.(piece.id, slot) : null}{itemName?.(piece.id)}</span><b>Niv. {piece.level}</b></li>;
+                })}
               </ul>
             ) : <p>Ninguna pieza se ha quedado muy por debajo de tu nivel {input.level}.</p>}
             <p className="wk-ink-note">Las reliquias y los épicos se comparan con la mejor pieza normal de su hueco en la ficha de cada pieza.</p>

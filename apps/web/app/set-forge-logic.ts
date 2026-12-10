@@ -1,6 +1,7 @@
 // Turns the "build me a set" form into a SetForge request, and its answer into an in-game sheet.
 import type { Aptitudes, Catalog, CatalogIndex, Characteristics, IndexItem, Movement } from './builder-data.ts';
 import { characteristicBonus, clampPoints, samePoints, typicalPoints, type Points } from './characteristics-logic.ts';
+import { classMechanic, classRolePlan } from './class-mechanics.ts';
 
 export const elementNames = ['Fuego', 'Agua', 'Tierra', 'Aire'] as const;
 export type DamageExtra = 'mastery_rear' | 'mastery_critical' | 'mastery_berserk' | 'mastery_heal';
@@ -18,6 +19,7 @@ export const roleNames: Record<Role, string> = { damage: 'Daño', healing: 'Cura
 
 /** What the player asks for. Targets are the in-game sheet (base + characteristics + gear); 0 means no minimum. */
 export type ForgeForm = {
+  classId?: number;
   elements: number[];
   reach: 'melee' | 'distance';
   extras: DamageExtra[];
@@ -131,26 +133,41 @@ const priorityTarget = (priority: Priority): Target => priority === 'mastery' ? 
  * price seen with the reader, the reviewed market catalog, the cheapest offer seen scanning
  * the Mercadillo, then their own latest purchase or sale of it (Mercado), which is real.
  */
-export function knownPrices(records: Movement[], catalog: Catalog | null, averages: Record<number, { kamas: number }> = {},
-  scanned: Record<number, { kamas: number }> = {}) {
+/**
+ * One price per piece: the **newest** real one. Prices move, so a scan of today beats a
+ * purchase of last month, and a purchase of today beats last week's scan (same moment: own
+ * trades > scan). Fallbacks when neither is known: the price typed in the Catálogo, and last
+ * the game's «precio medio» read from a tooltip, which the game does not keep up to date.
+ */
+export function knownPrices(records: Movement[], catalog: Catalog | null, averages: Record<number, { kamas: number; at?: number }> = {},
+  scanned: Record<number, { kamas: number; at?: number }> = {}) {
   const prices = new Map<number, number>();
   for (const [id, entry] of Object.entries(averages)) if (entry?.kamas > 0) prices.set(Number(id), entry.kamas);
   const listed = new Set<number>();
   for (const candidate of catalog?.candidates ?? []) {
+    // The first listing of a piece is the one the player confirmed.
     if (!candidate.option.kamas || listed.has(candidate.item_id)) continue;
     listed.add(candidate.item_id);
     prices.set(candidate.item_id, candidate.option.kamas);
   }
-  for (const [id, entry] of Object.entries(scanned)) if (entry?.kamas > 0) prices.set(Number(id), entry.kamas);
-  const trades = records
-    .filter((r): r is Extract<Movement, { kind: 'purchase' | 'sale' }> => (r.kind === 'purchase' || r.kind === 'sale') && r.quantity > 0 && r.kamas > 0)
-    .sort((a, b) => a.occurred_at - b.occurred_at);
-  for (const trade of trades) prices.set(trade.item_id, Math.round(trade.kamas / trade.quantity));
+  const newest = new Map<number, { kamas: number; at: number; rank: number }>();
+  const offer = (id: number, kamas: number, at: number, rank: number) => {
+    if (!(kamas > 0)) return;
+    const old = newest.get(id);
+    if (!old || at > old.at || (at === old.at && rank >= old.rank)) newest.set(id, { kamas, at, rank });
+  };
+  for (const [id, entry] of Object.entries(scanned)) offer(Number(id), entry?.kamas, entry?.at ?? 0, 1);
+  for (const r of records) {
+    if ((r.kind === 'purchase' || r.kind === 'sale') && r.quantity > 0 && r.kamas > 0) offer(r.item_id, Math.round(r.kamas / r.quantity), r.occurred_at, 2);
+  }
+  for (const [id, entry] of newest) prices.set(id, entry.kamas);
   return prices;
 }
 
-export function damageMasteries(form: Pick<ForgeForm, 'reach' | 'extras'>) {
-  return [form.reach === 'melee' ? 'mastery_melee' : 'mastery_distance', ...form.extras];
+export function damageMasteries(form: Pick<ForgeForm, 'classId' | 'reach' | 'extras'>) {
+  const main = form.reach === 'melee' ? 'mastery_melee' : 'mastery_distance';
+  const converted = classMechanic(form.classId)?.alternateMastery?.[form.reach];
+  return converted ? [main, converted, ...form.extras] : [main, ...form.extras];
 }
 
 export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options: {
@@ -296,7 +313,7 @@ export function costLine(proposal: Pick<ForgeProposal, 'items' | 'owned_pieces' 
 /** In-game style sheet of any set (the equipped one included), the same way SetForge counts it. */
 export function setSheet(
   items: (IndexItem | { characteristics?: Characteristics } | undefined)[],
-  form: Pick<ForgeForm, 'elements' | 'reach' | 'extras'>,
+  form: Pick<ForgeForm, 'classId' | 'elements' | 'reach' | 'extras'>,
   base: Record<string, number>,
   hpPercent = 0,
 ) {
@@ -347,29 +364,47 @@ export function genericClass(typical: Typical[], id: number, name: string): Clas
     return { level, ap: Math.round(at.ap), mp: Math.round(at.mp), range, wp: Math.round(at.wp), critical: critical ?? Math.round(at.critical) };
   };
   const targets = (critical: number | null, range: number) => [140, 200, 230].map(level => row(level, critical, range));
+  const defaults: Record<Role, { reach: 'melee' | 'distance'; extras: DamageExtra[]; elements: number; critical: number | null }> = {
+    damage: { reach: 'melee', extras: [], elements: 2, critical: null },
+    healing: { reach: 'distance', extras: ['mastery_heal'], elements: 2, critical: null },
+    defensive: { reach: 'melee', extras: [], elements: 1, critical: 0 },
+    support: { reach: 'distance', extras: [], elements: 2, critical: null },
+  };
   return {
     id, name,
-    roles: [
-      { role: 'damage', builds: 0, reach: 'melee', extras: [], elements: 2, targets: targets(null, 0) },
-      { role: 'healing', builds: 0, reach: 'distance', extras: ['mastery_heal'], elements: 2, targets: targets(null, 0) },
-      { role: 'defensive', builds: 0, reach: 'melee', extras: [], elements: 1, targets: targets(0, 0) },
-      { role: 'support', builds: 0, reach: 'distance', extras: [], elements: 2, targets: targets(null, 0) },
-    ],
+    roles: (['damage', 'healing', 'defensive', 'support'] as const).map(role => {
+      const plan = classRolePlan(id, role);
+      const base = defaults[role];
+      return {
+        role, builds: 0,
+        reach: plan?.reach ?? base.reach,
+        extras: plan?.extras ?? base.extras,
+        elements: base.elements,
+        targets: targets(base.critical, 0),
+      };
+    }),
   };
 }
 
-export function applyTemplate(form: ForgeForm, role: ClassRole, level: number): ForgeForm {
+export function applyTemplate(form: ForgeForm, role: ClassRole, level: number, classId?: number): ForgeForm {
+  const resolvedClass = classId ?? form.classId;
+  const plan = classRolePlan(resolvedClass, role.role);
   const targets = role.targets.reduce((best, row) => Math.abs(row.level - level) < Math.abs(best.level - level) ? row : best, role.targets[0]);
+  const reach = role.builds > 0 ? role.reach : (plan?.reach ?? role.reach);
+  const extras = role.builds > 0 ? role.extras : (plan?.extras ?? role.extras);
   return {
     ...form,
-    reach: role.reach,
-    extras: role.extras,
+    classId: resolvedClass,
+    reach,
+    extras,
     elements: form.elements.length === role.elements ? form.elements : [0, 2, 1, 3].slice(0, role.elements).sort(),
     targets: { ...form.targets, ap: targets.ap, mp: targets.mp, range: targets.range, wp: targets.wp, critical: targets.critical },
-    priorities: role.role === 'defensive' ? ['resistance', 'hp', 'mastery']
-      : role.role === 'healing' ? ['mastery', 'hp', 'resistance']
-      // Damage and support: mastery first, whatever order was left from a tank set.
-      : ['mastery', 'resistance', 'hp'],
+    priorities: plan
+      ? [...plan.priorities]
+      : role.role === 'defensive' ? ['resistance', 'hp', 'mastery']
+        : role.role === 'healing' ? ['mastery', 'hp', 'resistance']
+        // Damage and support: mastery first, whatever order was left from a tank set.
+        : ['mastery', 'resistance', 'hp'],
   };
 }
 

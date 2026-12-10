@@ -5,6 +5,8 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Stat } from './builder-controls';
 import type { Catalog, MarketItem, Movement, OcrCapture, Trade, TradeCorrection } from './builder-data';
 import { MarketReview } from './market-review';
+import { MarketHistory } from './market-history';
+import { normalizeServer } from './market-share-logic';
 import { currency, fmt, formatCount, localMidnightUtcMs, localOffsetString } from './builder-logic';
 
 type SaleNotice = Extract<Movement, { kind: 'sale_notice' }>;
@@ -55,6 +57,7 @@ export function MarketPanel({
   buildTitle,
   catalog,
   marketItems,
+  marketServer,
   ledgerScope,
   inventory,
   inventoryTrades,
@@ -78,6 +81,7 @@ export function MarketPanel({
   buildTitle: string;
   catalog: Catalog;
   marketItems: MarketItem[];
+  marketServer: string | null;
   onTrade: (trade: Trade, slot?: string, deductStock?: boolean, allowDuplicate?: boolean) => Promise<void>;
   onCorrectTrade: (previous: Trade, correction: TradeCorrection, adjustUnknown: boolean) => Promise<void>;
   onDeleteRecord: (
@@ -200,6 +204,7 @@ export function MarketPanel({
           </li>)}</ol> : <p className="empty">Confirma una venta con su objeto para ver el ranking.</p>}
         </section>
       </div>
+      <MarketHistory items={marketItems} records={ledgerScope && marketServer && normalizeServer(ledgerScope.server) !== marketServer ? [] : records} server={marketServer} desktop={desktop} />
       <div className="columns">
         <section className="panel">
           <div className="section-heading">

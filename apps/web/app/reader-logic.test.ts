@@ -40,7 +40,7 @@ test('OCR slips on the game font are fixed', () => {
 });
 
 import { findItemBox } from './reader-logic.ts';
-import { shardDefinitions, shardValue } from './enchantments-logic.ts';
+import { enchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic.ts';
 
 // «Kú Lelé» as read from a real capture: yellow, green, green, yellow sockets; 4 orange shard lines.
 const amulet: ReadLine[] = [
@@ -129,6 +129,22 @@ test('OCR slips: a wrong letter, a noisy rarity tag and a name on two lines stil
 
 import { readEnchantment } from './reader-logic.ts';
 
+test('reading a helmet again replaces stale distance shards with the observed melee mastery', () => {
+  const helmet = { item_id: 22757, name: 'Gafas wobóticas', level: 155, quality: 4, slot_ids: [9] };
+  const lines: ReadLine[] = [
+    line('Legendario', 590, 393), line(helmet.name, 587, 418, 20), line('[Casco]', 670, 468),
+    line('NIV.', 848, 470), line('155', 848, 488), line('EFECTOS', 702, 512),
+    line('201 PdV', 618, 537), line('75 Placaje', 618, 561), line('36 Dominio de melé', 618, 609),
+    ...[657, 681, 705].map(y => ({ ...line('38 Dominio de melé', 618, y), tint: 'orange' as const })),
+  ];
+  const read = findItemBox(lines, [1, 1, 1, 2], [helmet], shardDefinitions, shardValue);
+  assert.ok(read);
+  const previous = { sockets: [{ color: 1 as const, shard: 27098, level: 8 }] };
+  const applied = readEnchantment(previous, read);
+  assert.deepEqual(applied.sockets.map(socket => socket.shard), [27097, 27097, 27097, undefined]);
+  assert.deepEqual(enchantmentCharacteristics(9, helmet, applied), { mastery_melee: 114 });
+});
+
 // «Botas de Kovak» as the reader saw them on a 2026-12-09 capture: gold, red, red, gold sockets,
 // four orange earth-resistance shard lines, and the sublimation under the price with its stack
 // count stuck on («6 y:»). Ids are made up; the shards are the real ones.
@@ -200,6 +216,18 @@ test('an empty socket in the middle does not push the next shard out', () => {
     { ...line('38 Dominio distancia', 1096, 396, 12), tint: 'orange' }];
   const read = findItemBox(staff, [1, 1, 3, 1], [{ item_id: 9, name: 'Cetwo del Wey', level: 155, quality: 4, slot_ids: [1] }], shardDefinitions, shardValue);
   assert.deepEqual(read?.sockets.map(socket => [socket.color, socket.level ?? null]), [[1, 8], [1, 8], [3, null], [1, 8]]);
+});
+
+test('Botas innovadoras keeps all four earth shards when Windows OCR reads 40 as 4C)', () => {
+  const boots: ReadLine[] = [line('Mítico', 100, 30), line('Botas innovadoras', 100, 54, 20),
+    line("JO' (Botas)", 155, 92), line('Niv.', 340, 93), line('Precio medio: 12.000 k', 155, 112),
+    line('167', 340, 113), line('EFECTOS', 200, 138), line('26 Dominio de melé', 127, 162),
+    ...['4C)', '40', '4C)', '40'].map((amount, index) => ({ ...line(`${amount} Resistencia a la tierra`, 127, 186 + 24 * index), tint: 'orange' }))];
+  const item = { item_id: 19136, name: 'Botas innovadoras', level: 167, quality: 3, slot_ids: [5] };
+  const read = findItemBox(boots, [1, 4, 1, 1], [item], shardDefinitions, shardValue);
+  assert.ok(read);
+  assert.deepEqual(read.sockets.map(socket => socket.shard), [27107, 27107, 27107, 27107]);
+  assert.deepEqual(enchantmentCharacteristics(5, item, readEnchantment(undefined, read)), { res_earth: 160 });
 });
 
 test('«rn» read for «m» still finds the piece, not a look-alike', () => {

@@ -1803,6 +1803,18 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 }
 .orb.miss .orb-flag { background: #f0a040; }
 @keyframes flag-pop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: scale(1); } }
+.radial-task {
+  position: absolute; left: 50%; top: calc(50% + 40px); transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  padding: 2px 4px 2px 8px; border-radius: 12px; white-space: nowrap; font: 700 10px/1 var(--mono, monospace);
+  background: var(--deep, #0c1218); color: var(--gold, #d8b45a); box-shadow: 0 0 0 1px var(--gold, #d8b45a); z-index: 2;
+}
+.radial-task button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--raised, #1c2530); color: inherit; cursor: pointer; }
+.radial-task button:hover, .radial-task button:focus-visible { background: var(--gold, #d8b45a); color: #1a1408; }
+.orb-badge {
+  position: absolute; left: 50%; top: -6px; transform: translateX(-50%); padding: 1px 5px; border-radius: 8px;
+  font: 700 10px/1.3 var(--mono, monospace); white-space: nowrap;
+  background: var(--deep, #0c1218); color: var(--gold, #d8b45a); box-shadow: 0 0 0 1px var(--gold, #d8b45a);
+}
 .reader-miss { margin: 6px 0; font-size: .8rem; color: var(--muted); }
 .reader-miss summary { cursor: pointer; color: #f0b060; }
 .reader-miss pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--deep); color: var(--text); font: .74rem/1.4 var(--mono, monospace); white-space: pre-wrap; }
@@ -2402,6 +2414,9 @@ button.jw-slot { cursor: pointer; }
 .dungeon-notes.compact h4 { color: var(--gold); }
 .dungeon-notes.compact h4 small { color: var(--muted); }
 .dungeon-notes-empty { margin: 0; color: var(--ink-soft); font: italic .82rem var(--title); }
+.dungeon-tactics ol { margin: 6px 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: .84rem; }
+.dungeon-tactics li p { margin: 2px 0 0; }
+.dungeon-tactics button { margin-inline-start: 8px; }
 
 /* «Estás jugando con X»: switch the active character to the one in the fight. */
 .character-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--gold) 10%, var(--surface)); }
