@@ -12,9 +12,9 @@ const deckIds = deckIdsJson as unknown as Record<string, DeckSpellRow[]>;
 type LibraryRow = { icon: number; spell: number; name: string; kind: string; element: number };
 import type { CharacterSheet } from './character-sheet-logic';
 import { computeAttackMetrics } from './combat-logic';
-import { BREED_NAMES, wakfuClassKey, WakfuElementIcon } from './wakfu-icons';
+import { BREED_NAMES, wakfuClassKey, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import { ReaderToggle } from './reader-toggle';
-import { storedSpellReads, type StoredRead } from './reader-logic';
+import { spellLayout, storedSpellReads, type StoredRead } from './reader-logic';
 
 type SpellIndex = { classes: Record<string, Record<string, string>> };
 type SpellNotes = Record<string, string>;
@@ -200,7 +200,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
               {(() => {
                 const read = reads[table.byIcon.get(active)?.spell ?? -1];
                 return read ? <div className="spell-read">
-                  {read.lines.map((text, index) => <p key={index}>{text}</p>)}
+                  <SpellReadBox lines={read.lines} element={elementKeys[byIcon.get(active)?.element ?? -1]} />
                   <small className="hint">Leído del juego con el modo lector · {new Date(read.at).toLocaleDateString()}</small>
                 </div> : <p>{describe(active)}</p>;
               })()}
@@ -299,4 +299,21 @@ function SpellHit({ spellId, element, sheet }: { spellId: number; element: numbe
       <small className="hint">{fmt(mastery(false))} de dominio · {sheet.values.damage_final ?? 0} % daños infligidos. Sin efectos condicionales ni estados del enemigo.</small>
     </div>
   );
+}
+
+/** A spell read from the game, laid out like its box there with the game's own icons. */
+function SpellReadBox({ lines, element }: { lines: string[]; element?: string }) {
+  const layout = spellLayout(lines);
+  const damage = (text: string) => element && /^(Daños|Robo de vida):/.test(text)
+    ? <><WakfuElementIcon element={element} size={14} /> {text}</> : text;
+  return <>
+    {(layout.ap !== undefined || layout.range) && <p className="spell-read-cost">
+      {layout.ap !== undefined && <span><WakfuCharacteristicIcon code="AP" size={14} alt="PA" /> {layout.ap} PA</span>}
+      {layout.range && <span><WakfuCharacteristicIcon code="RANGE" size={14} alt="Alcance" /> Alcance {layout.range}</span>}
+    </p>}
+    {layout.header.map((text, index) => <p key={`h${index}`}>{text}</p>)}
+    {layout.effects.length > 0 && <><h4>Efectos</h4><ul>{layout.effects.map((text, index) => <li key={index}>{damage(text)}</li>)}</ul></>}
+    {layout.conditions.length > 0 && <><h4>Condiciones</h4><ul>{layout.conditions.map((text, index) => <li key={index}>{text}</li>)}</ul></>}
+    {layout.description && <p className="spell-read-description">{layout.description}</p>}
+  </>;
 }

@@ -7,9 +7,10 @@ import { NumberField } from './builder-controls';
 import { slotNames, type CatalogIndex, type Characteristics, type IndexItem, type PieceEnchantment, type PlayRole } from './builder-data';
 import { fmt } from './builder-logic';
 import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSummary, typicalPoints, type Points } from './characteristics-logic';
-import { enchantmentSummaryBonus, maxShardLevel, planShards, shardDefinitions, type ShardFocus } from './enchantments-logic';
+import { enchantmentSummaryBonus, resolveRandomElements, usualElements, maxShardLevel, planShards, shardDefinitions, type ShardFocus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
+import { UpgradePanel } from './upgrade-panel';
 import { BREED_NAMES, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import {
   levelBracket, targetsAtLevel,
@@ -226,7 +227,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
   const current = Object.keys(equipped).length
     ? setSheet([
-      ...Object.values(equipped).map(id => byId.get(id)),
+      ...Object.entries(equipped).map(([slot, id]) => ({ characteristics: resolveRandomElements(byId.get(id)?.characteristics, enchantments[Number(slot)], usualElements(enchantments)) })),
       ...extraCharacteristics.map(characteristics => ({ characteristics })),
     ], shown, baseCharacter(level, aptitudes, undefined, clampedPoints), hpPercent)
     : null;
@@ -521,6 +522,13 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
       {error && <p className="callout" role="alert">{error}</p>}
       {undo && (
         <p className="notice forge-undo" role="status">Set equipado. <button type="button" className="button ghost compact" disabled={applying} onClick={() => void applySet(undo.pieces, true)}><Undo2 size={14} /> Deshacer</button></p>
+      )}
+
+      {index && Object.keys(equipped).length > 0 && (
+        <UpgradePanel items={index.items} level={level} equipped={equipped} enchantments={enchantments} form={form}
+          base={baseCharacter(level, aptitudes, undefined, clampedPoints)} hpPercent={hpPercent} pins={pins} excluded={excluded}
+          prices={allPrices} inventory={inventory} name={name} graphics={graphics} busy={applying}
+          onApply={pieces => void applySet(pieces)} onTogglePin={onTogglePin} />
       )}
 
       {result && (

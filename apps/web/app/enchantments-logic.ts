@@ -182,6 +182,64 @@ export function enchantmentSummaryBonus(chars: Characteristics[]): { mastery: nu
   return { mastery, resistance: Math.floor(resFlat / 4), hp, critical };
 }
 
+function elementList(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list = [...new Set(raw.filter((e): e is number => e === 0 || e === 1 || e === 2 || e === 3))].sort();
+  return list.length ? list : undefined;
+}
+
+const elementKeys = ['fire', 'water', 'earth', 'air'] as const;
+
+/**
+ * A piece's characteristics with «Dominio/Resistencia de N elementos» put on the elements the
+ * player chose in the game. A spread with a different number of chosen elements stays random
+ * (the sheet then guesses, as before).
+ */
+export type UsualElements = { mastery: number[]; resistance: number[] };
+
+/**
+ * The elements the player picks most on «de N elementos» pieces, most used first. Like the
+ * game, which offers your last choice, a piece not marked yet is predicted with these.
+ */
+export function usualElements(enchantments: Record<number, PieceEnchantment> | undefined): UsualElements {
+  const rank = (lists: (number[] | undefined)[]) => {
+    const count = new Map<number, number>();
+    for (const list of lists) for (const element of list ?? []) count.set(element, (count.get(element) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([element]) => element);
+  };
+  const all = Object.values(enchantments ?? {});
+  return { mastery: rank(all.map(entry => entry.masteryElements)), resistance: rank(all.map(entry => entry.resistanceElements)) };
+}
+
+/** The elements of a spread: the ones marked, else the usual ones if there are enough. */
+export function chosenElements(marked: number[] | undefined, usual: number[] | undefined, count: number): { elements?: number[]; predicted: boolean } {
+  if (marked?.length === count) return { elements: marked, predicted: false };
+  if (!marked?.length && usual && usual.length >= count) return { elements: usual.slice(0, count).sort(), predicted: true };
+  return { predicted: false };
+}
+
+export function resolveRandomElements(characteristics: Characteristics | undefined, enchantment: PieceEnchantment | undefined, usual?: UsualElements): Characteristics | undefined {
+  if (!characteristics || (!enchantment?.masteryElements && !enchantment?.resistanceElements && !usual?.mastery.length && !usual?.resistance.length)) return characteristics;
+  const out: Characteristics = { ...characteristics };
+  const settle = (spreads: { value: number; elements: number }[] | undefined, marked: number[] | undefined, prefix: 'mastery' | 'res') => {
+    const left: { value: number; elements: number }[] = [];
+    for (const spread of spreads ?? []) {
+      const chosen = chosenElements(marked, prefix === 'mastery' ? usual?.mastery : usual?.resistance, spread.elements).elements;
+      if (!chosen) { left.push(spread); continue; }
+      for (const element of chosen) {
+        const key = `${prefix}_${elementKeys[element]}` as keyof Characteristics;
+        (out as Record<string, unknown>)[key] = ((out[key] as number | undefined) ?? 0) + spread.value;
+      }
+    }
+    return left;
+  };
+  const masteries = settle(characteristics.random_masteries, enchantment?.masteryElements, 'mastery');
+  const resistances = settle(characteristics.random_resistances, enchantment?.resistanceElements, 'res');
+  if (masteries.length) out.random_masteries = masteries; else delete out.random_masteries;
+  if (resistances.length) out.random_resistances = resistances; else delete out.random_resistances;
+  return out;
+}
+
 export function normalizeEnchantments(raw: unknown): Record<number, PieceEnchantment> {
   if (!raw || typeof raw !== 'object') return {};
   const out: Record<number, PieceEnchantment> = {};
@@ -206,11 +264,15 @@ export function normalizeEnchantments(raw: unknown): Record<number, PieceEnchant
     const specialSublimation = typeof entry.specialSublimation === 'number' && Number.isSafeInteger(entry.specialSublimation) && entry.specialSublimation > 0
       ? entry.specialSublimation
       : undefined;
-    if (sockets.length || sublimation || specialSublimation) {
+    const masteryElements = elementList(entry.masteryElements);
+    const resistanceElements = elementList(entry.resistanceElements);
+    if (sockets.length || sublimation || specialSublimation || masteryElements || resistanceElements) {
       out[slot] = {
         sockets,
         ...(sublimation ? { sublimation } : {}),
         ...(specialSublimation ? { specialSublimation } : {}),
+        ...(masteryElements ? { masteryElements } : {}),
+        ...(resistanceElements ? { resistanceElements } : {}),
       };
     }
   }

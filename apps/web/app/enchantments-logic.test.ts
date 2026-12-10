@@ -130,3 +130,31 @@ test('sublimation color order, white wildcards, epic/relic runes and stack limit
   );
   assert.deepEqual(setChars, [{ hp: 104 }]);
 });
+
+import { normalizeEnchantments as normalizeChosen, resolveRandomElements } from './enchantments-logic.ts';
+
+test('«Dominio de 2 elementos» goes to the elements chosen in the game', () => {
+  const helmet = { hp: 200, random_masteries: [{ value: 73, elements: 2 }], random_resistances: [{ value: 39, elements: 3 }] };
+  assert.deepEqual(resolveRandomElements(helmet, { sockets: [], masteryElements: [2, 3], resistanceElements: [0, 1, 3] }),
+    { hp: 200, mastery_earth: 73, mastery_air: 73, res_fire: 39, res_water: 39, res_air: 39 });
+  assert.deepEqual(resolveRandomElements(helmet, { sockets: [], masteryElements: [2] }),
+    { ...helmet }, 'one element chosen for a 2-element spread: still random');
+  assert.equal(resolveRandomElements(helmet, undefined), helmet);
+});
+
+test('chosen elements survive saving, even on a piece without shards', () => {
+  assert.deepEqual(normalizeChosen({ 9: { sockets: [], masteryElements: [3, 2, 2, 7] } }), { 9: { sockets: [], masteryElements: [2, 3] } });
+});
+
+import { chosenElements, usualElements } from './enchantments-logic.ts';
+
+test('a piece not marked yet takes the elements the player picks most, like the game does', () => {
+  const marked = { 1: { sockets: [], masteryElements: [2, 3] }, 2: { sockets: [], masteryElements: [0, 2, 3], resistanceElements: [1] } };
+  const usual = usualElements(marked);
+  assert.deepEqual(usual, { mastery: [2, 3, 0], resistance: [1] });
+  assert.deepEqual(chosenElements(undefined, usual.mastery, 2), { elements: [2, 3], predicted: true });
+  assert.deepEqual(chosenElements([0, 1], usual.mastery, 2), { elements: [0, 1], predicted: false }, 'what you marked wins');
+  assert.deepEqual(chosenElements(undefined, usual.resistance, 3), { predicted: false }, 'not enough history: no guess');
+  const helmet = { random_masteries: [{ value: 73, elements: 2 }] };
+  assert.deepEqual(resolveRandomElements(helmet, undefined, usual), { mastery_earth: 73, mastery_air: 73 });
+});

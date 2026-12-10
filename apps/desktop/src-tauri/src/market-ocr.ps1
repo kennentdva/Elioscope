@@ -40,6 +40,11 @@ public static class MarketCapture {
 }
 
 function Read-MarketBitmap($bitmap) {
+    Get-MarketOcr $bitmap | ConvertTo-Json -Depth 5 -Compress
+}
+
+# The OCR of a bitmap as { width, height, lines: [{ text, words: [{ text, x, y, w, h }] }] }.
+function Get-MarketOcr($bitmap) {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
     $null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
@@ -84,7 +89,7 @@ function Read-MarketBitmap($bitmap) {
             width = $bitmap.Width
             height = $bitmap.Height
             lines = $lines
-        } | ConvertTo-Json -Depth 5 -Compress
+        }
     } finally {
         if ($pixels) { $pixels.Dispose() }
         if ($random) { $random.Dispose() }

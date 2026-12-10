@@ -116,8 +116,10 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras,
 }: {
+  /** Shown under a worn piece's stats: the elements of its «de N elementos» stats. */
+  wornExtras?: (slot: number, id: number) => ReactNode;
   /** Every piece of a slot (no search), to check whether a relic or epic is worth it. */
   slotRows?: (slot: number) => SetEquipmentRow[];
   /** What the player has, to say where each piece comes from. */
@@ -228,6 +230,7 @@ export function EquipmentForge({
                 <small>{slotNames[shownRow.slot]} · Nv. {shownRow.level}{shownRow.quality !== undefined && ` · ${qualities[shownRow.quality]?.label}`}</small></div>
             </div>
             <CharacteristicList value={characteristicsOf(shownRow.id)} />
+            {equipped[shownRow.slot] === shownRow.id && wornExtras?.(shownRow.slot, shownRow.id)}
             <p className="sheet-replace">
               {detailPreview.replaced ? <>Sustituye a <b>{name(detailPreview.replaced)}</b></> : equipped[shownRow.slot] === shownRow.id ? 'Equipada ahora' : 'Ranura vacía'}
             </p>

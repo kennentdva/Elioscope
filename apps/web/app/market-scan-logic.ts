@@ -1,0 +1,202 @@
+/**
+ * Market scan: the desktop app reads the Mercadillo's list each time the player turns a page
+ * (`market:page`). This keeps the cheapest offer per item, dated, without counting a page
+ * twice. Prices stay on this PC.
+ */
+import type { ParsedMarketRow } from './market-ocr-logic.ts';
+import type { OcrMark } from './builder-data.ts';
+import { listingUnitPrices } from './market-ocr-logic.ts';
+
+export type ScanPrices = Record<number, { kamas: number; at: number }>;
+
+/** «Página 3/1.645» in the list's footer (OCR spacing and accents vary; «I» or «l» for 1). */
+export function pageOf(lines: string[]): { page: number; pages: number } | null {
+  const digits = (text: string) => Number(text.replace(/[Il|]/g, '1').replace(/\./g, ''));
+  for (const line of lines) {
+    const match = /p[aá]g[i1l]na\s*([\dIl|][\dIl|.]*)\s*\/\s*([\dIl|][\dIl|.]*)/i.exec(line) ?? /\bpage\s*([\dIl|][\dIl|.]*)\s*\/\s*([\dIl|][\dIl|.]*)/i.exec(line);
+    if (!match) continue;
+    const page = digits(match[1]), pages = digits(match[2]);
+    if (page >= 1 && pages >= page) return { page, pages };
+  }
+  return null;
+}
+
+/**
+ * What makes a page that page: its rows (item, quantity, price). The mouse lighting a row,
+ * or the same page read twice, gives the same key.
+ */
+export function pageKey(rows: ParsedMarketRow[]): string {
+  return rows.map(row => `${row.matchedItem?.id ?? row.rawName}|${row.quantity ?? ''}|${row.price ?? ''}`).join(';');
+}
+
+/**
+ * Adds a page's offers. Within one scan (`since`) the cheapest offer wins; a price from an
+ * older scan is replaced, since the market moved since then.
+ */
+export function mergeScanPrices(store: ScanPrices, rows: ParsedMarketRow[], at: number, since: number): { prices: ScanPrices; added: number } {
+  const prices = { ...store };
+  let added = 0;
+  for (const offer of listingUnitPrices(rows)) {
+    const known = prices[offer.itemId];
+    if (known && known.at >= since && known.kamas <= offer.unit) continue;
+    if (!known || known.at < since) added++;
+    prices[offer.itemId] = { kamas: offer.unit, at };
+  }
+  return { prices, added };
+}
+
+const storeKey = 'elioscope.market-prices';
+
+export function storedScanPrices(): ScanPrices {
+  try {
+    const value = JSON.parse(localStorage.getItem(storeKey) ?? '{}') as ScanPrices;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveScanPrices(prices: ScanPrices) {
+  localStorage.setItem(storeKey, JSON.stringify(prices));
+  window.dispatchEvent(new CustomEvent('elioscope:market-prices'));
+}
+
+/** Days since a price was seen, for «hace 9 días» next to old prices. */
+export function priceAgeDays(at: number, now = Date.now()): number {
+  return Math.max(0, Math.floor((now - at) / 86_400_000));
+}
+
+const rarityQuality: Record<string, number> = {
+  comun: 0, inusual: 1, raro: 2, mitico: 3, legendario: 4, reliquia: 5, recuerdo: 6, epico: 7,
+};
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * The rarities ticked in the Mercadillo's filter, from the chips above the list («Niv. 170
+ * Legendario», «Épico», «Reliquia»): text above the «Precio» header.
+ */
+export function rarityFilterOf(capture: { lines: { text: string; words: { y: number }[] }[] }): number[] {
+  const header = capture.lines.find(line => /^\W*(precio|price|prix)\b/i.test(line.text));
+  if (!header?.words.length) return [];
+  const top = header.words[0].y - 4;
+  const found = new Set<number>();
+  for (const line of capture.lines) {
+    if (!line.words.length || line.words[0].y >= top) continue;
+    for (const word of fold(line.text).split(/[^a-z]+/)) if (word in rarityQuality) found.add(rarityQuality[word]);
+  }
+  return [...found].sort();
+}
+
+/**
+ * Which of the pieces sharing a name and level a row is: the only one, or the only one of a
+ * rarity ticked in the filter. Null when still ambiguous: better no price than the price of
+ * a Legendario saved on the Raro.
+ */
+export function pickVariant(variants: { id: number; quality?: number }[], filter: number[]): number | null {
+  if (variants.length === 1) return variants[0].id;
+  const ticked = variants.filter(variant => variant.quality !== undefined && filter.includes(variant.quality));
+  return ticked.length === 1 ? ticked[0].id : null;
+}
+
+/**
+ * One offer of the Mercadillo: price, sockets as shard icon codes (colour × 10, +1 when a
+ * shard sits in it; colour 4 is the gold one that takes any shard) and the sublimation scroll.
+ */
+export type MarketOffer = { kamas: number; sockets: number[]; sublimation: boolean; at: number };
+export type ScanOffers = Record<number, MarketOffer[]>;
+
+/**
+ * The marks of a row, left to right: the sockets, then (after a wider gap) the scroll.
+ * On the 2026-12-09 capture sockets sit 7 px apart and the scroll 21 px after the last one.
+ */
+export function rowEnchant(rowY: number, marks: OcrMark[]): { sockets: number[]; sublimation: boolean } {
+  const mine = marks.filter(mark => Math.abs(mark.y + mark.h / 2 - rowY) <= 15).sort((a, b) => a.x - b.x);
+  const sockets: number[] = [];
+  let sublimation = false;
+  for (let i = 0; i < mine.length; i++) {
+    const gap = i ? mine[i].x - (mine[i - 1].x + mine[i - 1].w) : 0;
+    if ((i && gap > 14) || sockets.length === 4) { sublimation = mine[i].color === 4; break; }
+    sockets.push(mine[i].color * 10 + (mine[i].full ? 1 : 0));
+  }
+  return { sockets, sublimation };
+}
+
+const offersKey = 'elioscope.market-offers';
+const offersPerItem = 8;
+
+/**
+ * Adds a page's offers. An item seen again in this scan session drops what an older scan
+ * said of it (those offers may be sold); the cheapest few are kept.
+ */
+export function mergeScanOffers(store: ScanOffers, rows: (ParsedMarketRow & { sockets?: number[]; sublimation?: boolean })[], at: number, since: number): ScanOffers {
+  const next: ScanOffers = { ...store };
+  for (const row of rows) {
+    const id = row.matchedItem?.id;
+    if (id === undefined || row.price === null || row.price <= 0 || (row.quantity ?? 1) !== 1) continue;
+    const offer: MarketOffer = { kamas: row.price, sockets: row.sockets ?? [], sublimation: row.sublimation ?? false, at };
+    const kept = (next[id] ?? []).filter(old => old.at >= since);
+    if (!kept.some(old => old.kamas === offer.kamas && old.sockets.join() === offer.sockets.join())) kept.push(offer);
+    next[id] = kept.sort((a, b) => a.kamas - b.kamas).slice(0, offersPerItem);
+  }
+  return next;
+}
+
+export function storedScanOffers(): ScanOffers {
+  try { return JSON.parse(localStorage.getItem(offersKey) ?? '{}') as ScanOffers; } catch { return {}; }
+}
+export function saveScanOffers(offers: ScanOffers) {
+  localStorage.setItem(offersKey, JSON.stringify(offers));
+}
+
+export type RankedOffer = MarketOffer & { matched: number; missing: number; shards: number; total: number };
+
+/**
+ * Offers of one piece by what they really cost: price plus each socket you would still
+ * have to open or recolour. `wanted` are the colours you need (1 red, 2 green, 3 blue, 4 any);
+ * a gold socket takes any shard. Shards already set are counted, not priced: their level
+ * is not shown in the list.
+ */
+export function rankOffers(offers: MarketOffer[], wanted: number[], socketCost: number): RankedOffer[] {
+  return offers.map(offer => {
+    const free = offer.sockets.map(code => Math.floor(code / 10));
+    let matched = 0;
+    // Exact colours first, so a gold socket is saved for a colour nothing else fits.
+    const need = [...wanted].sort((a, b) => (a === 4 ? 1 : 0) - (b === 4 ? 1 : 0));
+    for (const colour of need) {
+      let at = colour === 4 ? free.findIndex(c => c >= 0) : free.indexOf(colour);
+      if (at < 0 && colour !== 4) at = free.indexOf(4);
+      if (at >= 0) { matched++; free[at] = -1; }
+    }
+    const missing = wanted.length - matched;
+    return { ...offer, matched, missing, shards: offer.sockets.filter(code => code % 10 === 1).length, total: offer.kamas + missing * socketCost };
+  }).sort((a, b) => a.total - b.total || a.missing - b.missing || b.shards - a.shards);
+}
+
+const socketCostKey = 'elioscope.socket-cost';
+export function storedSocketCost(): number {
+  const value = Number(typeof localStorage === 'undefined' ? 0 : localStorage.getItem(socketCostKey));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+export function saveSocketCost(kamas: number) {
+  localStorage.setItem(socketCostKey, String(Math.max(0, Math.round(kamas) || 0)));
+}
+
+/**
+ * How much of the list is read: pages done out of the total, and the missing ones as short
+ * ranges («2, 5–9, 12»), so the player knows where to go back. Complete when none is missing.
+ */
+export function scanCoverage(read: Iterable<number>, total: number, maxRanges = 6): { done: number; total: number; complete: boolean; missing: string } {
+  const seen = new Set([...read].filter(page => page >= 1 && page <= total));
+  const ranges: string[] = [];
+  let count = 0;
+  for (let page = 1; page <= total; page++) {
+    if (seen.has(page)) continue;
+    let end = page;
+    while (end + 1 <= total && !seen.has(end + 1)) end++;
+    count++;
+    if (ranges.length < maxRanges) ranges.push(end > page ? `${page}–${end}` : String(page));
+    page = end;
+  }
+  const missing = ranges.join(', ') + (count > maxRanges ? '…' : '');
+  return { done: seen.size, total, complete: total > 0 && seen.size === total, missing };
+}

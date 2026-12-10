@@ -25,6 +25,8 @@ export type ParsedMarketRow = {
   rawPrice: string;
   price: number | null;
   warnings: MarketRowWarning[];
+  /** Vertical centre of the row on screen, to match the socket marks. */
+  y?: number;
 };
 
 export type ParsedMarketCapture = {
@@ -383,6 +385,7 @@ export function parseMarketOcrCapture(
       rawPrice,
       price,
       warnings,
+      y: Math.round(cluster.meanCy),
     });
   }
 

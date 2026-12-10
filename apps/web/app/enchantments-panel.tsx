@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { EquipmentIcon, ItemPicture } from './armory';
 import {
   slotNames,
+  type Characteristics,
   type IndexItem,
   type PieceEnchantment,
   type ShardSocket,
@@ -26,8 +27,11 @@ import {
   shardFitsSocket,
   shardValue,
   socketColorNames,
+  usualElements,
 } from './enchantments-logic';
 import { useLocalIconBase, WakfuCharacteristicIcon } from './wakfu-icons';
+import { ElementPicker } from './element-picker';
+
 
 const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
 
@@ -47,13 +51,13 @@ function shapeOf(color: number, inset = 0) {
  * player's install through the desktop (`/icons/shard/<colour × 10 + full>.png`, never bundled),
  * full with a shard in it (`children`, the shard's stat icon), empty without. Drawn shape otherwise.
  */
-export function SocketShape({ color, size = 22, children }: { color: number; size?: number; children?: React.ReactNode }) {
+export function SocketShape({ color, size = 22, full, children }: { color: number; size?: number; full?: boolean; children?: React.ReactNode }) {
   const base = useLocalIconBase();
   const [failed, setFailed] = useState(false);
   if (base && !failed && color >= 1 && color <= 4) {
     return (
       <span className="socket-shape socket-shape-game" data-color={color} style={{ width: size, height: size }}>
-        <img src={`${base}/icons/shard/${color * 10 + (children ? 1 : 0)}.png`} alt="" width={size} height={size} onError={() => setFailed(true)} />
+        <img src={`${base}/icons/shard/${color * 10 + (children || full ? 1 : 0)}.png`} alt="" width={size} height={size} onError={() => setFailed(true)} />
         {children && <span className="socket-shape-icon">{children}</span>}
       </span>
     );
@@ -84,6 +88,7 @@ export function EnchantmentsPanel({
   name,
   graphics,
   itemOf,
+  characteristicsOf,
   onChangeSlot,
 }: {
   slot: number;
@@ -96,6 +101,8 @@ export function EnchantmentsPanel({
   name: (id: number) => string;
   graphics: Map<number, number | undefined>;
   itemOf: (id: number) => Pick<IndexItem, 'level' | 'rarity' | 'no_shards'> | undefined;
+  /** The piece's stats, to offer the elements of «Dominio/Resistencia de N elementos». */
+  characteristicsOf?: (id: number) => Characteristics | undefined;
   onChangeSlot: (slot: number, next: PieceEnchantment | undefined) => void;
 }) {
   const [subSearch, setSubSearch] = useState('');
@@ -160,7 +167,7 @@ export function EnchantmentsPanel({
 
   function save(next: PieceEnchantment) {
     if (!activeSlot) return;
-    if (!next.sockets.length && !next.sublimation && !next.specialSublimation) {
+    if (!next.sockets.length && !next.sublimation && !next.specialSublimation && !next.masteryElements?.length && !next.resistanceElements?.length) {
       onChangeSlot(activeSlot, undefined);
     } else {
       onChangeSlot(activeSlot, next);
@@ -267,12 +274,12 @@ export function EnchantmentsPanel({
       </div>
 
       <div className="enchant-editor">
+      {/* Folded: a wall of notices pushed the piece being edited off the screen. */}
       {warnings.length > 0 && (
-        <div className="enchant-warnings" role="note">
-          {warnings.map((warning, i) => (
-            <p key={i} className="sheet-warning"><AlertTriangle size={13} /> {warning}</p>
-          ))}
-        </div>
+        <details className="enchant-warnings" role="note">
+          <summary><AlertTriangle size={13} /> {warnings.length === 1 ? warnings[0] : `${warnings.length} avisos en los engarces del conjunto`}</summary>
+          {warnings.length > 1 && warnings.map((warning, i) => <p key={i} className="sheet-warning">{warning}</p>)}
+        </details>
       )}
 
       {activeSlot > 0 && itemId !== undefined && (
@@ -313,6 +320,17 @@ export function EnchantmentsPanel({
               )}
             </div>
           </header>
+
+          {(() => {
+            const stats = itemId !== undefined ? characteristicsOf?.(itemId) : undefined;
+            if (!stats?.random_masteries?.length && !stats?.random_resistances?.length) return null;
+            return (
+              <section className="enchant-section enchant-elements" aria-label="Elementos de la pieza">
+                <div className="enchant-section-head"><h3>Elementos de la pieza</h3></div>
+                <ElementPicker characteristics={stats} enchantment={current} usual={usualElements(enchantments)} disabled={!ready || busy} onChange={save} />
+              </section>
+            );
+          })()}
 
           {canSocket ? (
             <section className="enchant-section" aria-label="Ranuras de engarce">

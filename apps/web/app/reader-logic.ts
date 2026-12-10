@@ -3,7 +3,9 @@
  * This finds the game's spell box in those lines: its title is a known spell name, and the box
  * is the column of lines right under it.
  */
-export type ReadLine = { text: string; x: number; y: number; w: number; h: number; tint?: string };
+import type { PieceEnchantment } from './builder-data';
+/** `elements`: the element icons after «73 Dominio» / «39 Resistencia» (0 fire, 1 water, 2 earth, 3 air). */
+export type ReadLine = { text: string; x: number; y: number; w: number; h: number; tint?: string; elements?: number[] };
 /**
  * Where the game's box is on screen, from the lines read: the biggest group of lines
  * stacked close together (other text in the read area — chat, names — stays out).
@@ -83,12 +85,57 @@ export function storeSpellRead(read: ReadSpell, at = Date.now()): StoredRead {
   return next;
 }
 
+/**
+ * A read spell laid out like the game's box: cost and range on top (the game draws their
+ * icons, which the OCR turns into «@» or drops), then «Efectos» and «Condiciones», and the
+ * description at the end. Lines the game wrapped are joined again: a line going on in
+ * lowercase continues the one above. Header junk the OCR made of icons is left out.
+ */
+export type SpellLayout = { ap?: number; range?: string; header: string[]; effects: string[]; conditions: string[]; description?: string };
+
+export function spellLayout(lines: string[]): SpellLayout {
+  const layout: SpellLayout = { header: [], effects: [], conditions: [] };
+  type Section = 'header' | 'effects' | 'conditions';
+  let section: Section = 'header';
+  // Only a box with sections has icons above them; a passive's text is all kept.
+  const sectioned = lines.some(raw => /^efectos$/i.test(cleanOcr(raw)));
+  const paragraphs: { section: Section; text: string }[] = [];
+  for (const raw of lines) {
+    const text = cleanOcr(raw);
+    if (!text) continue;
+    if (/^efectos$/i.test(text)) { section = 'effects'; continue; }
+    if (/^condiciones$/i.test(text)) { section = 'conditions'; continue; }
+    if (section === 'header') {
+      const cost = /^coste\s+([0-9Il|]{1,2})\b/i.exec(text);
+      if (cost) { layout.ap = Number(cost[1].replace(/[Il|]/g, '1')); continue; }
+      const range = /^alcance\s+(\d{1,2})\s*[-–]\s*(\d{1,2})/i.exec(text);
+      if (range) { layout.range = `${range[1]}-${range[2]}`; continue; }
+      if (sectioned && text.length < 12) continue;
+    }
+    // «Daños ' : 69»: the element icon read as a mark.
+    const line = text.replace(/^(Daños|Robo de vida|Cura)\s*[^\p{L}\d\s]*\s*:/u, '$1:').replace(/\s+:$/, ':');
+    const last = paragraphs.at(-1);
+    if (last && last.section === section && /^[a-zñáéíóú]/.test(line) && !/[:.]$/.test(last.text)) last.text += ` ${line}`;
+    else paragraphs.push({ section, text: line });
+  }
+  for (const { section: at, text } of paragraphs) {
+    if (at === 'header') layout.header.push(text);
+    else if (at === 'effects') layout.effects.push(text);
+    // The description is the long sentence at the end of the conditions.
+    else if (text.length > 70 && /\.$/.test(text)) layout.description = layout.description ? `${layout.description} ${text}` : text;
+    else layout.conditions.push(text);
+  }
+  return layout;
+}
+
 /* ---------- Items: the game's box of a piece, with its shards ---------- */
 
 export type KnownItem = { item_id: number; name: string; level: number; quality?: number; slot_ids: number[] };
 export type ShardInfo = { id: number; label: string; color: 1 | 2 | 3 };
 export type ReadSocket = { color: 1 | 2 | 3 | 4; shard?: number; level?: number };
-export type ReadItem = { itemId: number; name: string; level: number; slot: number; sockets: ReadSocket[]; shardLines: string[] };
+export type ReadItem = { itemId: number; name: string; level: number; slot: number; sockets: ReadSocket[]; shardLines: string[]; sublimation?: { id: number; name: string }; averagePrice?: number;
+  /** Elements chosen in the game for «Dominio/Resistencia de N elementos». */
+  masteryElements?: number[]; resistanceElements?: number[] };
 
 const rarityWords: Record<string, number> = {
   comun: 0, inusual: 1, raro: 2, mitico: 3, legendario: 4, reliquia: 5, recuerdo: 6, epico: 7,
@@ -120,12 +167,16 @@ function rarityOf(text: string): number | undefined {
   if (rarityWords[word] !== undefined) return rarityWords[word];
   for (const [name, quality] of Object.entries(rarityWords)) {
     if (word.length > name.length + 2 || word.length < name.length - 1) continue;
-    if (word.startsWith(name.slice(0, Math.max(4, name.length - 1))) || editDistance(word, name, 1) <= 1) return quality;
+    // The tag's frame sticks to the word («fpicóJ», «*líticóJ»): two slips on the longer ones.
+    const slips = name.length >= 5 ? 2 : 1;
+    if (word.startsWith(name.slice(0, Math.max(4, name.length - 1))) || editDistance(word, name, slips) <= slips) return quality;
   }
   return undefined;
 }
 
-const nameKey = (text: string) => fold(text).replace(/[^a-z0-9ñ' ]/g, ' ').replace(/\s+/g, ' ').trim();
+// «rn» for «m» is the Windows OCR's commonest slip on the game font («Anillo rnnívoro»):
+// both sides are compared with it undone, so it costs nothing next to «Anillo kanívoro».
+const nameKey = (text: string) => fold(text).replace(/[^a-z0-9ñ' ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/rn/g, 'm');
 
 /**
  * Items with this name. The game's small font makes the OCR swap a letter («Capa de Neti» for
@@ -157,6 +208,7 @@ export function findItemBox(
   items: KnownItem[],
   shards: ShardInfo[],
   valueOf: (shard: number, level: number, slot: number) => number,
+  sublimations: { id: number; name: string }[] = [],
 ): ReadItem | null {
   const byName = new Map<string, KnownItem[]>();
   for (const item of items) {
@@ -207,17 +259,62 @@ export function findItemBox(
       return shardLevel ? { shard, level: shardLevel } : undefined;
     });
     const colors = sockets.filter((color): color is 1 | 2 | 3 | 4 => color >= 1 && color <= 4).slice(0, 4);
-    // Shards fill sockets in order; with no colours seen, each shard tells its own colour.
+    // With no colours seen, each shard tells its own colour.
     const filled: ReadSocket[] = (colors.length ? colors : read.map(entry => entry?.shard.color ?? 4))
-      .map((color, i) => {
-        const entry = read[i];
-        return entry && (color === 4 || color === entry.shard.color)
-          ? { color: color as ReadSocket['color'], shard: entry.shard.id, level: entry.level }
-          : { color: color as ReadSocket['color'] };
-      });
-    return { itemId: pick.item_id, name: pick.name, level: pick.level, slot, sockets: filled, shardLines };
+      .map(color => ({ color: color as ReadSocket['color'] }));
+    // The game lists shards in socket order but writes nothing for an empty socket: each shard
+    // goes to the next socket of its colour (or any-colour), skipping the empty ones before it
+    // («Cetwo del Wey»: red, red, empty blue, red). A line not understood still takes a socket.
+    let next = 0;
+    for (const entry of read) {
+      if (!entry) { next++; continue; }
+      const at = filled.findIndex((socket, i) => i >= next && (socket.color === 4 || socket.color === entry.shard.color));
+      if (at < 0) continue;
+      filled[at] = { ...filled[at], shard: entry.shard.id, level: entry.level };
+      next = at + 1;
+    }
+    const sublimation = sublimationOf(box, sublimations);
+    const averagePrice = box.map(other => averagePriceOf(other.text)).find(price => price !== undefined);
+    // Only the base lines (not the orange shard ones) carry the «de N elementos» stats.
+    const chosen = (word: RegExp) => box.find(other => !other.tint && other.elements?.length && word.test(fold(other.text)))?.elements;
+    const masteryElements = chosen(/\bdominio\b(?!\s+[a-z]{3})/);
+    const resistanceElements = chosen(/\bresistencia\b(?!\s+[a-z]{3})/);
+    return { itemId: pick.item_id, name: pick.name, level: pick.level, slot, sockets: filled, shardLines,
+      ...(sublimation ? { sublimation } : {}), ...(averagePrice ? { averagePrice } : {}),
+      ...(masteryElements ? { masteryElements } : {}), ...(resistanceElements ? { resistanceElements } : {}) };
   }
   return null;
+}
+
+/**
+ * The sublimation the game writes under the price («Ruina cíclica II», «Longitud III»), before
+ * «Efectos». The OCR adds the stack count after it («6 y:»): the longest known name that the
+ * line starts with, ending on a word break, so «Longitud III» is not taken for «Longitud II».
+ */
+function sublimationOf(box: ReadLine[], sublimations: { id: number; name: string }[]) {
+  const named = [...sublimations].map(sub => ({ sub, key: nameKey(sub.name) })).sort((a, b) => b.key.length - a.key.length);
+  for (const entry of box) {
+    const text = nameKey(cleanOcr(entry.text));
+    if (/^efectos\b/.test(text)) break;
+    const hit = named.find(({ key }) => text === key || text.startsWith(`${key} `));
+    if (hit) return { id: hit.sub.id, name: hit.sub.name };
+  }
+  return undefined;
+}
+
+/**
+ * The piece's enchantment after equipping a read: the sockets and sublimation the game showed
+ * replace the ones in the build; what the read did not see (a relic's special sublimation,
+ * whose name the box does not write) stays.
+ */
+export function readEnchantment(current: PieceEnchantment | undefined, read: Pick<ReadItem, 'sockets' | 'sublimation' | 'masteryElements' | 'resistanceElements'>): PieceEnchantment {
+  return {
+    ...current,
+    sockets: read.sockets.length ? read.sockets : current?.sockets ?? [],
+    ...(read.sublimation ? { sublimation: read.sublimation.id } : {}),
+    ...(read.masteryElements ? { masteryElements: [...read.masteryElements].sort() } : {}),
+    ...(read.resistanceElements ? { resistanceElements: [...read.resistanceElements].sort() } : {}),
+  };
 }
 
 /**
@@ -260,11 +357,36 @@ export function storedItemReads(): ReadItem[] {
 }
 
 /** Keeps the last reads, one per item, newest first. */
-export function storeItemRead(read: ReadItem): ReadItem[] {
+export function storeItemRead(read: ReadItem, at = Date.now()): ReadItem[] {
   const next = [read, ...storedItemReads().filter(entry => entry.itemId !== read.itemId)].slice(0, 16);
   localStorage.setItem(itemKey, JSON.stringify(next));
+  if (read.averagePrice) localStorage.setItem(priceKey, JSON.stringify({ ...storedAveragePrices(), [read.itemId]: { kamas: read.averagePrice, at } }));
   window.dispatchEvent(new CustomEvent('elioscope:item-read', { detail: read }));
   return next;
+}
+
+/**
+ * «Precio medio: 25.327 k» in the game's item box: the market's average price as the game
+ * shows it. The OCR reads «Precio» as «Precto» at times; «indisponible» means no sales.
+ */
+export function averagePriceOf(text: string): number | undefined {
+  const match = /^prec\w*\s+medio\s*:?\s*([\d][\d.,\s]*)\s*k?\s*$/i.exec(cleanOcr(text));
+  if (!match) return undefined;
+  const kamas = Number(match[1].replace(/[.,\s]/g, ''));
+  return Number.isSafeInteger(kamas) && kamas > 0 ? kamas : undefined;
+}
+
+const priceKey = 'elioscope.average-prices';
+export type AveragePrices = Record<number, { kamas: number; at: number }>;
+
+/** Average prices seen in the game's item boxes with the reader, per item: kept on this PC. */
+export function storedAveragePrices(): AveragePrices {
+  try {
+    const value = JSON.parse(localStorage.getItem(priceKey) ?? '{}') as AveragePrices;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
 }
 
 export function forgetItemRead(itemId: number): ReadItem[] {

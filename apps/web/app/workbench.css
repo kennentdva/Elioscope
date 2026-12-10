@@ -243,6 +243,13 @@
 .deck-detail p { margin: 4px 0 8px; font-size: .8rem; color: var(--muted); }
 .deck-detail .spell-read { margin: 4px 0 8px; }
 .deck-detail .spell-read p { margin: 0 0 2px; color: var(--text); }
+.deck-detail .spell-read h4 { margin: 6px 0 2px; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.deck-detail .spell-read ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.deck-detail .spell-read li { display: flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 4px; background: var(--raised); }
+.deck-detail .spell-read-cost { display: flex; gap: 12px; }
+.deck-detail .spell-read-cost span, .reader-sockets { display: inline-flex; align-items: center; gap: 4px; }
+.deck-detail .spell-read-description { margin-top: 6px; font-style: italic; color: var(--muted); }
+.reader-sockets { gap: 2px; margin-left: 6px; vertical-align: middle; }
 .deck-library { max-height: min(560px, calc(100dvh - 330px)); overflow: auto; scrollbar-width: thin; align-content: start; }
 .deck-library header { display: grid; gap: 6px; }
 .deck-library h3 { font-family: var(--title); font-size: 1.05rem; text-transform: none; letter-spacing: 0; text-align: left; color: var(--text); }
@@ -271,6 +278,16 @@
 .rune-sub[data-on='true'] { opacity: 1; color: var(--value, var(--accent)); }
 .rune-row .enchant-chip-icon { width: 26px; height: 26px; margin-left: auto; }
 .enchant-editor { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.enchant-warnings { padding: 5px 9px; border: 1px solid color-mix(in srgb, var(--bad, #e0463a) 45%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--bad, #e0463a) 9%, transparent); font-size: .78rem; }
+.enchant-warnings summary { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.enchant-warnings[open] summary { margin-bottom: 4px; }
+.enchant-warnings .sheet-warning { margin: 2px 0 0 19px; }
+/* Wide screens: shards and sublimation side by side, each list scrolling on its own (as on Zenith). */
+@media (min-width: 1250px) {
+  .enchant-piece { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .enchant-piece > :not(.enchant-section) { grid-column: 1 / -1; }
+  .enchant-piece .sub-list { max-height: 340px; }
+}
 .socket-color-btn, .socket-pip { border-radius: 50%; width: 20px; height: 20px; }
 @media (max-width: 900px) { .enchant-panel:has(.enchant-runes) { grid-template-columns: minmax(0, 1fr); } .enchant-runes { position: static; } }
 .filter-label { font-size: .74rem; color: var(--muted); }
@@ -387,3 +404,56 @@
 .reader-items li { display: flex; align-items: center; gap: 6px; }
 .reader-items li > span { flex: 1; min-width: 0; font-size: .82rem; }
 .reader-items small { color: var(--muted); }
+
+.market-scan { display: grid; gap: 6px; margin-bottom: 10px; }
+.market-scan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.market-scan-head > div { display: grid; gap: 2px; min-width: 0; }
+.market-scan-progress { display: grid; gap: 3px; }
+.market-scan-bar { height: 6px; border-radius: 3px; background: var(--deep); overflow: hidden; }
+/* Live data: no transition (see «Motion» in globals.css). */
+.market-scan-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left; }
+.market-scan-done { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--good, #3fbf55); font-size: .85rem; }
+.market-scan-rows { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: grid; font-size: .8rem; border-top: 1px solid var(--line); }
+.market-scan-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 92px; align-items: center; gap: 8px; padding: 3px 2px; border-bottom: 1px solid var(--line); }
+.market-scan-rows li[data-state='ambiguous'] small { color: var(--warn, #e6b450); }
+.market-scan-rows li[data-state='unknown'] { opacity: .6; }
+.market-scan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-scan-sockets { display: inline-flex; gap: 2px; }
+.market-scan-price { font-variant-numeric: tabular-nums; text-align: right; }
+.market-scan small { color: var(--muted); }
+.market-scan .market-scan-note { color: var(--warn, #e6b450); }
+
+.upgrade-panel { margin: 10px 0; }
+.upgrade-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.upgrade-locks { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.upgrade-locks .chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; }
+.upgrade-locks .chip[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.upgrade-list { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 4px; }
+.upgrade-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.upgrade-list li > div { display: grid; gap: 2px; min-width: 0; }
+.upgrade-list small { color: var(--muted); }
+.upgrade-deltas { display: flex; flex-wrap: wrap; gap: 4px; font-size: .74rem; }
+.upgrade-deltas span { padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--good, #3fbf55) 16%, transparent); }
+.upgrade-deltas span[data-bad='true'] { background: color-mix(in srgb, var(--bad, #e0463a) 18%, transparent); }
+.upgrade-list .upgrade-warn { color: var(--warn, #e6b450); }
+.upgrade-cost { font-variant-numeric: tabular-nums; font-size: .8rem; white-space: nowrap; }
+.upgrade-panel .inline-icon { display: inline; vertical-align: -1px; }
+
+.enchant-elements { grid-column: 1 / -1; }
+.element-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.element-picker { display: grid; gap: 2px; margin: 4px 0; }
+.element-pick > span { flex: 1; min-width: 120px; font-size: .8rem; }
+.element-pick small { color: var(--muted); }
+.element-toggle { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--deep); opacity: .4; cursor: pointer; }
+.element-toggle[aria-pressed='true'] { opacity: 1; border-color: var(--accent); background: var(--raised); }
+/* Predicted from your usual picks: shown, but dashed until you touch one. */
+.element-pick[data-predicted] .element-toggle[aria-pressed='true'] { opacity: .8; border-style: dashed; }
+
+/* Mejorar mi build › market offers with their sockets */
+.upgrade-socket-cost { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted, #9aa); margin: 6px 0; flex-wrap: wrap; }
+.upgrade-socket-cost input { width: 110px; }
+.upgrade-offers { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: 0.78rem; }
+.upgrade-offers li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.upgrade-offer-sockets { display: inline-flex; gap: 2px; min-width: 70px; }
+.upgrade-offers small { color: var(--muted, #9aa); }
+.upgrade-list .upgrade-offers li { display: flex; padding: 0; border: 0; border-radius: 0; background: none; }

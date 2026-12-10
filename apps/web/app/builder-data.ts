@@ -88,6 +88,9 @@ export type PieceEnchantment = {
   sockets: ShardSocket[];
   sublimation?: number;
   specialSublimation?: number;
+  /** Elements chosen in the game for «Dominio/Resistencia de N elementos» (0 fire, 1 water, 2 earth, 3 air). */
+  masteryElements?: number[];
+  resistanceElements?: number[];
 };
 export type CatalogIndex = {
   version: string;
@@ -204,10 +207,13 @@ export type OcrLine = {
   text: string;
   words: OcrWord[];
 };
+/** A mark of the Mercadillo's «Encantamiento» column: colour 1 red, 2 green, 3 blue, 4 gold. */
+export type OcrMark = { x: number; y: number; w: number; h: number; color: number; full: boolean };
 export type OcrCapture = {
   width: number;
   height: number;
   lines: OcrLine[];
+  marks?: OcrMark[];
 };
 export type Workspace = {
   inventoryTrades?: Record<string, boolean>;

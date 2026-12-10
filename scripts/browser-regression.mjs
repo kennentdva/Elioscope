@@ -139,6 +139,26 @@ test('one-screen Constructor cancels and confirms a two-hand replacement, then o
   assert.deepEqual((await storedWorkspace(page)).equipped, { 1: bow.item_id, 9: helmet.item_id });
 }));
 
+test('Mejorar mi build proposes single changes, never on a locked piece, and applies one with undo', { timeout: 60_000 }, () => withPage(async page => {
+  await seedLegacy(page);
+  await tab(page, 'Constructor');
+  await tab(page, 'Armador');
+  await button(page, 'Buscar mejoras').click();
+  const rows = page.locator('.upgrade-list li');
+  await rows.first().waitFor();
+  await page.locator(`.upgrade-locks button[title^="Casco: ${helmet.name}"]`).click();
+  assert.equal((await storedWorkspace(page)).pins[9], helmet.item_id);
+  await button(page, 'Volver a buscar').click();
+  await rows.first().waitFor();
+  assert.ok((await rows.allTextContents()).every(content => !content.startsWith('Casco:')), 'the locked helmet is never changed');
+  const first = await rows.first().locator('strong').textContent();
+  await button(rows.first(), 'Aplicar').click();
+  await button(page, 'Deshacer').waitFor();
+  const slot = Object.entries({ 'Arma principal': 1, 'Segunda mano': 2 }).find(([label]) => first?.startsWith(label));
+  assert.equal((await storedWorkspace(page)).equipped[9], helmet.item_id, 'the locked piece stays');
+  if (slot) assert.notEqual((await storedWorkspace(page)).equipped[slot[1]], oldWorkspace.equipped[slot[1]]);
+}));
+
 test('a prior IndexedDB workspace survives sharing, reload, selecting the original and planning in Oficios', { timeout: 80_000 }, () => withPage(async page => {
   await seedLegacy(page);
   await tab(page, 'Constructor');

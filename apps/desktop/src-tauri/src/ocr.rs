@@ -18,11 +18,25 @@ pub struct OcrLine {
     pub words: Vec<OcrWord>,
 }
 
+/// A coloured mark of the Mercadillo's «Encantamiento» column (socket or sublimation
+/// scroll): colour 1 red, 2 green, 3 blue, 4 gold; `full` when a shard sits in it.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct OcrMark {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub color: u8,
+    pub full: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct OcrCapture {
     pub width: u32,
     pub height: u32,
     pub lines: Vec<OcrLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<OcrMark>,
 }
 
 pub(crate) fn parse_ocr_capture(raw: &str) -> Result<OcrCapture, String> {
@@ -32,11 +46,13 @@ pub(crate) fn parse_ocr_capture(raw: &str) -> Result<OcrCapture, String> {
             width: 0,
             height: 0,
             lines: Vec::new(),
+            marks: Vec::new(),
         });
     }
     let mut capture: OcrCapture = serde_json::from_str(trimmed)
         .map_err(|_| "La salida del lector OCR de Windows no tiene un formato JSON válido.")?;
     capture.lines.truncate(MAX_LINES);
+    capture.marks.truncate(MAX_LINES);
     for line in &mut capture.lines {
         line.words.truncate(MAX_WORDS_PER_LINE);
         line.words.retain(|word| {
@@ -55,6 +71,7 @@ pub(crate) fn parse_ocr_capture(raw: &str) -> Result<OcrCapture, String> {
     Ok(capture)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub async fn review_market_window() -> Result<OcrCapture, String> {
     use std::{os::windows::process::CommandExt, process::Command, time::Duration};
@@ -117,6 +134,7 @@ pub(crate) fn parse_wakfu_capture(raw: &str) -> Result<WakfuCapture, String> {
     Ok(WakfuCapture { capture: parse_ocr_capture(trimmed)?, png: image.png })
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub async fn capture_wakfu_window() -> Result<WakfuCapture, String> {
     use std::{os::windows::process::CommandExt, process::Command, time::Duration};

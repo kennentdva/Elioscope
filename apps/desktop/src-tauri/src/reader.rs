@@ -44,6 +44,29 @@ pub struct ReadLine {
     /// "orange" on shard lines of an item box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint: Option<String>,
+    /// Element icons after «73 Dominio» (0 fire, 1 water, 2 earth, 3 air). Without this
+    /// field serde dropped them and the player had to pick the elements by hand.
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub elements: Vec<u8>,
+}
+
+/// PowerShell 5.1 may write a one-item array as a bare number.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value {
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(|item| item.as_u64())
+            .filter(|n| *n < 4)
+            .map(|n| n as u8)
+            .collect(),
+        serde_json::Value::Number(n) => n.as_u64().filter(|n| *n < 4).map(|n| vec![n as u8]).unwrap_or_default(),
+        _ => Vec::new(),
+    })
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -338,5 +361,9 @@ mod tests {
         assert_eq!(read.sockets, vec![4, 1, 1]);
         assert_eq!(parse_read(r#"{"lines":[],"sockets":2}"#).sockets, vec![2]);
         assert!(parse_read("not json").lines.is_empty());
+        let elements = r#"{"lines":[{"text":"73 Dominio 9","x":1,"y":1,"w":9,"h":9,"elements":[2,3]},{"text":"39 Resistencia","x":1,"y":20,"w":9,"h":9,"elements":1}]}"#;
+        let read = parse_read(elements);
+        assert_eq!(read.lines[0].elements, vec![2, 3]);
+        assert_eq!(read.lines[1].elements, vec![1], "one element written as a bare number");
     }
 }

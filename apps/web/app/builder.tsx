@@ -106,8 +106,9 @@ import { characterSheet, totalMastery } from './character-sheet-logic';
 import { CharacterSheetView } from './character-sheet';
 import { aptitudesFromPoints, clampPoints, totalPointsSummary, type Points } from './characteristics-logic';
 import { CharacteristicsPanel } from './characteristics-panel';
-import { countEnchantedSlots, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
-import { EnchantmentsPanel } from './enchantments-panel';
+import { ElementPicker } from './element-picker';
+import { countEnchantedSlots, resolveRandomElements, usualElements, setEnchantmentCharacteristics, shardDefinitions, shardValue } from './enchantments-logic';
+import { EnchantmentsPanel, SocketShape } from './enchantments-panel';
 import { EquipmentForge, qualityStyle, type ForgeView } from './equipment-forge';
 import { ComboEditor } from './combo-editor';
 import { FightDungeonGuide, openDungeonGuide, useDungeons, useGuideAutoOpen } from './dungeon-guide';
@@ -125,10 +126,12 @@ import { CommunityBox } from './community-box';
 import { communityReady, setSharing, sharingAsked } from './community';
 import { normalizeBuildDeck } from './build-deck';
 import { deckPassiveCharacteristics } from './passive-stats';
-import { findItemBox, findSpellBox, readBoxBounds, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
+import { storedScanPrices } from './market-scan-logic';
+import { blurCollapses, isSwitchKey } from './panel-focus-logic';
+import { findItemBox, findSpellBox, readBoxBounds, readEnchantment, storedAveragePrices, forgetItemRead, looksLikeItemBox, storedItemReads, storedReaderMisses, storeItemRead, storeReaderMiss, storeSpellRead, type ReadItem, type ReaderMiss, type ReadLine } from './reader-logic';
 import { ReaderToggle } from './reader-toggle';
 import { usualClasses } from './team-comp';
-import { breedOfClassKey } from './wakfu-icons';
+import { breedOfClassKey, WakfuCharacteristicIcon } from './wakfu-icons';
 import deckIdRows from './spell-deck-ids.json';
 
 /** Every spell name of every class, to recognise the game's spell box in reader mode. */
@@ -264,9 +267,10 @@ export default function Builder() {
       if (!looksLikeItemBox(lines)) return;
       // The catalog only loads with the Constructor open; the player may be on another tab
       // or only see the orb, and the read used to be dropped without a word.
-      const items = equipmentIndexRef.current?.items ?? (await loadCatalogIndex().catch(() => null))?.items;
+      const index = equipmentIndexRef.current ?? await loadCatalogIndex().catch(() => null);
+      const items = index?.items;
       const sockets = event.payload.sockets ?? [];
-      const item = items && findItemBox(lines, sockets, items, shardDefinitions, shardValue);
+      const item = items && findItemBox(lines, sockets, items, shardDefinitions, shardValue, index?.sublimations ?? []);
       if (!item) {
         setReaderMisses(storeReaderMiss(lines, sockets));
         flashRead('un objeto que no reconocí', false, 'No reconocí este objeto · queda en Leído del juego', lines);
@@ -364,24 +368,34 @@ export default function Builder() {
     } catch { /* The default palette is available without local storage. */ }
   }, []);
 
-  // Desktop: leaving Elioscope (Alt+Tab, a click on Wakfu) folds the panel back into the orb,
-  // unless it is pinned on top. A short wait skips blurs that come straight back, and an open
-  // file picker (the window loses focus to it) does not count.
+  // Desktop: leaving Elioscope with Alt+Tab (or Win+Tab) folds the panel back into the orb,
+  // unless it is pinned on top. A click on Wakfu keeps it open (the owner compares side by
+  // side). A short wait skips blurs that come straight back; a file picker does not count.
   useEffect(() => {
     if (!desktop || shellMode !== 'panel' || pinnedOnTop) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Alt or Win pressed while the panel has focus: the blur that follows is Alt+Tab.
+    let switchKeyHeld = false;
+    const onKeyDown = (event: KeyboardEvent) => { if (isSwitchKey(event.key)) switchKeyHeld = true; };
+    const onKeyUp = (event: KeyboardEvent) => { if (isSwitchKey(event.key)) switchKeyHeld = false; };
     const onBlur = () => {
       clearTimeout(timer);
+      const held = switchKeyHeld;
       timer = setTimeout(() => {
         const picker = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'file';
-        if (!document.hasFocus() && !picker) collapseRef.current();
+        if (blurCollapses({ switchKeyHeld: held, stillFocused: document.hasFocus(), filePicker: picker })) collapseRef.current();
       }, 350);
     };
-    const onFocus = () => clearTimeout(timer);
+    // The key is released in the other window: start clean when coming back.
+    const onFocus = () => { clearTimeout(timer); switchKeyHeld = false; };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
     return () => {
       clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
@@ -683,7 +697,16 @@ export default function Builder() {
   const savedProposal = workspace.savedProposal;
   const emptyCatalog: Catalog = { version: '', candidates: [], equipment: [] };
   // Pieces whose equip conditions a person checked (the reviewed catalog).
-  const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog), [workspace.records, workspace.catalog]);
+  // readItems changes whenever the reader saves a piece (maybe with an average price);
+  // scanVersion whenever a market scan saves prices.
+  const [scanVersion, setScanVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setScanVersion(version => version + 1);
+    window.addEventListener('elioscope:market-prices', bump);
+    return () => window.removeEventListener('elioscope:market-prices', bump);
+  }, []);
+  const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog, storedAveragePrices(), storedScanPrices()),
+    [workspace.records, workspace.catalog, readItems, scanVersion]);
   // Where build pieces come from: this character's jobs and stock, the Diario, prices and who holds what.
   const originContext = useMemo(() => ({
     jobLevels: workspace.jobLevels ?? {},
@@ -746,7 +769,7 @@ export default function Builder() {
   );
   const enchantedSlotsCount = useMemo(() => countEnchantedSlots(equipped, workspace.enchantments), [equipped, workspace.enchantments]);
   const sheetForPlan = (pieces: Record<number, number>, enchantments: Workspace['enchantments'], level: number, points?: Points, elements?: number[]) => characterSheet([
-    ...Object.values(pieces).map(id => characteristicsById.get(id)),
+    ...Object.entries(pieces).map(([slot, id]) => resolveRandomElements(characteristicsById.get(id), enchantments?.[Number(slot)], usualElements(enchantments))),
     ...setEnchantmentCharacteristics(pieces, enchantments, id => itemsMetaById.get(id)),
     // Passives in the deck that change the sheet for good (Sangre tatuada, Virilidad…).
     deckPassiveCharacteristics(workspace.deck?.passives, level, icon => spellOfIcon.get(icon)) as Characteristics | undefined,
@@ -947,7 +970,7 @@ export default function Builder() {
         if (previewEquip(probe, current.catalog ?? emptyCatalog, index, position, read.itemId).conflicts.length) { skipped.push(read.name); continue; }
         const next = { ...equippedNow, [position]: read.itemId };
         enchantments = { ...equipmentEnchantmentsAfterChange(equippedNow, next, enchantments) };
-        if (read.sockets.length) enchantments[position] = { ...enchantments[position], sockets: read.sockets };
+        enchantments[position] = readEnchantment(enchantments[position], read);
         equippedNow = next;
         taken.add(position);
         placed++;
@@ -971,10 +994,10 @@ export default function Builder() {
     update(current => {
       const next = { ...current.equipped, [position]: read.itemId };
       const enchantments = { ...equipmentEnchantmentsAfterChange(current.equipped ?? {}, next, current.enchantments) };
-      if (read.sockets.length) enchantments[position] = { ...enchantments[position], sockets: read.sockets };
+      enchantments[position] = readEnchantment(enchantments[position], read);
       return { ...current, equipped: next, enchantments };
     });
-    setMessage(`${read.name} equipada${read.sockets.length ? ' con sus engarces del juego' : ''}.`);
+    setMessage(`${read.name} equipada${read.sockets.length || read.sublimation ? ' con sus engarces del juego' : ''}.`);
   }
 
   function toggleForgePin(position: number, id: number) {
@@ -1416,7 +1439,7 @@ export default function Builder() {
               const level = plan?.level ?? workspace.level;
               const pieces = plan?.equipped ?? {};
               const sheet = characterSheet([
-                ...Object.values(pieces).map(id => characteristicsById.get(id)),
+                ...Object.entries(pieces).map(([slot, id]) => resolveRandomElements(characteristicsById.get(id), plan?.enchantments?.[Number(slot)], usualElements(plan?.enchantments))),
                 ...setEnchantmentCharacteristics(pieces, plan?.enchantments, id => itemsMetaById.get(id)),
                 deckPassiveCharacteristics(plan?.deck?.passives, level, icon => spellOfIcon.get(icon)) as Characteristics | undefined,
               ], level, plan?.points ?? {}, plan?.elements ?? []);
@@ -1755,9 +1778,14 @@ export default function Builder() {
               <ul>
                 {readItems.map(read => <li key={read.itemId}>
                   <span><b>{read.name}</b> <small>nv. {read.level}</small>
-                    {read.sockets.length > 0 && <small> · {read.sockets.map(socket => socket.shard
-                      ? `${shardDefinitions.find(shard => shard.id === socket.shard)?.label ?? 'Esquirla'} ${socket.level}`
-                      : 'vacío').join(', ')}</small>}
+                    {read.sockets.length > 0 && <span className="reader-sockets">{read.sockets.map((socket, index) => {
+                      const shard = socket.shard ? shardDefinitions.find(entry => entry.id === socket.shard) : undefined;
+                      return <span key={index} title={shard ? `${shard.label} · nivel ${socket.level}` : 'Ranura vacía'}>
+                        <SocketShape color={socket.color} size={20}>{shard && <WakfuCharacteristicIcon code={shard.icon} size={11} />}</SocketShape>
+                      </span>;
+                    })}</span>}
+                    {read.sublimation && <small className="reader-sublimation"> · {read.sublimation.name}</small>}
+                    {read.averagePrice && <small title="Precio medio que muestra el juego; el armador lo usa si no tienes uno mejor del mercado"> · {fmt(read.averagePrice)} K</small>}
                   </span>
                   <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => equipReadItem(read)}>
                     {equipped[read.slot] === read.itemId || Object.values(equipped).includes(read.itemId) ? 'Poner engarces' : 'Equipar'}
@@ -1767,6 +1795,9 @@ export default function Builder() {
               </ul>
             </section>}
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
+              wornExtras={(wornSlot, id) => <ElementPicker characteristics={characteristicsById.get(id)} enchantment={workspace.enchantments?.[wornSlot]}
+                usual={usualElements(workspace.enchantments)} disabled={!ready || busy}
+                onChange={next => update(value => ({ ...value, enchantments: { ...value.enchantments, [wornSlot]: next } }))} />}
               equipped={equipped} level={workspace.level} pins={workspace.pins} ready={ready} busy={busy}
               inventory={workspace.inventory} onPin={toggleForgePin} equipmentTypes={equipmentIndex?.equipment_types}
               originContext={originContext}
@@ -1789,6 +1820,7 @@ export default function Builder() {
                   name={name}
                   graphics={graphics}
                   itemOf={id => itemsMetaById.get(id)}
+                  characteristicsOf={id => characteristicsById.get(id)}
                   onChangeSlot={(targetSlot, nextEnc) => update(value => {
                     const enchantments = { ...value.enchantments };
                     if (!nextEnc) delete enchantments[targetSlot];

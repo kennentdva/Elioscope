@@ -127,14 +127,21 @@ const priorityTarget = (priority: Priority): Target => priority === 'mastery' ? 
   : priority === 'price' ? { kind: 'savings' } : { kind: 'stat', key: priority };
 
 /**
- * Unit price per piece the player knows of: the reviewed catalog first, then their own
- * latest purchase or sale of it (Mercado), which is fresher.
+ * Unit price per piece the player knows of. From weakest to strongest: the game's average
+ * price seen with the reader, the reviewed market catalog, the cheapest offer seen scanning
+ * the Mercadillo, then their own latest purchase or sale of it (Mercado), which is real.
  */
-export function knownPrices(records: Movement[], catalog: Catalog | null) {
+export function knownPrices(records: Movement[], catalog: Catalog | null, averages: Record<number, { kamas: number }> = {},
+  scanned: Record<number, { kamas: number }> = {}) {
   const prices = new Map<number, number>();
+  for (const [id, entry] of Object.entries(averages)) if (entry?.kamas > 0) prices.set(Number(id), entry.kamas);
+  const listed = new Set<number>();
   for (const candidate of catalog?.candidates ?? []) {
-    if (candidate.option.kamas && !prices.has(candidate.item_id)) prices.set(candidate.item_id, candidate.option.kamas);
+    if (!candidate.option.kamas || listed.has(candidate.item_id)) continue;
+    listed.add(candidate.item_id);
+    prices.set(candidate.item_id, candidate.option.kamas);
   }
+  for (const [id, entry] of Object.entries(scanned)) if (entry?.kamas > 0) prices.set(Number(id), entry.kamas);
   const trades = records
     .filter((r): r is Extract<Movement, { kind: 'purchase' | 'sale' }> => (r.kind === 'purchase' || r.kind === 'sale') && r.quantity > 0 && r.kamas > 0)
     .sort((a, b) => a.occurred_at - b.occurred_at);

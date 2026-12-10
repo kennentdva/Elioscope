@@ -2,7 +2,7 @@
 
 Claude, Codex, Gemini y otras IA leen este archivo antes de trabajar. Si un cambio choca con algo de aquí, **para y pregunta al dueño**. No lo rodees.
 
-`CORE.md` describe la estructura y los comandos de datos. **Trabajo pendiente acordado:** `docs/plan-personajes.md` (el personaje en el centro de la app) y `docs/plan-arranque-y-actualizaciones.md` (abrirse con Wakfu y actualizarse sola); léelos antes de seguir. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
+`CORE.md` describe la estructura y los comandos de datos. **Trabajo pendiente acordado:** `docs/plan-personajes.md` (el personaje en el centro de la app) y `docs/plan-arranque-y-actualizaciones.md` (abrirse con Wakfu y actualizarse sola); lo siguiente inmediato está en `docs/pendiente.md`. Léelos antes de seguir. `README.md` es la cara pública. Este archivo explica qué no se puede romper y por qué.
 
 ## 1. Reglas que no se negocian
 
@@ -56,6 +56,7 @@ Ejecuta todo esto y confirma que pasa. Si algo falla, dilo con la salida real.
 | `combat/ingame_window.rs` | Ventana del HUD sobre Wakfu: la oculta fuera de combate o fuera de Wakfu y la excluye de capturas si el jugador lo elige. |
 | `combat/settings.rs` | Ajustes guardados del combate, con migraciones de versiones viejas. |
 | `ocr.rs`, `market-ocr.ps1` | Lectura bajo demanda de la ventana de Wakfu (mercado e inventario) con el OCR de Windows. |
+| `market_scan.rs`, `market-scan.ps1` | Escaneo del mercado: un PowerShell captura la ventana (PrintWindow), vigila solo la tabla del Mercadillo y la lee cuando cambia y se queda quieta (`market:page`). Se cierra solo si Elioscope se cierra. Nunca pulsa nada. |
 | `reader.rs`, `reader-ocr.ps1` | **Modo lector**: con el ratón quieto sobre Wakfu, lee el recuadro de hechizo o de pieza que muestra el juego. Apagado por defecto. |
 | `updater.rs` | Actualizaciones desde GitHub Releases. |
 | `launch.rs` | Arranque: iniciar con Windows (entrada `Run` de HKCU, solo si el jugador lo activa), mostrarse y ocultarse con Wakfu (solo mira la lista de procesos), comprobar actualizaciones cada 4 h e instalarlas solas fuera de combate si el jugador lo permite. |
@@ -80,6 +81,8 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 | `wakfu-skin*.ts(x)`, `combat/wakfu_theme.rs` | Aspecto de Wakfu: colores del tema de interfaz que el jugador tiene instalado (solo se leen sus colores) y los mobs animados con CSS. Las imágenes de mobs se cargan del CDN comunitario, nunca se empaquetan. |
 | `characters-logic.ts`, `characters-panel.tsx` | Cuentas, servidores, bancos y personajes. Los oficios, los bonos y el inventario del personaje activo viven en los campos de arriba del `Workspace` (como la build activa); los demás, en `characters[].progress`. Las builds sin `characterId` son «Otras builds». |
 | `job-window*.ts(x)` | Oficios › ventana como la del juego (recetas, cultivos, ✕ y !, XP con bonos). |
+| `market-scan-logic.ts`, `market-scan.tsx` | Escaneo del mercado: página n/N, páginas repetidas, precio más bajo por pieza con fecha (`elioscope.market-prices`). Prioridad de precios en `knownPrices`: precio medio leído < catálogo < escaneo < compras propias. |
+| `upgrade-logic.ts`, `upgrade-panel.tsx` | Armador › «Mejorar mi build»: cambios de una pieza sobre lo equipado, puntuados con `setSheet`. El 📌 sobre una pieza puesta la bloquea. |
 | `rare-piece-logic.ts` | ¿Vale la pena una reliquia o un épico? Compara la ficha con la mejor pieza normal del hueco y avisa de PA/PM que se pierden al equipar. |
 | `dungeon-guide*.ts(x)`, `links.rs` | Guía › Mazmorras y Combate: reconoce la mazmorra por los monstruos y abre su sección de wakfu.guide traducida por Google (`wakfu-guide.translate.goog`) en la ventana `dungeon-guide` (no se puede incrustar: su CSP lo prohíbe). La ventana lleva el marco de libro de `guide-frame.js` (solo estilo; el texto de la página se lee con `textContent`) y su capacidad `capabilities/dungeon-guide.json` solo permite arrastrar, minimizar y cerrar esa ventana: ningún comando de Elioscope. Solo se abren direcciones de esos dos sitios. **No copiar su texto en la app**: es de sus autores, no de Ankama. |
 | `combo-logic.ts`, `combo-editor.tsx` | Combate › Combos: orden de hechizos del turno por personaje, guardado en los ajustes del combate (`combos`, comando `combat_set_combo`). Hasta 4 por personaje, por nombre. El HUD repite `comboProgress` y `pickCombo` en JS (`hud_assets.rs`): cambia los dos a la vez. |
@@ -101,11 +104,17 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 - **Modo lector:**
   - Las esquirlas se distinguen por su color naranja y los engarces por los símbolos de color junto al icono (rojo, verde, azul y amarillo, que es comodín).
   - El nivel de cada esquirla se deduce de su número con `shardValue`, que lo duplica en las ranuras donde vale doble.
+  - Las líneas de engarce son **todas naranjas** (≈ 165, 119, 60); el icono verde, rosa o celeste delante es solo el de la estadística, no el color de la ranura. `Tint` decide por tono, no por brillo.
+  - Las ranuras se leen por tono en la fila encima de la línea de tipo (`[Botas]`), o encima del precio si el OCR no leyó el tipo. Cada icono mide 17–19 px a 1080p.
+  - Los elementos de «Dominio/Resistencia de N elementos» son iconos tras la palabra (`ReaderPixels.Elements`), por tono: fuego ≈ 22°, tierra 68°, agua 182°, aire 291°. Se guardan en `masteryElements`/`resistanceElements` de la pieza y `resolveRandomElements` los suma en la ficha.
+  - La sublimación es la línea bajo el precio, antes de «Efectos». La gema morada de épicos y reliquias no lleva nombre: esa sublimación especial no se lee.
 - **Servidor local del HUD** (`overlay_server.rs`, `127.0.0.1`):
   - Solo atiende peticiones con `Host` `127.0.0.1`, `localhost` o `[::1]` y su puerto, como defensa contra el DNS rebinding.
   - Solo los iconos llevan `Access-Control-Allow-Origin`. `/events` (el combate en directo) **no** debe llevarlo: cualquier web abierta podría leer los nombres y el daño.
   - Las acciones `/hud/*` exigen la cabecera `x-elioscope-hud`.
 - **CSP de la ventana principal** (`tauri.conf.json`, `app.security.csp`): si la web empieza a cargar algo de un dominio nuevo, añádelo a la directiva que toque (`img-src`, `connect-src`…); no quites la CSP. `style-src` queda fuera de la modificación automática de Tauri porque sus hashes anularían `'unsafe-inline'` y romperían los estilos de React.
+- **Escaneo del mercado:** el OCR da cada palabra de la cabecera («Nombre», «Precio»…) como línea propia; `Find-Table` busca la banda a la altura de «Precio» entre «Nombre» y «Precio». Varias piezas comparten nombre y nivel en rarezas distintas: el precio solo se guarda si el filtro de rareza del Mercadillo deja una (`pickVariant`).
+- **Panel de escritorio:** se recoge solo al salir con Alt+Tab o Win+Tab (`panel-focus-logic.ts`); un clic en Wakfu lo deja abierto a propósito.
 - **Texto del registro en el HUD:** siempre con `textContent`, nunca con `innerHTML`, porque los nombres vienen del juego.
 - **Lector y píxeles:** las comprobaciones de color están en C# dentro de `reader-ocr.ps1`. En PowerShell puro, con `GetPixel`, tardaban segundos por lectura.
 - **Iconos de oficio:** el desktop los recorta del atlas `Craft-Icons-Big.tga` de `gui.jar` del jugador (`job_png`, orden fijo `JOB_ATLAS_ORDER`). Si el atlas cambia de forma no devuelve nada y la web usa la insignia del CDN.

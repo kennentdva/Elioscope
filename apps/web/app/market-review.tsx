@@ -1,5 +1,6 @@
 'use client';
 
+import { MarketScan } from './market-scan';
 import { Search } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { slotNames, type Catalog, type MarketItem, type Movement, type Trade } from './builder-data';
@@ -195,6 +196,7 @@ export function MarketReview({ catalog, marketItems, desktop, inventory, notices
         </div>
       </div>
       <div className="log-import-body">
+        {desktop && <MarketScan items={tradeableItems} onSavePrices={onSavePrices} />}
         {desktop && (
           <div className="ledger-actions">
             <button type="button" className="button secondary" disabled={busy} onClick={capture}>

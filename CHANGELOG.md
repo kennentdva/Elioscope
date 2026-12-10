@@ -4,6 +4,20 @@ Las notas de cada versión anterior están en [Publicaciones](https://github.com
 
 ## Sin publicar
 
+- **Progreso del escaneo:** barra «12 de 54 páginas», las páginas que faltan («faltan: 2, 5–9»), aviso de «Lista completa» y la lista en vivo de lo leído (nombre, ranuras, precio y página, o por qué no se guardó).
+- **Ofertas con ranuras:** el escaneo del mercado guarda las ranuras de cada oferta (color, vacía o con engarce, y si trae sublimación). «Mejorar mi build» compara las ofertas de cada pieza por precio más lo que cuesta abrir o recolorear las ranuras que te faltan (coste por ranura configurable).
+- **Elementos predichos:** una pieza «de N elementos» sin marcar toma los elementos que más eliges, como hace el juego (marco discontinuo hasta que la fijas). También se eligen desde la ficha de la pieza en Equipo. Arreglado: el modo lector leía los elementos, pero se perdían al pasar a la app.
+- **Elementos de cada pieza:** en Encantamientos eliges los elementos de «Dominio/Resistencia de N elementos» como en el juego, y la ficha los suma ahí en vez de adivinarlos. El modo lector los lee solo, de los iconos que el juego dibuja tras «73 Dominio».
+- **El panel ya no se recoge al hacer clic fuera:** solo con Alt+Tab (o Win+Tab), para comparar con Wakfu al lado.
+- **Escaneo del mercado:** encuentra la tabla aunque el OCR parta la cabecera en trozos, lee «Página I/54» y guarda cada precio en la rareza correcta según el filtro del Mercadillo; si es ambiguo, no lo guarda.
+- **Escanear mercado:** en Mercado › «Empezar», pasa las páginas del Mercadillo («Buscar») en Wakfu y cada una se lee sola cuando se queda quieta. Guarda el precio más bajo por pieza, con fecha, y el armador lo usa. Elioscope no pulsa nada en el juego: solo mira la ventana, como una captura.
+- **Mejorar mi build (Armador):** parte de lo que llevas puesto y propone cambios de una pieza, ordenados por mejora o por precio. Respeta tus objetivos de PA, PM, alcance y PW, el límite de un épico y una reliquia, las piezas bloqueadas con el candado y avisa de los engarces que se quedan en la pieza vieja. Cada cambio se aplica con un botón y se puede deshacer.
+- **Precio medio del juego:** al leer una pieza con el modo lector se guarda el «Precio medio» que muestra Wakfu. El armador lo usa como precio cuando no tienes uno del mercado ni una compra tuya.
+- **Encantamientos más despejados:** los avisos van plegados en una línea y, en pantallas anchas, los engarces y la sublimación van uno al lado del otro.
+- **Modo lector:** un engarce vacío en medio ya no hace perder los siguientes («Cetwo del Wey»), y el error del OCR «rn» por «m» ya no confunde piezas parecidas («Anillo Mnívoro» frente a «Anillo kanívoro»).
+- **Modo lector, piezas:** reconoce bien las ranuras de cada pieza (por tono, ya no por brillo), todos los engarces llenos aunque el icono de la estadística sea verde, rosa o celeste, y la **sublimación** («Ruina cíclica II», «Longitud III»…). Al equipar, la pieza se pone con sus engarces y su sublimación. Las etiquetas de rareza mal leídas («fpicóJ») ya no hacen perder la pieza.
+- **Leído del juego:** cada pieza muestra sus ranuras con los iconos del juego y el icono de la estadística de cada engarce.
+- **Hechizos leídos:** se muestran como en el juego: coste en PA y alcance con sus iconos, Efectos, Condiciones y la descripción, con las frases cortadas unidas otra vez.
 - **Iconos originales de engarce:** las ranuras (cuadrado rojo, pentágono verde, triángulo azul, círculo dorado) usan los iconos del juego, leídos de tu instalación; sin ella, el dibujo de siempre.
 - **Consejos del juego en la Guía:** «Qué hago» muestra uno de los ~430 consejos del propio Wakfu (el del día, y «Otro consejo»), leídos de tu instalación. Se quitan resultados de torneos, notas de parche, repetidos y restos en inglés.
 

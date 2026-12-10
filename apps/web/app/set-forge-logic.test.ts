@@ -255,3 +255,14 @@ test('pieces start at the gear step of the build level, minus the margin asked',
   assert.equal(levelBracket(245), 245);
   assert.equal(levelBracket(10), 0);
 });
+
+test('prices: the game average is the fallback; the catalog, a market scan and own trades win in that order', () => {
+  const prices = knownPrices;
+  const catalog = { candidates: [{ item_id: 1, option: { kamas: 500 } }, { item_id: 1, option: { kamas: 900 } }] } as unknown as Parameters<typeof prices>[1];
+  const records = [{ kind: 'purchase', id: 'p', occurred_at: 1, item_id: 2, quantity: 2, kamas: 300 }] as unknown as Parameters<typeof prices>[0];
+  const known = prices(records, catalog, { 1: { kamas: 10 }, 2: { kamas: 20 }, 3: { kamas: 30 }, 4: { kamas: 40 } }, { 2: { kamas: 99 }, 4: { kamas: 44 } });
+  assert.equal(known.get(1), 500, 'the first catalog listing, over the average');
+  assert.equal(known.get(4), 44, 'a scanned offer, over the average');
+  assert.equal(known.get(2), 150, 'own purchase, per unit');
+  assert.equal(known.get(3), 30, 'only the average is known');
+});

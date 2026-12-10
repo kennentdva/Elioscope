@@ -10,7 +10,7 @@ const MAX_BYTES: u64 = 25_000_000;
 mod combat;
 mod launch;
 mod links;
-#[cfg(windows)]
+mod market_scan;
 mod ocr;
 mod reader;
 mod shell;
@@ -461,7 +461,9 @@ fn main() {
         combat::wakfu_theme::wakfu_themes,
         combat::combat_parse_manual_log,
         ocr::review_market_window,
-        ocr::capture_wakfu_window
+        ocr::capture_wakfu_window,
+        market_scan::market_scan_start,
+        market_scan::market_scan_stop
     ]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -504,7 +506,9 @@ fn main() {
         combat::game_quest_texts,
         combat::game_tips,
         combat::wakfu_theme::wakfu_themes,
-        combat::combat_parse_manual_log
+        combat::combat_parse_manual_log,
+        market_scan::market_scan_start,
+        market_scan::market_scan_stop
     ]);
     builder
         .run(tauri::generate_context!())
