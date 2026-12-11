@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "elioscope-desktop"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "elioscope-core",
  "miniz_oxide 0.8.9",

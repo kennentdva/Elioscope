@@ -66,6 +66,24 @@ export interface PieceMasterySummary {
   parts: string[];
 }
 
+/** Total positive offensive mastery on a piece (elemental + random + best mono + melee/dist/crit/rear/berserk). */
+export function pieceOffensiveMastery(characteristics: Characteristics | undefined): number {
+  if (!characteristics) return 0;
+  let total = combinedMasterySum(characteristics, ['elemental']);
+  const keys: (keyof Characteristics)[] = [
+    'mastery_melee',
+    'mastery_distance',
+    'mastery_critical',
+    'mastery_rear',
+    'mastery_berserk',
+  ];
+  for (const key of keys) {
+    const v = characteristics[key];
+    if (typeof v === 'number' && v > 0) total += v;
+  }
+  return total;
+}
+
 /**
  * Total offensive mastery on a single piece: best elemental (elemental + random + strongest mono)
  * plus every positive secondary mastery (melee, distance, critical, rear, berserk).

@@ -2,6 +2,11 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.24
+
+- **Ordenar por «Más dominio acumulado»:** nueva opción en los filtros de Equipo (y acceso rápido en un clic) que ordena todas las piezas de mayor a menor según su suma total de dominios ofensivos, mostrando la chapa `Σ` en cada fila.
+- **Lavado visual Wakfu en los filtros de Equipo:** panel de filtros rediseñado en bloques compactos con iconos oficiales de Wakfu en Nivel, Estadística (icono dinámico según la estadística elegida), Tipo, Ordenar, *Sumar y ordenar*, *Sin dominio de* y *Rareza*, además de accesos rápidos para *Más dominio* y *Solo mi stock*.
+
 ## 0.1.23
 
 - **Corrección de hidratación en filtros persistentes:** evita el error de hidratación de React (`#418`) al recargar la página con filtros o pestañas guardadas en `localStorage`, desbloqueando la publicación de las novedades de `0.1.21`–`0.1.22` (cuenta en la nube, suma combinada y dominio total por pieza, tooltips de sublimaciones, pantalla completa y persistencia de filtros/precios).

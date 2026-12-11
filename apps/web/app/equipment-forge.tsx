@@ -10,6 +10,7 @@ import {
   combinedMasterySum,
   comparePieceAgainstCurrent,
   pieceMasteryTotal,
+  pieceOffensiveMastery,
   SUM_MASTERY_OPTIONS,
   type PieceComparison,
   type SumMasteryKey,
@@ -26,6 +27,40 @@ import { MarketBlock } from './market-offers';
 import { seenWhen, type MarketInfo } from './market-scan-logic';
 import { kamasText } from './set-forge-logic';
 import { WakfuCharacteristicIcon, WakfuIcon, type WakfuStatIconKey } from './wakfu-icons';
+
+/** Wakfu characteristic icon code for each equipment stat filter option. */
+const statFilterIconCode: Record<EquipmentFilters['stat'], string> = {
+  any: 'DMG_IN_PERCENT',
+  ap: 'AP',
+  mp: 'MP',
+  wp: 'WP',
+  range: 'RANGE',
+  hp: 'HP',
+  critical: 'FEROCITY',
+  block: 'BLOCK',
+  resistance: 'RES_IN_PERCENT',
+  mastery_elemental: 'DMG_IN_PERCENT',
+  mastery_melee: 'MELEE_DMG',
+  mastery_distance: 'RANGED_DMG',
+  mastery_critical: 'CRITICAL_BONUS',
+  mastery_rear: 'BACKSTAB_BONUS',
+  mastery_berserk: 'BERSERK_DMG',
+  mastery_heal: 'HEAL_IN_PERCENT',
+  dodge: 'DODGE',
+  tackle: 'TACKLE',
+  willpower: 'WILLPOWER',
+};
+
+function sortIconCode(sort: string): string {
+  if (sort === 'mastery_total') return 'DMG_IN_PERCENT';
+  if (sort === 'cheapest') return 'PROSPECTION';
+  if (sort === 'level' || sort === 'highest') return 'WISDOM';
+  if (sort.startsWith('stat:')) {
+    const key = sort.slice(5) as EquipmentFilters['stat'];
+    return statFilterIconCode[key] ?? 'FINAL_DMG_IN_PERCENT';
+  }
+  return 'FINAL_DMG_IN_PERCENT';
+}
 
 /** Wakfu rarities 0–7 with the colour family the game uses for each frame. */
 export const qualities = [
@@ -288,6 +323,10 @@ export function EquipmentForge({
       );
       return next;
     }
+    if (sort === 'mastery_total') {
+      next.sort((a, b) => pieceOffensiveMastery(characteristicsOf(b.id)) - pieceOffensiveMastery(characteristicsOf(a.id)) || b.level - a.level);
+      return next;
+    }
     if (sort === 'name') next.sort((a, b) => a.name.localeCompare(b.name, 'es') || b.level - a.level);
     if (sort === 'highest') next.sort((a, b) => b.level - a.level);
     if (sort.startsWith('stat:')) return sortByStat(next, sort.slice(5) as EquipmentFilters['stat']);
@@ -502,74 +541,172 @@ export function EquipmentForge({
           </button>
         </div>
         {showFilters && (
-          <div className="forge-filters" id="forge-filters">
-            <div className="filter-row">
-              <label>Nivel <input type="number" inputMode="numeric" min={0} max={999} placeholder="mín."
-                aria-label="Nivel mínimo" value={filters.minLevel ?? ''} onChange={event => setLevel('minLevel', event.target.value)} /></label>
-              <span aria-hidden="true">–</span>
-              <input type="number" inputMode="numeric" min={0} max={999} placeholder="máx." aria-label="Nivel máximo"
-                value={filters.maxLevel ?? ''} onChange={event => setLevel('maxLevel', event.target.value)} />
-              <button type="button" className="chip" onClick={() => setFilters(old => ({ ...old, minLevel: Math.max(0, level - 15), maxLevel: level }))}>
-                Mi franja
-              </button>
-              <select aria-label="Aporta la estadística" value={filters.stat}
-                onChange={event => setFilters(old => ({ ...old, stat: event.target.value as EquipmentFilters['stat'] }))}>
-                {equipmentStatFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <label className="check"><input type="checkbox" checked={ownedOnly} onChange={event => setOwnedOnly(event.target.checked)} /> Solo mi stock</label>
-              {typeOptions.length > 0 && <select aria-label="Tipo de equipo" value={typeKey}
-                onChange={event => { const key = event.target.value; setTypeKey(key); setFilters(old => ({ ...old, typeIds: typeOptions.find(option => option.key === key)?.ids })); }}>
-                <option value="">Cualquier tipo</option>
-                {[...new Set(typeOptions.map(option => option.group))].map(group => group
-                  ? <optgroup key={group} label={group}>
-                    {typeOptions.filter(option => option.group === group).map(option => <option value={option.key} key={option.key}>{option.label}</option>)}
-                  </optgroup>
-                  : typeOptions.filter(option => !option.group).map(option => <option value={option.key} key={option.key}>{option.label}</option>))}
-              </select>}
-              <select aria-label="Ordenar resultados" value={sort} onChange={event => setSort(event.target.value)}>
-                <option value="level">Cerca de mi nivel</option><option value="highest">Mayor nivel</option><option value="name">Nombre</option>{marketOf && <option value="cheapest">Más baratas (mercado)</option>}
-                <optgroup label="De mayor a menor">
-                  {equipmentStatFilters.filter(([value]) => value !== 'any').map(([value, label]) => <option key={value} value={`stat:${value}`}>Más {label.toLowerCase()}</option>)}
-                </optgroup>
-              </select>
-            </div>
-            <div className="filter-row" role="group" aria-label="Sumar dominios y ordenar de mayor a menor">
-              <span className="filter-label">Sumar y ordenar</span>
-              {SUM_MASTERY_OPTIONS.map(([key, label, icon]) => {
-                const on = sumMasteries.includes(key);
-                return (
+          <div className="forge-filters wakfu-filters" id="forge-filters">
+            <div className="wf-bar">
+              <span className="wf-title">
+                <WakfuIcon icon="fighter" size={15} />
+                <strong>Filtros de equipo</strong>
+                {activeFilters > 0 && <span className="wf-active-pill">{activeFilters}</span>}
+              </span>
+              <div className="wf-quick">
+                <button
+                  type="button"
+                  className="chip icon-chip sum-chip wf-quick-btn"
+                  aria-pressed={sort === 'mastery_total'}
+                  title="Ordenar de mayor a menor por el dominio ofensivo total de cada pieza"
+                  onClick={() => setSort(old => (old === 'mastery_total' ? 'level' : 'mastery_total'))}
+                >
+                  <WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={14} />
+                  Más dominio
+                </button>
+                <label className={`chip icon-chip wf-stock-chip${ownedOnly ? ' is-on' : ''}`}>
+                  <input type="checkbox" checked={ownedOnly} onChange={event => setOwnedOnly(event.target.checked)} />
+                  <WakfuIcon icon="loot" size={14} />
+                  Solo mi stock
+                </label>
+                {activeFilters > 0 && (
                   <button
                     type="button"
-                    key={key}
-                    className="chip icon-chip sum-chip"
-                    aria-pressed={on}
-                    title={on ? `Quitar ${label.toLowerCase()} de la suma` : `Sumar dominio ${label.toLowerCase()} y ordenar de mayor a menor`}
-                    onClick={() => setSumMasteries(old => (on ? old.filter(k => k !== key) : [...old, key]))}
+                    className="chip clear wf-clear-btn"
+                    onClick={() => { setFilters(noEquipmentFilters); setTypeKey(''); setOwnedOnly(false); setSort('level'); setSumMasteries([]); }}
                   >
-                    <WakfuCharacteristicIcon code={icon} size={15} />
-                    {label}
+                    <X size={13} /> Limpiar
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
-            <div className="filter-row" role="group" aria-label="Excluir dominios">
-              <span className="filter-label">Sin dominio de</span>
-              {excludableMasteries.map(([key, label, icon]) => {
-                const on = filters.exclude?.includes(key) ?? false;
-                return <button type="button" key={key} className="chip icon-chip exclude-chip" aria-pressed={on}
-                  title={on ? `Volver a mostrar piezas con dominio ${label.toLowerCase()}` : `Ocultar piezas que dan dominio ${label.toLowerCase()}`}
-                  onClick={() => setFilters(old => ({ ...old, exclude: on ? old.exclude?.filter(k => k !== key) : [...old.exclude ?? [], key] }))}>
-                  <WakfuCharacteristicIcon code={icon} size={15} />{label}</button>;
-              })}
-            </div>
-            <div className="filter-row" role="group" aria-label="Rareza">
-              {qualities.map(q => (
-                <button type="button" key={q.id} className="chip rarity-chip" aria-pressed={filters.qualities.includes(q.id)}
-                  style={qualityStyle(q.id)} onClick={() => toggleQuality(q.id)}>{q.label}</button>
-              ))}
-              {activeFilters > 0 && (
-                <button type="button" className="chip clear" onClick={() => { setFilters(noEquipmentFilters); setTypeKey(''); setOwnedOnly(false); setSort('level'); setSumMasteries([]); }}><X size={13} /> Limpiar</button>
+
+            <div className="wf-grid">
+              <div className="wf-field wf-field-level">
+                <span className="wf-field-label">
+                  <WakfuIcon icon="xp" size={14} /> Nivel
+                </span>
+                <div className="wf-level-inputs">
+                  <input type="number" inputMode="numeric" min={0} max={999} placeholder="mín."
+                    aria-label="Nivel mínimo" value={filters.minLevel ?? ''} onChange={event => setLevel('minLevel', event.target.value)} />
+                  <span className="wf-dash" aria-hidden="true">–</span>
+                  <input type="number" inputMode="numeric" min={0} max={999} placeholder="máx." aria-label="Nivel máximo"
+                    value={filters.maxLevel ?? ''} onChange={event => setLevel('maxLevel', event.target.value)} />
+                  <button type="button" className="chip wf-franja-btn" onClick={() => setFilters(old => ({ ...old, minLevel: Math.max(0, level - 15), maxLevel: level }))}>
+                    Mi franja
+                  </button>
+                </div>
+              </div>
+
+              <div className="wf-field">
+                <span className="wf-field-label">
+                  <WakfuCharacteristicIcon code={statFilterIconCode[filters.stat]} size={14} /> Estadística
+                </span>
+                <select aria-label="Aporta la estadística" value={filters.stat}
+                  onChange={event => setFilters(old => ({ ...old, stat: event.target.value as EquipmentFilters['stat'] }))}>
+                  {equipmentStatFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+
+              {typeOptions.length > 0 && (
+                <div className="wf-field">
+                  <span className="wf-field-label">
+                    <WakfuIcon icon="armor" size={14} /> Tipo
+                  </span>
+                  <select aria-label="Tipo de equipo" value={typeKey}
+                    onChange={event => { const key = event.target.value; setTypeKey(key); setFilters(old => ({ ...old, typeIds: typeOptions.find(option => option.key === key)?.ids })); }}>
+                    <option value="">Cualquier tipo</option>
+                    {[...new Set(typeOptions.map(option => option.group))].map(group => group
+                      ? <optgroup key={group} label={group}>
+                        {typeOptions.filter(option => option.group === group).map(option => <option value={option.key} key={option.key}>{option.label}</option>)}
+                      </optgroup>
+                      : typeOptions.filter(option => !option.group).map(option => <option value={option.key} key={option.key}>{option.label}</option>))}
+                  </select>
+                </div>
               )}
+
+              <div className="wf-field">
+                <span className="wf-field-label">
+                  <WakfuCharacteristicIcon code={sortIconCode(sort)} size={14} /> Ordenar
+                </span>
+                <select aria-label="Ordenar resultados" value={sort} onChange={event => setSort(event.target.value)}>
+                  <option value="level">Cerca de mi nivel</option>
+                  <option value="highest">Mayor nivel</option>
+                  <option value="name">Nombre</option>
+                  {marketOf && <option value="cheapest">Más baratas (mercado)</option>}
+                  <optgroup label="De mayor a menor">
+                    <option value="mastery_total">Más dominio acumulado</option>
+                    {equipmentStatFilters.filter(([value]) => value !== 'any').map(([value, label]) => <option key={value} value={`stat:${value}`}>Más {label.toLowerCase()}</option>)}
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+
+            <div className="wf-section" role="group" aria-label="Sumar dominios y ordenar de mayor a menor">
+              <div className="wf-section-head">
+                <span className="wf-section-title">
+                  <WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={14} />
+                  Sumar y ordenar
+                </span>
+                <small className="wf-section-hint">
+                  {sumMasteries.length > 0 ? `${sumMasteries.length} en suma (mayor a menor)` : 'Combina varios dominios'}
+                </small>
+              </div>
+              <div className="wf-chips">
+                {SUM_MASTERY_OPTIONS.map(([key, label, icon]) => {
+                  const on = sumMasteries.includes(key);
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      className="chip icon-chip sum-chip"
+                      aria-pressed={on}
+                      title={on ? `Quitar ${label.toLowerCase()} de la suma` : `Sumar dominio ${label.toLowerCase()} y ordenar de mayor a menor`}
+                      onClick={() => setSumMasteries(old => (on ? old.filter(k => k !== key) : [...old, key]))}
+                    >
+                      <WakfuCharacteristicIcon code={icon} size={15} />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="wf-section" role="group" aria-label="Excluir dominios">
+              <div className="wf-section-head">
+                <span className="wf-section-title">
+                  <WakfuIcon icon="enemy" size={14} />
+                  Sin dominio de
+                </span>
+                {(filters.exclude?.length ?? 0) > 0 && (
+                  <small className="wf-section-hint wf-hint-warn">{filters.exclude?.length} excluidos</small>
+                )}
+              </div>
+              <div className="wf-chips">
+                {excludableMasteries.map(([key, label, icon]) => {
+                  const on = filters.exclude?.includes(key) ?? false;
+                  return (
+                    <button type="button" key={key} className="chip icon-chip exclude-chip" aria-pressed={on}
+                      title={on ? `Volver a mostrar piezas con dominio ${label.toLowerCase()}` : `Ocultar piezas que dan dominio ${label.toLowerCase()}`}
+                      onClick={() => setFilters(old => ({ ...old, exclude: on ? old.exclude?.filter(k => k !== key) : [...old.exclude ?? [], key] }))}>
+                      <WakfuCharacteristicIcon code={icon} size={15} />{label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="wf-section" role="group" aria-label="Rareza">
+              <div className="wf-section-head">
+                <span className="wf-section-title">
+                  <WakfuIcon icon="loot" size={14} />
+                  Rareza
+                </span>
+                {filters.qualities.length > 0 && (
+                  <small className="wf-section-hint">{filters.qualities.length} seleccionadas</small>
+                )}
+              </div>
+              <div className="wf-chips">
+                {qualities.map(q => (
+                  <button type="button" key={q.id} className="chip rarity-chip" aria-pressed={filters.qualities.includes(q.id)}
+                    style={qualityStyle(q.id)} onClick={() => toggleQuality(q.id)}>{q.label}</button>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -593,17 +730,23 @@ export function EquipmentForge({
                       {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={`Precio del mercado, visto ${seenWhen(market.at)}`}> · {kamasText(market.kamas)}</span>; })()}</small>
                   </span>
                   <span className="forge-deltas">
-                    {sumMasteries.length > 0 && (() => {
-                      const total = combinedMasterySum(characteristicsOf(row.id), sumMasteries);
+                    {(sumMasteries.length > 0 || sort === 'mastery_total') && (() => {
+                      const total = sumMasteries.length > 0
+                        ? combinedMasterySum(characteristicsOf(row.id), sumMasteries)
+                        : pieceOffensiveMastery(characteristicsOf(row.id));
                       const wornId = equipped[row.slot];
                       const wornTotal = wornId !== undefined && wornId !== row.id
-                        ? combinedMasterySum(characteristicsOf(wornId), sumMasteries)
+                        ? (sumMasteries.length > 0
+                            ? combinedMasterySum(characteristicsOf(wornId), sumMasteries)
+                            : pieceOffensiveMastery(characteristicsOf(wornId)))
                         : null;
                       const diff = wornTotal !== null ? total - wornTotal : null;
                       return (
                         <span
                           className="sum-badge"
-                          title={`Suma combinada de ${sumMasteries.map(k => SUM_MASTERY_OPTIONS.find(o => o[0] === k)?.[1] ?? k).join(' + ')}`}
+                          title={sumMasteries.length > 0
+                            ? `Suma combinada de ${sumMasteries.map(k => SUM_MASTERY_OPTIONS.find(o => o[0] === k)?.[1] ?? k).join(' + ')}`
+                            : 'Dominio acumulado total de la pieza'}
                         >
                           Σ {fmt(total)}
                           {diff !== null && diff !== 0 ? ` (${diff > 0 ? '+' : ''}${fmt(diff)})` : ''}

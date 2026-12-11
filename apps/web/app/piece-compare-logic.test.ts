@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { characterSheet } from './character-sheet-logic.ts';
-import { combinedMasterySum, comparePieceAgainstCurrent, pieceMasteryTotal } from './piece-compare-logic.ts';
+import { combinedMasterySum, comparePieceAgainstCurrent, pieceMasteryTotal, pieceOffensiveMastery } from './piece-compare-logic.ts';
 
 test('pieceMasteryTotal sums elemental + melee on a helmet (65 + 88 = 153)', () => {
   const sum = pieceMasteryTotal({ mastery_elemental: 65, mastery_melee: 88, hp: 304 });
   assert.deepEqual(sum, { total: 153, parts: ['65 elem.', '88 melé'] });
   assert.equal(pieceMasteryTotal({ mastery_elemental: 65 }), null);
+});
+
+test('pieceOffensiveMastery totals all offensive masteries including random elements', () => {
+  assert.equal(pieceOffensiveMastery({ mastery_elemental: 65, mastery_melee: 88, mastery_critical: 40 }), 193);
+  assert.equal(pieceOffensiveMastery({ random_masteries: [{ elements: 2, value: 90 }], mastery_distance: 60 }), 150);
+  assert.equal(pieceOffensiveMastery(undefined), 0);
 });
 
 test('combinedMasterySum adds melee + elemental + random masteries cleanly (100 + 100 = 200)', () => {
