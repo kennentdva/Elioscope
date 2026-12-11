@@ -2,6 +2,7 @@
 
 import { Ban, Lock, LockOpen, ShoppingBag, TrendingUp } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { usePersistedState } from './persisted-state';
 import { OfferList } from './market-offers';
 import { compareOfferOptions, saveSocketCost, storedScanOffers, storedSocketCost, type ScanOffers } from './market-scan-logic';
 import { EquipmentIcon } from './armory';
@@ -51,7 +52,7 @@ export function UpgradePanel({ items, level, equipped, enchantments, form, budge
 }) {
   const [result, setResult] = useState<{ changes: Upgrade[]; baseline: string; input: UpgradeInput } | null>(null);
   const [searching, setSearching] = useState(false);
-  const [order, setOrder] = useState<'gain' | 'price'>('price');
+  const [order, setOrder] = usePersistedState<'gain' | 'price'>('upgrade.order', 'price');
   const [offers, setOffers] = useState<ScanOffers>({});
   const [socketCost, setSocketCost] = useState<number | null>(null);
   const [shardCost, setShardCost] = useState<number | null>(null);

@@ -8,6 +8,7 @@ import {
   defaultQuestTypes, localizeQuests, normalizeQuests, questKey, questTypeLabels, questView, WIKI_CREDIT, WIKI_SITE, wikiUrl,
   type Quest, type QuestTexts, type QuestType,
 } from './quests-logic';
+import { usePersistedState } from './persisted-state';
 
 const API = `${WIKI_SITE}/api.php`;
 const FIELDS = '_pageName=page,questGroup,name,level,xp,kamas,rewards,type';
@@ -72,9 +73,9 @@ function openOutside(url: string) {
 /** Guía › Misiones de Wakfu: the quests of the player's level band, by questline. */
 export function QuestGuide({ level, characterId }: { level: number; characterId?: string }) {
   const { quests, failed } = useQuests();
-  const [query, setQuery] = useState('');
-  const [types, setTypes] = useState<QuestType[]>(defaultQuestTypes);
-  const [showDone, setShowDone] = useState(false);
+  const [query, setQuery] = usePersistedState('quests.query', '');
+  const [types, setTypes] = usePersistedState<QuestType[]>('quests.types', defaultQuestTypes);
+  const [showDone, setShowDone] = usePersistedState('quests.showDone', false);
   const [done, setDone] = useState<Set<string>>(new Set());
   useEffect(() => {
     try { setDone(new Set(JSON.parse(localStorage.getItem(doneKey(characterId)) ?? '[]') as string[])); } catch { setDone(new Set()); }

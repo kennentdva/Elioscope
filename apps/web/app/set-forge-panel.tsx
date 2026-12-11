@@ -97,7 +97,7 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
-export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onInventory, owner, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
+export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onSetPrice, onInventory, owner, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
   buildId: string;
   index: CatalogIndex | null;
   level: number;
@@ -118,6 +118,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   onEquipSet: (equipped: Record<number, number>, restore?: Record<number, PieceEnchantment>) => Promise<void>;
   inventory: Record<number, number>;
   prices: Map<number, number>;
+  onSetPrice?: (itemId: number, kamas: number | null) => void;
   /** Pieces read from the game: counted as owned. */
   onInventory: (ids: number[], where: 'character' | 'bank') => void;
   /** Active character (bag or shared bank for read pieces). */
@@ -244,6 +245,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
       localStorage.setItem(pricesKey, JSON.stringify(next));
       return next;
     });
+    onSetPrice?.(id, kamas);
   }
   const current = Object.keys(equipped).length
     ? setSheet([

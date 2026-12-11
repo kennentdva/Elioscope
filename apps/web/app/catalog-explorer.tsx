@@ -7,6 +7,7 @@ import { WakfuCharacteristicIcon } from './wakfu-icons';
 import { loadCatalogIndex, slotNames, type Catalog, type CatalogIndex, type IndexItem } from './builder-data';
 import { seenWhen, type MarketInfo } from './market-scan-logic';
 import { currency, fmt, formatCount } from './builder-logic';
+import { usePersistedState } from './persisted-state';
 
 const rarityLabel: Record<IndexItem['rarity'], string> = {
   ordinary: 'Estándar',
@@ -21,9 +22,13 @@ export function CatalogExplorer({
   onRemove,
   onExportCatalog,
   marketOf,
+  manualPrices,
+  onSetPrice,
 }: {
   /** Price seen on the market scan: shown, and offered as the price to verify. */
   marketOf?: (id: number) => MarketInfo | undefined;
+  manualPrices?: Record<number, number>;
+  onSetPrice?: (itemId: number, kamas: number | null) => void;
   workspaceLevel: number;
   activeCatalog: Catalog | null;
   onPromote: (version: string, item: IndexItem, kamas: number | null) => void;
@@ -32,10 +37,10 @@ export function CatalogExplorer({
 }) {
   const [index, setIndex] = useState<CatalogIndex | null>(null);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
-  const [slot, setSlot] = useState(0);
-  const [rarity, setRarity] = useState<'all' | IndexItem['rarity']>('all');
-  const [maxLevel, setMaxLevel] = useState<number | null>(null);
+  const [query, setQuery] = usePersistedState('catalog.query', '');
+  const [slot, setSlot] = usePersistedState('catalog.slot', 0);
+  const [rarity, setRarity] = usePersistedState<'all' | IndexItem['rarity']>('catalog.rarity', 'all');
+  const [maxLevel, setMaxLevel] = usePersistedState<number | null>('catalog.maxLevel', null, (v): v is number | null => v === null || typeof v === 'number');
   const [prices, setPrices] = useState<Record<number, string>>({});
 
   useEffect(() => {
@@ -152,10 +157,17 @@ export function CatalogExplorer({
         <div className="item-list">
           {matches.slice(0, 60).map(item => {
             const added = promotedMap.has(item.item_id);
-            const savedPrice = promotedMap.get(item.item_id) ?? null;
+            const savedPrice = manualPrices?.[item.item_id] ?? promotedMap.get(item.item_id) ?? null;
             const market = marketOf?.(item.item_id);
-            const fromMarket = prices[item.item_id] === undefined && !savedPrice && market !== undefined;
+            const fromMarket = prices[item.item_id] === undefined && !savedPrice && market !== undefined && market.at > 0;
             const draftPrice = prices[item.item_id] ?? (savedPrice ? String(savedPrice) : market ? String(market.kamas) : '');
+            const commitDraftPrice = (rawText: string) => {
+              if (!onSetPrice) return;
+              const trimmed = rawText.trim();
+              const parsed = trimmed ? Number(trimmed) : null;
+              const kamas = parsed !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+              if (kamas !== savedPrice) onSetPrice(item.item_id, kamas);
+            };
             const minRes = Math.min(...item.stats.resistance);
             const slotsLabel = item.slot_ids.map(id => slotNames[id] ?? `Ranura ${id}`).join(' / ');
             return (
@@ -192,6 +204,13 @@ export function CatalogExplorer({
                       aria-label={`Precio en kamas para ${item.name}`}
                       value={draftPrice}
                       onChange={event => setPrices(prev => ({ ...prev, [item.item_id]: event.target.value }))}
+                      onBlur={event => commitDraftPrice(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          commitDraftPrice(event.currentTarget.value);
+                        }
+                      }}
                     />
                     {fromMarket && <small className="muted">del mercado</small>}
                   </label>

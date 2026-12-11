@@ -50,6 +50,7 @@ import { FarmSessionCard, type HarvestCraft } from './farm-session';
 import { MobBuddy } from './wakfu-skin';
 import { spellTurnMatrix } from './combat-history-logic';
 import { buildTurnSeries, interpretFight } from './combat-insights-logic';
+import { usePersistedState } from './persisted-state';
 
 const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
@@ -109,9 +110,9 @@ export function CombatAnalyzer({
   onOpenRecipes?: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
-  const [monsterQuery, setMonsterQuery] = useState('');
-  const [metric, setMetric] = useState<MeterMetric>('damage');
-  const [sideFilter, setSideFilter] = useState<'allies' | 'enemies' | 'all'>('allies');
+  const [monsterQuery, setMonsterQuery] = usePersistedState('combat.query', '');
+  const [metric, setMetric] = usePersistedState<MeterMetric>('combat.metric', 'damage');
+  const [sideFilter, setSideFilter] = usePersistedState<'allies' | 'enemies' | 'all'>('combat.side', 'allies');
   const [expandedFighter, setExpandedFighter] = useState<string | null>(null);
   const [fighterTab, setFighterTab] = useState<FighterDetailTab>('spells');
   const [shareStatus, setShareStatus] = useState('');

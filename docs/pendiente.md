@@ -29,7 +29,22 @@ Anotado el 2026-12-09, antes de una mudanza. Lo hecho hasta aquí está en `CHAN
 
 ## 3. Revisión antes de publicar (hecho)
 - Pasada completa de seguridad y rendimiento aplicada (`links.rs`, `icons.rs`, `game_assets.rs`, `overlay_server.rs`, `wakfu_theme.rs`, `combat/mod.rs`, `market-scan.ps1`, `quests-logic.ts`, `003_market_prices.sql`, `builder-logic.ts`, `builder.tsx`, `catalog-explorer.tsx`, `upgrade-logic.ts`, `job-window-logic.ts`).
-- Pendiente solo decisión del dueño sobre `003_market_prices.sql` (Edge Function con límite por IP antes de activar `MARKET_SHARING_READY = true`) y cuándo hacer commit/etiqueta `v0.1.19`.
+- `v0.1.20` publicada en GitHub Releases (instalada en el PC del dueño) y **Elioscope Web** publicada en GitHub Pages (`https://kennentdva.github.io/Elioscope/`, sin Diario, sin Libro, sin logs ni OCR).
+
+## 3b. Siguiente paso acordado: Cuenta sencilla y sincronización en la nube (Elioscope Web)
+- **Objetivo:** que cualquier jugador de `https://kennentdva.github.io/Elioscope/` pueda crear una cuenta sencilla **opcional** (sin obligar a registrarse para usar la web) para no perder sus builds, personajes y oficios al cambiar de navegador o de PC.
+- **Diseño acordado ($0/mes con Supabase):**
+  1. **Autenticación sencilla (Supabase Auth):** correo + contraseña (o enlace mágico) — opcionalmente añadir Discord después.
+  2. **Tabla `user_workspaces`** (nueva migración `supabase/migrations/004_user_workspaces.sql`):
+     - `user_id uuid primary key references auth.users(id) on delete cascade`
+     - `workspace jsonb not null` (límite de tamaño razonable, validado con `normalizeWorkspace`)
+     - `updated_at timestamptz not null default now()`
+     - **RLS estricto:** `auth.uid() = user_id` para `select`, `insert`, `update`, `delete` (cada jugador solo accede a sus propios datos).
+  3. **UX local-first en la web:**
+     - Botón discreto «Cuenta / Nube» en la barra superior (modal pequeño: Iniciar sesión / Crear cuenta / Cerrar sesión).
+     - Al iniciar sesión: sincroniza el espacio de trabajo local con la nube (si hay datos en ambos lados, pregunta si cargar la nube o subir lo local, nunca borra sin aviso) y guarda automáticamente los cambios con debounce.
+     - Si no inicia sesión, sigue funcionando 100 % local en IndexedDB + Exportar/Importar respaldo JSON.
+  4. **Pruebas:** lógica pura en `cloud-sync-logic.ts` + `cloud-sync-logic.test.ts` (conflictos local vs nube, validación de payload, sin llamadas reales a Supabase en tests).
 
 ## 4. Más adelante
 - «Archiemblema – Patkilla el Caballero»: los nombres en dos líneas del Mercadillo no se reconocen.

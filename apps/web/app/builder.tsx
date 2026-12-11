@@ -18,6 +18,7 @@ import {
   Footprints,
   Hammer,
   Lightbulb,
+  Maximize2,
   Minimize2,
   Palette as PaletteIcon,
   Lock,
@@ -127,6 +128,8 @@ import { GuidePanel } from './guide-panel';
 import { MobParade, SkinControls, useGameTheme, useMobsEnabled } from './wakfu-skin';
 import { CharacterSwitcher, CharactersManager } from './characters-panel';
 import { LaunchSettings } from './launch-settings';
+import { CloudAccount } from './cloud-account';
+import { usePersistedState } from './persisted-state';
 import { activeCharacter, fightCharacter, whoHas, addCharacter, bankKey, editCharacter, scopedInventory, storeStock, removeCharacter, suggestCharacterNames, switchCharacter, type CharacterDraft } from './characters-logic';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
@@ -189,7 +192,7 @@ function downloadJson(filename: string, payload: unknown) {
 }
 
 export default function Builder() {
-  const [tab, setTab] = useState<Tab>('combat');
+  const [tab, setTab] = usePersistedState<Tab>('nav.tab', 'combat');
   // Desktop: the window is an orb that opens a radial menu and a panel.
   const [shellMode, setShellMode] = useState<ShellMode>('panel');
   const [orbQuickRestart, setOrbQuickRestart] = useState(false);
@@ -216,7 +219,7 @@ export default function Builder() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState(0);
-  const [forgeView, setForgeView] = useState<ForgeView>('gear');
+  const [forgeView, setForgeView] = usePersistedState<ForgeView>('nav.forgeView', 'gear');
   // Like Wakfu, the Constructor opens on the list of builds; a build opens when the player picks it.
   const [buildOpen, setBuildOpen] = useState(false);
   // Reader mode on/off, for the Guía's hint (the switches announce every change).
@@ -343,6 +346,31 @@ export default function Builder() {
   const shellTheme = gameTheme.chosen ? 'panel' : palette;
   const shellStyle = gameTheme.chosen ? (gameTheme.vars as CSSProperties) : undefined;
   const [desktop, setDesktop] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  async function toggleFullscreen() {
+    if (desktop) {
+      const bridge = getTauriBridge();
+      if (!bridge) return;
+      try {
+        const next = await bridge.core.invoke<boolean>('shell_toggle_fullscreen');
+        setIsFullscreen(Boolean(next));
+      } catch {
+        /* ignore if window cannot toggle fullscreen */
+      }
+      return;
+    }
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      /* browser blocked fullscreen */
+    }
+  }
   const [pinnedOnTop, setPinnedOnTop] = useState(false);
   const [nativeCombat, setNativeCombat] = useState<NativeCombatState | null>(null);
   const [updateStatus, setUpdateStatus] = useState<{
@@ -750,10 +778,12 @@ export default function Builder() {
     window.addEventListener('elioscope:market-prices', bump);
     return () => window.removeEventListener('elioscope:market-prices', bump);
   }, []);
-  const forgePrices = useMemo(() => knownPrices(workspace.records, workspace.catalog, storedAveragePrices(), storedScanPrices()),
-    [workspace.records, workspace.catalog, readItems, scanVersion]);
+  const forgePrices = useMemo(
+    () => mergePrices(knownPrices(workspace.records, workspace.catalog, storedAveragePrices(), storedScanPrices()), workspace.craftPrices),
+    [workspace.records, workspace.catalog, workspace.craftPrices, readItems, scanVersion],
+  );
   // The scan's prices and offers per piece, for Equipo, the piece sheet and the Catálogo.
-  // scanVersion re-reads them when a scan saves a page.
+  // scanVersion re-reads them when a scan saves a page; falls back to manual prices (craftPrices / catalog).
   // Prices are per server: the active character's, as players of that server see them.
   const activeServer = normalizeServer(workspace.characters?.find(character => character.id === workspace.activeCharacterId)?.server);
   const [communityPrices, setCommunityPrices] = useState<Record<number, CommunityPrice>>({});
@@ -767,8 +797,20 @@ export default function Builder() {
   }, [activeServer]);
   const marketOf = useMemo(() => {
     const prices = storedScanPrices(), offers = storedScanOffers();
-    return (id: number) => pickMarket(marketInfoOf(id, prices, offers), communityPrices[id]);
-  }, [scanVersion, communityPrices]);
+    const manual = workspace.craftPrices ?? {};
+    const catalogPrices = new Map<number, number>();
+    for (const c of workspace.catalog?.candidates ?? []) {
+      if (typeof c.option.kamas === 'number' && c.option.kamas > 0 && !catalogPrices.has(c.item_id)) {
+        catalogPrices.set(c.item_id, c.option.kamas);
+      }
+    }
+    return (id: number) => {
+      const fromMarket = pickMarket(marketInfoOf(id, prices, offers), communityPrices[id]);
+      if (fromMarket) return fromMarket;
+      const custom = manual[id] ?? catalogPrices.get(id);
+      return custom && custom > 0 ? { kamas: custom, at: 0, offers: [] } : undefined;
+    };
+  }, [scanVersion, communityPrices, workspace.craftPrices, workspace.catalog]);
   // Where build pieces come from: this character's jobs and stock, the Diario, prices and who holds what.
   const originContext = useMemo(() => ({
     jobLevels: workspace.jobLevels ?? {},
@@ -1135,9 +1177,33 @@ export default function Builder() {
       setMessage(errorText(error));
     }
   }
+  async function setManualItemPrice(itemId: number, kamas: number | null) {
+    const clean = kamas !== null && Number.isSafeInteger(kamas) && kamas > 0 ? kamas : null;
+    await persist(value => {
+      const craftPrices = { ...(value.craftPrices ?? {}) };
+      if (clean === null) delete craftPrices[itemId];
+      else craftPrices[itemId] = clean;
+      const catalog = value.catalog
+        ? {
+            ...value.catalog,
+            candidates: value.catalog.candidates.map(c =>
+              c.item_id === itemId ? { ...c, option: { ...c.option, kamas: clean } } : c,
+            ),
+          }
+        : value.catalog;
+      return { ...value, craftPrices, catalog };
+    }, true);
+    setMessage(clean ? `Precio guardado para ${name(itemId)}: ${currency(clean)}.` : `Precio manual borrado para ${name(itemId)}.`);
+  }
+
   async function promoteExplorerItem(version: string, item: IndexItem, kamas: number | null) {
     try {
-      await updateAsync(value => ({ ...value, catalog: promoteIndexItemToCatalog(value.catalog, version, item, kamas) }));
+      await updateAsync(value => {
+        const craftPrices = { ...(value.craftPrices ?? {}) };
+        if (kamas !== null && kamas > 0) craftPrices[item.item_id] = kamas;
+        else delete craftPrices[item.item_id];
+        return { ...value, craftPrices, catalog: promoteIndexItemToCatalog(value.catalog, version, item, kamas) };
+      });
       setMessage(`${item.name} añadida al catálogo activo${kamas ? ` (${currency(kamas)})` : ' (sin precio)'}.`);
     } catch (error) {
       setMessage(`Cambios sin guardar. ${errorText(error)}`);
@@ -1644,6 +1710,24 @@ export default function Builder() {
               {Object.entries(palettes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
+          <CloudAccount
+            workspace={workspace}
+            ready={ready}
+            onReplaceWorkspace={async next => {
+              await persist(() => next, true);
+            }}
+            onStatus={setMessage}
+          />
+          <button
+            type="button"
+            className="icon-button"
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            onClick={() => void toggleFullscreen()}
+          >
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
           {desktop && (
             <>
               <ReaderToggle compact />
@@ -1940,7 +2024,9 @@ export default function Builder() {
                 />
               }
               sheetFor={sheetForEquipment} slotRows={position => listSetEquipment(workspace.catalog, equipmentIndex, workspace.level, position, '')} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
-              onEquip={equipPiece} onUnequip={position => setEquipped(position)} itemTools={item => {
+              onEquip={equipPiece} onUnequip={position => setEquipped(position)}
+              manualPrices={workspace.craftPrices} onSetPrice={setManualItemPrice}
+              itemTools={item => {
                 const id = item.id;
                 const position = item.slot;
                 const pinned = workspace.pins[position] === id;
@@ -2012,7 +2098,7 @@ export default function Builder() {
               }
               return { ...value, equipped: next, enchantments: nextEnchantments, history: nextHistory };
             })}
-            inventory={workspace.inventory} prices={forgePrices}
+            inventory={workspace.inventory} prices={forgePrices} onSetPrice={setManualItemPrice}
             onSendMissing={sendMissingToProfessions}
             identity={{ job: workspace.job, roles: workspace.roles }} onProposals={setForgedSets}
             onIdentity={setBuildIdentity}
@@ -2212,6 +2298,8 @@ export default function Builder() {
             onRemove={removeExplorerItem}
             onExportCatalog={exportCatalog}
             marketOf={marketOf}
+            manualPrices={workspace.craftPrices}
+            onSetPrice={setManualItemPrice}
           />
         )}
 

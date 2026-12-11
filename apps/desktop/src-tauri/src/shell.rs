@@ -93,6 +93,10 @@ fn default_orb(window: &WebviewWindow) -> Option<(i32, i32)> {
 /// Resize the window for `mode` keeping the orb where it is, inside the screen.
 pub fn apply(app: &AppHandle, mode: &str, on_top: bool) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("No está la ventana principal.")?;
+    if mode != "panel" {
+        let _ = window.set_fullscreen(false);
+        let _ = window.unmaximize();
+    }
     let state = app.state::<ShellState>();
     let previous = state.mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     let mut saved = state.saved.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
@@ -245,6 +249,15 @@ pub fn shell_mode(app: AppHandle, mode: String, on_top: bool) -> Result<String, 
 #[tauri::command]
 pub fn shell_get_mode(app: AppHandle) -> String {
     app.state::<ShellState>().mode.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+#[tauri::command]
+pub fn shell_toggle_fullscreen(app: AppHandle) -> Result<bool, String> {
+    let window = app.get_webview_window("main").ok_or("No está la ventana principal.")?;
+    let active = window.is_fullscreen().unwrap_or(false);
+    let next = !active;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
 }
 
 /// The orb only floats over Wakfu (or Elioscope itself). Over other programs it hides, and it

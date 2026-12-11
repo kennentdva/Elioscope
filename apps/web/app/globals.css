@@ -2626,6 +2626,78 @@ button.jw-slot { cursor: pointer; }
 .web-legal-footer strong { color: var(--text); }
 .web-legal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
+/* Optional cloud account button & modal */
+:fullscreen .app-shell, :fullscreen .shell, :fullscreen main { max-width: 100% !important; }
+.sum-chip[aria-pressed='true'] { border-color: var(--gold, #e8c46a); background: color-mix(in srgb, var(--gold, #e8c46a) 16%, transparent); color: var(--gold, #e8c46a); }
+.sheet-price-edit {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--deep);
+  font-size: .74rem; color: var(--muted);
+}
+.sheet-price-edit input {
+  width: 118px; height: 26px; padding: 0 7px; border-radius: 5px;
+  border: 1px solid var(--line); background: var(--raised); color: var(--text);
+  font-family: var(--mono); font-size: .76rem; text-align: right;
+}
+.sheet-price-edit input:focus { outline: none; border-color: var(--wakfu); }
+.sum-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--gold, #e8c46a) 18%, var(--deep));
+  border: 1px solid color-mix(in srgb, var(--gold, #e8c46a) 55%, transparent);
+  color: #f4d88c; font: 700 .71rem var(--mono, monospace); white-space: nowrap;
+}
+.cloud-btn { display: inline-flex; align-items: center; gap: 5px; max-width: 150px; }
+.cloud-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-btn.cloud-on { color: var(--wakfu); border-color: color-mix(in srgb, var(--wakfu) 45%, var(--line)); }
+.cloud-btn.cloud-warn { color: #f2ad4e; border-color: rgba(242, 173, 78, .55); }
+.cloud-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(6, 10, 14, .72);
+  display: grid; place-items: center; padding: 16px;
+}
+.cloud-modal {
+  width: min(440px, 100%);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
+  overflow: hidden;
+  animation: elio-fade-slide 160ms cubic-bezier(.2, .8, .2, 1);
+}
+.cloud-modal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--deep);
+}
+.cloud-modal-head h2 {
+  margin: 0; display: inline-flex; align-items: center; gap: 7px;
+  font-size: .95rem; font-weight: 700; color: var(--text);
+}
+.cloud-body { display: grid; gap: 10px; padding: 14px; }
+.cloud-tabs {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px;
+  padding: 3px; border-radius: 7px; background: var(--deep); border: 1px solid var(--line);
+}
+.cloud-tabs button {
+  padding: 5px 10px; border: 0; border-radius: 5px; background: transparent;
+  color: var(--muted); font-size: .78rem; font-weight: 600; cursor: pointer;
+}
+.cloud-tabs button[aria-selected='true'] { background: var(--raised); color: var(--wakfu); }
+.cloud-note { margin: 0; font-size: .82rem; line-height: 1.45; color: var(--text); }
+.cloud-hint { margin: 0; font-size: .75rem; line-height: 1.45; color: var(--muted); }
+.cloud-error { margin: 0; padding: 7px 9px; border-radius: 6px; background: rgba(240, 117, 101, .14); border: 1px solid rgba(240, 117, 101, .4); color: #ffb0a6; font-size: .76rem; }
+.cloud-ok { margin: 0; padding: 7px 9px; border-radius: 6px; background: rgba(127, 209, 139, .14); border: 1px solid rgba(127, 209, 139, .4); color: #8ef0a4; font-size: .76rem; }
+.cloud-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.cloud-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cloud-box {
+  padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--deep);
+  display: grid; gap: 6px; align-content: space-between;
+}
+.cloud-box strong { font-size: .82rem; }
+.cloud-box small { font-size: .72rem; color: var(--muted); line-height: 1.35; }
+@media (max-width: 520px) { .cloud-compare { grid-template-columns: minmax(0, 1fr); } }
+
 /* Motion: mount-only subtle animations (opacity, transform, color), respecting reduced motion. */
 @keyframes elio-fade-slide {
   from { opacity: 0; transform: translateY(4px); }

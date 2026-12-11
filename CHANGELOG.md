@@ -2,6 +2,13 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.21
+
+- **Cuenta sencilla opcional y sincronización en la nube:** botón *Cuenta* en la barra superior para crear cuenta o iniciar sesión (Supabase Auth + `user_workspaces` con RLS estricto), con auto-guardado y resolución segura de conflictos si hay datos en el navegador y en la nube.
+- **Suma combinada de dominios y comparativa automática en Equipo:** nuevos chips *«Sumar y ordenar»* (ej. Elemental + Melé = 200 de mayor a menor con chapa `Σ`), y veredicto automático *«¿Vale la pena?»* con deltas de dominio combinado, PA/PM/Alcance/PW, resistencia mínima y EHP al inspeccionar cualquier pieza.
+- **Botón de Pantalla completa:** disponible tanto en navegador como en escritorio (sale automáticamente al recoger en el orbe).
+- **Filtros y precios manuales persistentes en toda la app:** los filtros, búsquedas y la pestaña activa ya no se pierden al cambiar de módulo ni al cerrar; los precios escritos a mano en Equipo, Catálogo o Armador se guardan y se comparten al instante en toda la aplicación.
+
 ## 0.1.20
 
 - **Combate más compacto, gráfico por turno e interpretación automática:** nuevo layout minimalista en 2 columnas (luchadores a la izquierda, objetivos golpeados y botín a la derecha), gráfico de daño por turno (directo vs indirecto con línea de media y turno pico) y lectura táctica automática (turno pico, hechizo clave, críticos, daño indirecto y cruce contra la debilidad de la tarjeta enemiga).

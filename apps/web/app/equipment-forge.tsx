@@ -6,6 +6,14 @@ import { EquipmentIcon, RunningJalato } from './armory';
 import { slotNames, type Characteristics, type Stats } from './builder-data';
 import { signedAmount, type CharacterSheet } from './character-sheet-logic';
 import { isRareQuality, keyLosses, rarePieceCheck, summarizeSheet, type RareCheck } from './rare-piece-logic';
+import {
+  combinedMasterySum,
+  comparePieceAgainstCurrent,
+  SUM_MASTERY_OPTIONS,
+  type PieceComparison,
+  type SumMasteryKey,
+} from './piece-compare-logic';
+import { usePersistedState } from './persisted-state';
 import { CharacterSheetView } from './character-sheet';
 import {
   equipmentStatFilters, equipWith, equipmentTypeGroups, excludableMasteries, filterSetEquipment, fmt, sortByStat, noEquipmentFilters,
@@ -60,6 +68,45 @@ const verdictText: Record<RareCheck['verdict'], string> = {
   trade: 'Decide si te compensa el cambio.',
   better: 'Te compensa: no pierdes nada.',
 };
+
+function PieceVerdict({ comp, replacedName }: { comp: PieceComparison; replacedName?: string }) {
+  const rows: [keyof PieceComparison['diff'], string, string, string?][] = [
+    ['mastery', comp.masteryLabel, 'DMG_IN_PERCENT'],
+    ['ap', 'PA', 'AP'],
+    ['mp', 'PM', 'MP'],
+    ['range', 'alcance', 'RANGE'],
+    ['wp', 'PW', 'WP'],
+    ['critical', '% crítico', 'FEROCITY', '%'],
+    ['minResPct', 'res. mín.', 'RES_IN_PERCENT', '%'],
+    ['ehp', 'EHP', 'HP'],
+  ];
+  const parts = rows
+    .filter(([key]) => comp.diff[key] !== 0)
+    .map(([key, label, icon, unit]) => ({
+      key,
+      icon,
+      text: `${signedAmount(comp.diff[key], fmt)}${unit ?? ''} ${label}`,
+      sign: Math.sign(comp.diff[key]),
+    }));
+  return (
+    <div className="rare-verdict piece-verdict" data-verdict={comp.verdict} role="note">
+      <p>
+        <strong>{comp.headline}</strong>
+        {replacedName ? <> frente a <b>{replacedName}</b></> : ' para esta ranura'}
+      </p>
+      {parts.length > 0 && (
+        <p className="rare-diff">
+          {parts.map(part => (
+            <span key={part.key} className="delta" data-sign={part.sign}>
+              <WakfuCharacteristicIcon code={part.icon} size={13} /> {part.text}
+            </span>
+          ))}
+        </p>
+      )}
+      <p className="rare-say">{comp.reason}</p>
+    </div>
+  );
+}
 
 /** Relic or epic against the best ordinary piece of its slot (only one of each per build). */
 function RareVerdict({ check, quality, name, slot }: { check: RareCheck; quality?: number; name: (id: number) => string; slot: number }) {
@@ -158,10 +205,14 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, wantedSockets,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, wantedSockets, manualPrices, onSetPrice,
 }: {
   /** Market price and offers of a piece (scan, later also the community). */
   marketOf?: (id: number) => MarketInfo | undefined;
+  /** Hand-entered prices saved in the workspace. */
+  manualPrices?: Record<number, number>;
+  /** Persist a manual price for any piece across Equipo, Armador, Catálogo and Oficios. */
+  onSetPrice?: (itemId: number, kamas: number | null) => void;
   /** Socket colours of the piece worn in a slot, to rank offers by the sockets you need. */
   wantedSockets?: (slot: number) => number[];
   /** Shown under a worn piece's stats: the elements of its «de N elementos» stats. */
@@ -209,28 +260,37 @@ export function EquipmentForge({
   /** Sends one piece to Oficios to plan its craft. */
   onCraft?: (itemId: number) => void;
 }) {
-  const [filters, setFilters] = useState<EquipmentFilters>(noEquipmentFilters);
-  const [showFilters, setShowFilters] = useState(false);
-  const [ownedOnly, setOwnedOnly] = useState(false);
-  const [sort, setSort] = useState<string>('level');
+  const [filters, setFilters] = usePersistedState<EquipmentFilters>('eq.filters', noEquipmentFilters);
+  const [showFilters, setShowFilters] = usePersistedState('eq.showFilters', false);
+  const [ownedOnly, setOwnedOnly] = usePersistedState('eq.ownedOnly', false);
+  const [sort, setSort] = usePersistedState<string>('eq.sort', 'level');
+  const [sumMasteries, setSumMasteries] = usePersistedState<SumMasteryKey[]>('eq.sumMasteries', []);
   const [limits, setLimits] = useState({ rows, count: 40 });
   const [inspected, setInspected] = useState<{ id: number; slot: number } | null>(null);
   const [hovered, setHovered] = useState<{ id: number; slot: number } | null>(null);
+  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
   const filtered = useMemo(() => {
     const source = ownedOnly ? rows.filter(row => (inventory[row.id] ?? 0) > 0) : rows;
     const next = filterSetEquipment(source, filters);
+    if (sumMasteries.length > 0) {
+      next.sort((a, b) =>
+        combinedMasterySum(characteristicsOf(b.id), sumMasteries) - combinedMasterySum(characteristicsOf(a.id), sumMasteries)
+        || b.level - a.level,
+      );
+      return next;
+    }
     if (sort === 'name') next.sort((a, b) => a.name.localeCompare(b.name, 'es') || b.level - a.level);
     if (sort === 'highest') next.sort((a, b) => b.level - a.level);
     if (sort.startsWith('stat:')) return sortByStat(next, sort.slice(5) as EquipmentFilters['stat']);
     // Cheapest known first; pieces with no market price go last, by level.
     if (sort === 'cheapest') next.sort((a, b) => (marketOf?.(a.id)?.kamas ?? Infinity) - (marketOf?.(b.id)?.kamas ?? Infinity) || b.level - a.level);
     return next;
-  }, [rows, filters, inventory, sort, ownedOnly, marketOf]);
+  }, [rows, filters, inventory, sort, ownedOnly, marketOf, sumMasteries, characteristicsOf]);
   const limit = limits.rows === rows ? limits.count : 40;
   const activeFilters = Number(filters.minLevel !== null) + Number(filters.maxLevel !== null)
-    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly) + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level');
+    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly) + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level') + Number(sumMasteries.length > 0);
   const typeOptions = useMemo(() => equipmentTypeGroups(equipmentTypes ?? {}, new Set(rows.flatMap(row => row.equipmentTypeId === undefined ? [] : [row.equipmentTypeId]))), [equipmentTypes, rows]);
-  const [typeKey, setTypeKey] = useState('');
+  const [typeKey, setTypeKey] = usePersistedState('eq.typeKey', '');
   const find = (target: { id: number; slot: number } | null) => target
     ? rows.find(row => row.id === target.id && row.slot === target.slot) : undefined;
   // Keep the inspected piece open while moving the pointer to its actions.
@@ -256,13 +316,27 @@ export function EquipmentForge({
   // What equipping the shown piece takes away, and whether a relic/epic beats the best ordinary piece.
   const advice = useMemo(() => {
     if (!shownRow || view !== 'gear') return null;
+    const previewOf = preview(shownRow.slot, shownRow.id);
+    const nextSheet = equipped[shownRow.slot] === shownRow.id
+      ? null
+      : sheetFor(equipWith(equipped, shownRow.slot, shownRow.id, previewOf.conflicts));
     const withPiece = (id: number) => summarizeSheet(sheetFor(equipWith(equipped, shownRow.slot, id, preview(shownRow.slot, id).conflicts)));
-    const losses = equipped[shownRow.slot] === shownRow.id ? [] : keyLosses(summarizeSheet(sheet), withPiece(shownRow.id));
+    const losses = nextSheet ? keyLosses(summarizeSheet(sheet), summarizeSheet(nextSheet)) : [];
+    const wornId = equipped[shownRow.slot];
+    const comparison = nextSheet
+      ? comparePieceAgainstCurrent(
+          sheet,
+          nextSheet,
+          characteristicsOf(shownRow.id),
+          wornId !== undefined ? characteristicsOf(wornId) : undefined,
+          sumMasteries,
+        )
+      : null;
     // Only relics and epics need the whole slot compared.
     const rare = slotRows && isRareQuality(shownRow.quality)
       ? rarePieceCheck(shownRow, slotRows(shownRow.slot), level, withPiece) : null;
-    return { losses, rare };
-  }, [shownRow, view, equipped, sheet, level, slotRows, sheetFor, preview]);
+    return { losses, rare, comparison };
+  }, [shownRow, view, equipped, sheet, level, slotRows, sheetFor, preview, characteristicsOf, sumMasteries]);
   const emptyDetail = view === 'gear' && !shownRow && (
     <aside className="sheet-item workbench-inspector inspector-empty" aria-label="Detalle de la pieza">
       <p><strong>{slot ? slotNames[slot] : 'Ficha de la pieza'}</strong></p>
@@ -280,6 +354,42 @@ export function EquipmentForge({
             <CharacteristicList value={characteristicsOf(shownRow.id)} />
             {equipped[shownRow.slot] === shownRow.id && wornExtras?.(shownRow.slot, shownRow.id)}
             {marketOf && <MarketBlock info={marketOf(shownRow.id)} wanted={wantedSockets?.(shownRow.slot) ?? []} />}
+            {onSetPrice && (() => {
+              const saved = manualPrices?.[shownRow.id];
+              const value = priceDrafts[shownRow.id] ?? (saved ? String(saved) : '');
+              const commit = (rawText: string) => {
+                const trimmed = rawText.trim();
+                const parsed = trimmed ? Number(trimmed) : null;
+                const kamas = parsed !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+                if (kamas !== (saved ?? null)) onSetPrice(shownRow.id, kamas);
+                setPriceDrafts(prev => {
+                  const next = { ...prev };
+                  delete next[shownRow.id];
+                  return next;
+                });
+              };
+              return (
+                <label className="sheet-price-edit">
+                  <span>Precio manual (K)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    placeholder="Escribir precio…"
+                    aria-label={`Precio manual en kamas para ${shownRow.name}`}
+                    value={value}
+                    onChange={e => setPriceDrafts(prev => ({ ...prev, [shownRow.id]: e.target.value }))}
+                    onBlur={e => commit(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commit(e.currentTarget.value);
+                      }
+                    }}
+                  />
+                </label>
+              );
+            })()}
             <p className="sheet-replace">
               {detailPreview.replaced ? <>Sustituye a <b>{name(detailPreview.replaced)}</b></> : equipped[shownRow.slot] === shownRow.id ? 'Equipada ahora' : 'Ranura vacía'}
             </p>
@@ -288,6 +398,7 @@ export function EquipmentForge({
                 .map(c => `${name(c.item_id)} (${slotNames[c.slot]})`).join(', ')}: en Wakfu no pueden ir juntas.</p>
             )}
             {advice && advice.losses.length > 0 && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Con esta pieza pierdes {advice.losses.join(' y ')}.</p>}
+            {advice?.comparison && <PieceVerdict comp={advice.comparison} replacedName={detailPreview.replaced ? name(detailPreview.replaced) : undefined} />}
             {advice?.rare && <RareVerdict check={advice.rare} quality={shownRow.quality} name={name} slot={shownRow.slot} />}
             {detailPreview.reason === 'level' && <p className="sheet-warning" role="note"><AlertTriangle size={14} /> Supera el nivel {level} del conjunto.</p>}
             {detailPreview.reason === 'unverified' && <p className="sheet-note">El total con esta pieza queda pendiente: revisa sus datos en el catálogo.</p>}
@@ -413,6 +524,25 @@ export function EquipmentForge({
                 </optgroup>
               </select>
             </div>
+            <div className="filter-row" role="group" aria-label="Sumar dominios y ordenar de mayor a menor">
+              <span className="filter-label">Sumar y ordenar</span>
+              {SUM_MASTERY_OPTIONS.map(([key, label, icon]) => {
+                const on = sumMasteries.includes(key);
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    className="chip icon-chip sum-chip"
+                    aria-pressed={on}
+                    title={on ? `Quitar ${label.toLowerCase()} de la suma` : `Sumar dominio ${label.toLowerCase()} y ordenar de mayor a menor`}
+                    onClick={() => setSumMasteries(old => (on ? old.filter(k => k !== key) : [...old, key]))}
+                  >
+                    <WakfuCharacteristicIcon code={icon} size={15} />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
             <div className="filter-row" role="group" aria-label="Excluir dominios">
               <span className="filter-label">Sin dominio de</span>
               {excludableMasteries.map(([key, label, icon]) => {
@@ -429,7 +559,7 @@ export function EquipmentForge({
                   style={qualityStyle(q.id)} onClick={() => toggleQuality(q.id)}>{q.label}</button>
               ))}
               {activeFilters > 0 && (
-                <button type="button" className="chip clear" onClick={() => { setFilters(noEquipmentFilters); setTypeKey(''); setOwnedOnly(false); setSort('level'); }}><X size={13} /> Limpiar</button>
+                <button type="button" className="chip clear" onClick={() => { setFilters(noEquipmentFilters); setTypeKey(''); setOwnedOnly(false); setSort('level'); setSumMasteries([]); }}><X size={13} /> Limpiar</button>
               )}
             </div>
           </div>
@@ -454,6 +584,23 @@ export function EquipmentForge({
                       {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={`Precio del mercado, visto ${seenWhen(market.at)}`}> · {kamasText(market.kamas)}</span>; })()}</small>
                   </span>
                   <span className="forge-deltas">
+                    {sumMasteries.length > 0 && (() => {
+                      const total = combinedMasterySum(characteristicsOf(row.id), sumMasteries);
+                      const wornId = equipped[row.slot];
+                      const wornTotal = wornId !== undefined && wornId !== row.id
+                        ? combinedMasterySum(characteristicsOf(wornId), sumMasteries)
+                        : null;
+                      const diff = wornTotal !== null ? total - wornTotal : null;
+                      return (
+                        <span
+                          className="sum-badge"
+                          title={`Suma combinada de ${sumMasteries.map(k => SUM_MASTERY_OPTIONS.find(o => o[0] === k)?.[1] ?? k).join(' + ')}`}
+                        >
+                          Σ {fmt(total)}
+                          {diff !== null && diff !== 0 ? ` (${diff > 0 ? '+' : ''}${fmt(diff)})` : ''}
+                        </span>
+                      );
+                    })()}
                     {listGems.map(gem => {
                       const value = statValue(row.stats, gem.key);
                       const delta = before ? value - statValue(before, gem.key) : value;
