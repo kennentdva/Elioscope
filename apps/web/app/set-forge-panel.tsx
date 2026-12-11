@@ -230,7 +230,8 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
     lastLevel.current = level;
     if (reference) setForm(value => ({ ...value, targets: { ...value.targets, ap: reference.ap, mp: reference.mp, range: reference.range, wp: reference.wp, critical: reference.critical } }));
   }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inputs = JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], index?.version]);
+  const [socketPrepKamas, setSocketPrepKamas] = usePersistedState<number | null>('sf.socketPrep', null);
+  const inputs = JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], socketPrepKamas, index?.version]);
   const stale = result !== null && result.inputs !== inputs;
   useEffect(() => {
     const heading = proposalsHeading.current;
@@ -309,7 +310,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
       const proposals = answer.proposals.filter(proposal => Object.entries(request.pinned).every(([slot, id]) =>
         proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
       // The build's own points (free ones included): the typical split only fed this search.
-      setResult({ proposals, form, inputs: JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], socketPrepKamas, index?.version]) });
+      setResult({ proposals, form, inputs });
       if (proposals.length > 0) setGoalsCollapsed(true);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -337,7 +338,6 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
 
   const [pinQuery, setPinQuery] = useState('');
   const [goalsCollapsed, setGoalsCollapsed] = useState(false);
-  const [socketPrepKamas, setSocketPrepKamas] = usePersistedState<number | null>('sf.socketPrep', null);
   const [hoveredPiece, setHoveredPiece] = useState<{ itemId: number; slot: number; rect: { left: number; right: number; top: number; bottom: number } } | null>(null);
   const showHover = (itemId: number, slot: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();

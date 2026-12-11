@@ -2,6 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.30
+
+- **Corrección en Armador («Equipar este set»):** corregido el cálculo de `stale` al incluir *Engarce/pieza (K)*, que dejaba deshabilitado el botón *Equipar este set* tras generar propuestas y bloqueaba la publicación de escritorio `v0.1.28`–`v0.1.29`. Incluye todas las novedades de `v0.1.28` y `v0.1.29` (Encantamientos en columnas estilo Zenith, coste de engarces en Armador, precios compartidos por servidor, enlace directo `#build=...`, Lista de compra, Comparador lado a lado e interfaz compacta).
+
 ## 0.1.29
 
 - **Precios compartidos por servidor activados (`MARKET_SHARING_READY`):** conectada la tabla `market_reports` / `market_latest` (mediana por instalación actualizada cada 10 min) junto con cuentas en la nube (`user_workspaces`) en Supabase.
