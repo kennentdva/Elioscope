@@ -1,9 +1,10 @@
 'use client';
 
-import { AlertTriangle, ArrowDown, ArrowUp, Minus, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Columns3, List, Minus, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, ItemPicture } from './armory';
 import { getTauriBridge } from './combat-native';
+import { usePersistedState } from './persisted-state';
 import {
   slotNames,
   type Characteristics,
@@ -17,6 +18,7 @@ import { fmt } from './builder-logic';
 import {
   compatibleSpecialSublimations,
   compatibleSublimations,
+  doubleShardsForSlot,
   enchantmentWarnings,
   getShard,
   isDoubleShardSlot,
@@ -187,6 +189,7 @@ export function EnchantmentsPanel({
 }) {
   const [subSearch, setSubSearch] = useState('');
   const [showAllSubs, setShowAllSubs] = useState(false);
+  const [viewMode, setViewMode] = usePersistedState<'piece' | 'columns'>('enc.viewMode', 'piece');
   const [hoveredSub, setHoveredSub] = useState<{
     sub: SublimationItem;
     reason?: string;
@@ -268,13 +271,44 @@ export function EnchantmentsPanel({
     [piece?.rarity, sublimations],
   );
 
-  function save(next: PieceEnchantment) {
-    if (!activeSlot) return;
+  function saveForSlot(targetSlot: number, next: PieceEnchantment) {
+    if (!targetSlot) return;
     if (!next.sockets.length && !next.sublimation && !next.specialSublimation && !next.masteryElements?.length && !next.resistanceElements?.length) {
-      onChangeSlot(activeSlot, undefined);
+      onChangeSlot(targetSlot, undefined);
     } else {
-      onChangeSlot(activeSlot, next);
+      onChangeSlot(targetSlot, next);
     }
+  }
+
+  function save(next: PieceEnchantment) {
+    saveForSlot(activeSlot, next);
+  }
+
+  function cycleSlotSocketColor(targetSlot: number, index: number, pieceLevel: number) {
+    const enc: PieceEnchantment = enchantments[targetSlot] ?? { sockets: [] };
+    const cap = maxShardLevel(pieceLevel);
+    const sockets = [...enc.sockets];
+    if (index >= sockets.length) {
+      while (sockets.length <= index && sockets.length < 4) sockets.push({ color: 1 });
+      saveForSlot(targetSlot, { ...enc, sockets });
+      return;
+    }
+    const nextColor = ((sockets[index].color % 4) + 1) as SocketColor;
+    const prev = sockets[index];
+    const keepShard = prev.shard && shardFitsSocket(prev.shard, nextColor);
+    sockets[index] = keepShard ? { ...prev, color: nextColor, level: prev.level ?? Math.max(1, cap) } : { color: nextColor };
+    saveForSlot(targetSlot, { ...enc, sockets });
+  }
+
+  function setSlotSocketShard(targetSlot: number, index: number, shardId: number | undefined, pieceLevel: number) {
+    const enc: PieceEnchantment = enchantments[targetSlot] ?? { sockets: [] };
+    const cap = maxShardLevel(pieceLevel);
+    const sockets = enc.sockets.map((sock, i) => {
+      if (i !== index) return sock;
+      if (!shardId) return { color: sock.color };
+      return { ...sock, shard: shardId, level: sock.level ? Math.min(cap, sock.level) : Math.max(1, cap) };
+    });
+    saveForSlot(targetSlot, { ...enc, sockets });
   }
 
   function updateSocket(index: number, patch: Partial<ShardSocket>) {
@@ -350,8 +384,169 @@ export function EnchantmentsPanel({
   const activeSub = current.sublimation ? subById.get(current.sublimation) : undefined;
   const activeSpecial = current.specialSublimation ? subById.get(current.specialSublimation) : undefined;
 
+  const socketableEquipped = useMemo(
+    () => equippedSlots.filter(id => isSocketableSlot(id, itemOf(equipped[id])?.no_shards)),
+    [equippedSlots, equipped, itemOf],
+  );
+
   return (
-    <div className="enchant-panel">
+    <div className="enchant-wrap">
+      <div className="enchant-mode-bar">
+        <div className="enchant-mode-tabs" role="group" aria-label="Vista de encantamientos">
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={viewMode === 'piece'}
+            onClick={() => setViewMode('piece')}
+          >
+            <List size={13} aria-hidden="true" /> Por pieza
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={viewMode === 'columns'}
+            onClick={() => setViewMode('columns')}
+          >
+            <Columns3 size={13} aria-hidden="true" /> Columnas (todo el set)
+          </button>
+        </div>
+        {setShardCost > 0 && (
+          <small className="enchant-total-shards">Total set: <b>{fmt(setShardCost)} esquirlas</b></small>
+        )}
+      </div>
+
+      {viewMode === 'columns' ? (
+        <div className="enchant-columns-wrap">
+          {warnings.length > 0 && (
+            <details className="enchant-warnings" role="note">
+              <summary><AlertTriangle size={13} /> {warnings.length === 1 ? warnings[0] : `${warnings.length} avisos en los engarces del conjunto`}</summary>
+              {warnings.length > 1 && warnings.map((warning, i) => <p key={i} className="sheet-warning">{warning}</p>)}
+            </details>
+          )}
+          <div className="enchant-columns" aria-label="Engarces de todo el conjunto en columnas">
+            {socketableEquipped.map(id => {
+              const eqId = equipped[id];
+              const meta = itemOf(eqId);
+              const cap = meta ? maxShardLevel(meta.level) : 1;
+              const enc: PieceEnchantment = enchantments[id] ?? { sockets: [] };
+              const sub = enc.sublimation ? subById.get(enc.sublimation) : undefined;
+              const doubles = doubleShardsForSlot(id);
+              const cost = enc.sockets.reduce((sum, sock) => (
+                sock.shard && shardFitsSocket(sock.shard, sock.color)
+                  ? sum + shardCumulativeCost(Math.min(cap, sock.level ?? cap))
+                  : sum
+              ), 0);
+              return (
+                <article key={id} className="enchant-col-card">
+                  <header className="enchant-col-head">
+                    <span className="enchant-col-icon">
+                      <EquipmentIcon itemId={eqId} slot={id} graphic={graphics.get(eqId)} />
+                    </span>
+                    <div className="enchant-col-title">
+                      <strong>{slotNames[id]}</strong>
+                      <small title={name(eqId)}>{name(eqId)} · Nv. {meta?.level ?? '?'}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="chip"
+                      title="Abrir editor completo y sublimaciones de esta pieza"
+                      onClick={() => { onSlot(id); setViewMode('piece'); }}
+                    >
+                      Subli
+                    </button>
+                  </header>
+
+                  {doubles.length > 0 && (
+                    <div className="enchant-col-x2" title={`Engarces ×2 en ${slotNames[id]}`}>
+                      <b>×2</b>
+                      {doubles.map(d => (
+                        <span key={d.id} className="enchant-col-x2-item" data-color={d.color}>
+                          <WakfuCharacteristicIcon code={d.icon} size={12} />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <ul className="enchant-col-sockets">
+                    {[0, 1, 2, 3].map(index => {
+                      const sock = enc.sockets[index];
+                      const shard = getShard(sock?.shard);
+                      const effLv = sock?.level ? Math.min(cap, sock.level) : cap;
+                      const fits = sock ? shardDefinitions.filter(s => shardFitsSocket(s.id, sock.color)) : [];
+                      const gain = sock?.shard ? shardValue(sock.shard, effLv, id, meta?.level) : 0;
+                      const isDouble = sock?.shard ? isDoubleShardSlot(sock.shard, id) : false;
+                      return (
+                        <li key={index} className="enchant-col-sock">
+                          <button
+                            type="button"
+                            className="enchant-col-pip"
+                            disabled={!ready || busy}
+                            title={sock ? `${socketColorNames[sock.color]} (pulsa para cambiar color)` : 'Pulsa para abrir esta ranura'}
+                            aria-label={`${slotNames[id]} ranura ${index + 1}`}
+                            onClick={() => cycleSlotSocketColor(id, index, meta?.level ?? 1)}
+                          >
+                            <SocketShape color={sock?.color ?? 0} size={22}>
+                              {shard && <WakfuCharacteristicIcon code={shard.icon} size={11} />}
+                            </SocketShape>
+                          </button>
+                          {sock ? (
+                            <>
+                              <select
+                                aria-label={`Esquirla ranura ${index + 1} de ${slotNames[id]}`}
+                                disabled={!ready || busy}
+                                value={sock.shard ?? ''}
+                                onChange={e => setSlotSocketShard(id, index, e.target.value ? Number(e.target.value) : undefined, meta?.level ?? 1)}
+                              >
+                                <option value="">— Vacía —</option>
+                                {fits.map(opt => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {isDoubleShardSlot(opt.id, id) ? '★ ×2 ' : ''}{opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              {gain > 0 && (
+                                <span className={`enchant-col-val${isDouble ? ' is-x2' : ''}`} title={`Nivel ${effLv}/${cap}`}>
+                                  +{gain}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="enchant-col-closed">Sin abrir</span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <footer className="enchant-col-foot">
+                    {sub ? (
+                      <span
+                        className="enchant-col-sub"
+                        onMouseEnter={e => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setHoveredSub({
+                            sub,
+                            fitsNow: matchesSocketPattern(enc.sockets, sub.pattern),
+                            rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                          });
+                        }}
+                        onMouseLeave={() => setHoveredSub(null)}
+                      >
+                        <ItemPicture gfxId={sub.gfx_id} size={16} />
+                        {sub.name}
+                      </span>
+                    ) : (
+                      <span className="enchant-col-sub muted">Sin sublimación</span>
+                    )}
+                    {cost > 0 && <small>{fmt(cost)} esq.</small>}
+                  </footer>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+      <div className="enchant-panel">
       <div className="enchant-runes" role="tablist" aria-label="Mis runas: piezas equipadas">
         <h3>Mis runas</h3>
         {equippedSlots.map(id => {
@@ -825,6 +1020,8 @@ export function EnchantmentsPanel({
         </div>
       )}
       </div>
+      </div>
+      )}
       {hoveredSub && (
         <SubHoverCard
           sub={hoveredSub.sub}

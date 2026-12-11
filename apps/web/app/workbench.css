@@ -1488,3 +1488,214 @@
   font-size: .72rem;
   line-height: 1.3;
 }
+
+/* Zenith-style multi-slot Enchantments column view */
+.enchant-wrap {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.enchant-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--raised) 82%, var(--deep));
+}
+
+.enchant-mode-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.enchant-mode-tabs .chip[aria-pressed='true'] {
+  border-color: var(--wakfu);
+  background: color-mix(in srgb, var(--wakfu) 20%, var(--deep));
+  color: var(--text);
+}
+
+.enchant-total-shards {
+  font-size: .72rem;
+  color: var(--muted);
+}
+
+.enchant-total-shards b {
+  color: var(--gold, #e8c46a);
+}
+
+.enchant-columns-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.enchant-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 7px;
+}
+
+.enchant-col-card {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--raised) 84%, var(--deep)), var(--deep));
+  min-width: 0;
+}
+
+.enchant-col-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.enchant-col-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--deep);
+}
+
+.enchant-col-icon .gear-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.enchant-col-title {
+  min-width: 0;
+  display: grid;
+}
+
+.enchant-col-title strong {
+  font-size: .78rem;
+  color: var(--cream, var(--text));
+  line-height: 1.15;
+}
+
+.enchant-col-title small {
+  font-size: .68rem;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.enchant-col-x2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: .66rem;
+}
+
+.enchant-col-x2 b {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--gold, #e8c46a) 20%, var(--deep));
+  color: var(--gold, #e8c46a);
+}
+
+.enchant-col-x2-item {
+  --sc: var(--line);
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--sc) 55%, var(--line));
+  background: color-mix(in srgb, var(--sc) 14%, var(--deep));
+}
+
+.enchant-col-x2-item[data-color='1'] { --sc: #e45c52; }
+.enchant-col-x2-item[data-color='2'] { --sc: #4fc978; }
+.enchant-col-x2-item[data-color='3'] { --sc: #52a8f2; }
+
+.enchant-col-sockets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.enchant-col-sock {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.enchant-col-pip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.enchant-col-sock select {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font-size: .7rem;
+}
+
+.enchant-col-val {
+  font: 700 .69rem var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.enchant-col-val.is-x2 {
+  color: var(--gold, #e8c46a);
+}
+
+.enchant-col-closed {
+  font-size: .68rem;
+  color: var(--muted);
+  opacity: .65;
+}
+
+.enchant-col-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  font-size: .69rem;
+  color: var(--muted);
+}
+
+.enchant-col-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--cream, var(--text));
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.enchant-col-sub.muted {
+  color: var(--muted);
+  font-weight: 400;
+}

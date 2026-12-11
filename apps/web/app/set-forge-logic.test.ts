@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   levelBracket,
-  applyTemplate, baseCharacter, buildForgeRequest, costLine, genericClass, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet,
+  applyTemplate, baseCharacter, buildForgeRequest, costLine, genericClass, missingNationRings, defaultForm, describeShortfall, flatForPercent, isPresetPoints, knownPrices, percentForFlat, setSheet, socketPrepSummary,
   type ClassRole, type ForgeForm, type ForgeResult,
 } from './set-forge-logic.ts';
 import { typicalPoints } from './characteristics-logic.ts';
@@ -287,4 +287,32 @@ test('prices: the newest scan or own trade wins; then the Catálogo price; the g
   assert.equal(known.get(4), 60, 'a newer own purchase beats an older scan');
   assert.equal(known.get(3), 30, 'only the average is known');
   assert.equal(known.get(5), 70, 'only the Catálogo price is known');
+});
+
+test('socketPrepKamas adds socket preparation cost only to non-owned socketable pieces', () => {
+  const helmet = { item_id: 10, name: 'Casco', level: 150, slot_ids: [9], blocked_slots: [], characteristics: { hp: 100 } };
+  const ownedBelt = { item_id: 11, name: 'Cinturón', level: 150, slot_ids: [5], blocked_slots: [], characteristics: { hp: 100 } };
+  const pet = { item_id: 12, name: 'Mascota', level: 50, slot_ids: [13], blocked_slots: [], characteristics: { hp: 100 } };
+  const index = { items: [helmet, ownedBelt, pet] } as unknown as Parameters<typeof buildForgeRequest>[1];
+  const req = buildForgeRequest(defaultForm, index, {
+    level: 170,
+    aptitudes: { ap: 0, mp: 0, critical: 0, resistance: 0 },
+    inventory: { 11: 1 },
+    prices: new Map([[10, 20000], [11, 20000], [12, 20000]]),
+    socketPrepKamas: 15000,
+  });
+  const byId = new Map(req.pieces.map(p => [p.item_id, p.kamas]));
+  assert.equal(byId.get(10), 35000, 'non-owned socketable helmet includes socket prep');
+  assert.equal(byId.get(11), 20000, 'owned belt does not add socket prep');
+  assert.equal(byId.get(12), 20000, 'non-socketable pet does not add socket prep');
+  assert.deepEqual(
+    socketPrepSummary({
+      items: [
+        { slot: 9, item_id: 10, unverified: false, owned: false, kamas: 35000 },
+        { slot: 5, item_id: 11, unverified: false, owned: true, kamas: 20000 },
+        { slot: 13, item_id: 12, unverified: false, owned: false, kamas: 20000 },
+      ],
+    }, 15000),
+    { pieces: 1, total: 15000 },
+  );
 });

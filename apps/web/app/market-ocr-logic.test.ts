@@ -203,3 +203,24 @@ test('the Mercadillo «Buscar» list: a name on two lines is one row, and a name
   ]);
   assert.equal(parsed.rows[1].matchConfidence, 'fuzzy', 'a cut name is a guess, flagged as such');
 });
+
+test('2-line Mercadillo names with en-dash vs hyphen (Archiemblema – Patkilla el Caballero) match exactly', async () => {
+  const { parseMarketOcrCapture } = await import('./market-ocr-logic.ts');
+  const w = (text: string, x: number, y: number, width = text.length * 9) => ({ text, x, y, w: width, h: 14 });
+  const line = (...words: ReturnType<typeof w>[]) => ({ text: words.map(word => word.text).join(' '), words });
+  const capture = {
+    width: 1921, height: 1081,
+    lines: [
+      line(w('Nombre', 606, 384), w('Niv.', 948, 384, 30), w('Encantamiento', 1025, 384), w('Cantidad', 1187, 384), w('Precio', 1351, 384)),
+      line(w('Archiemblema', 672, 420), w('–', 790, 420, 8), w('Patkilla', 804, 420)),
+      line(w('170', 952, 434, 24), w('1', 1226, 434, 8), w('950.000', 1314, 434, 70)),
+      line(w('el', 672, 446, 14), w('Caballero', 692, 446)),
+    ],
+  };
+  const items = [{ id: 99, name: 'Archiemblema - Patkilla el Caballero', level: 170 }];
+  const parsed = parseMarketOcrCapture(capture, items);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].matchedItem?.id, 99);
+  assert.equal(parsed.rows[0].matchConfidence, 'exact');
+  assert.equal(parsed.rows[0].price, 950000);
+});

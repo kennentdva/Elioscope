@@ -2,6 +2,7 @@
 import type { Aptitudes, Catalog, CatalogIndex, Characteristics, IndexItem, Movement } from './builder-data.ts';
 import { characteristicBonus, clampPoints, samePoints, typicalPoints, type Points } from './characteristics-logic.ts';
 import { classMechanic, classRolePlan } from './class-mechanics.ts';
+import { isSocketableSlot } from './enchantments-logic.ts';
 
 export const elementNames = ['Fuego', 'Agua', 'Tierra', 'Aire'] as const;
 export type DamageExtra = 'mastery_rear' | 'mastery_critical' | 'mastery_berserk' | 'mastery_heal';
@@ -172,7 +173,7 @@ export function damageMasteries(form: Pick<ForgeForm, 'classId' | 'reach' | 'ext
 
 export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options: {
   level: number; aptitudes: Aptitudes; points?: Points; pinned?: Record<number, number>; banned?: number[]; verified?: Set<number>;
-  inventory?: Record<number, number>; prices?: Map<number, number>;
+  inventory?: Record<number, number>; prices?: Map<number, number>; socketPrepKamas?: number;
 }) {
   const owned = (id: number) => (options.inventory?.[id] ?? 0) > 0;
   const fixed = Object.entries(options.pinned ?? {}).map(([slot, id]) => {
@@ -236,7 +237,14 @@ export function buildForgeRequest(form: ForgeForm, index: CatalogIndex, options:
       unverified: !options.verified?.has(item.item_id),
       nation: Boolean(item.nation),
       owned: owned(item.item_id),
-      kamas: options.prices?.get(item.item_id) ?? null,
+      kamas: (() => {
+        const basePrice = options.prices?.get(item.item_id) ?? null;
+        const prep = options.socketPrepKamas ?? 0;
+        if (prep > 0 && !owned(item.item_id) && item.slot_ids.some(s => isSocketableSlot(s, item.no_shards))) {
+          return basePrice !== null ? basePrice + prep : null;
+        }
+        return basePrice;
+      })(),
       family: family.get(item.name),
     })),
     pinned: options.pinned ?? {},
@@ -308,6 +316,18 @@ export function costLine(proposal: Pick<ForgeProposal, 'items' | 'owned_pieces' 
   if (toBuy === 0) return 'Ya tienes todas las piezas.';
   const parts = [proposal.kamas > 0 ? kamasText(proposal.kamas) : null, proposal.unpriced_pieces ? `${proposal.unpriced_pieces} sin precio conocido` : null].filter(Boolean);
   return `${proposal.owned_pieces ? `Tienes ${proposal.owned_pieces} · ` : ''}Comprar ${toBuy}: ${parts.join(' + ')}`;
+}
+
+/** Estimated socket preparation cost included in a proposal for new non-owned socketable pieces. */
+export function socketPrepSummary(
+  proposal: Pick<ForgeProposal, 'items'>,
+  socketPrepKamas: number | null,
+  noShardsOf?: (itemId: number) => boolean,
+): { pieces: number; total: number } | null {
+  if (!socketPrepKamas || socketPrepKamas <= 0) return null;
+  const pieces = proposal.items.filter(item => !item.owned && isSocketableSlot(item.slot, noShardsOf?.(item.item_id))).length;
+  if (pieces === 0) return null;
+  return { pieces, total: pieces * socketPrepKamas };
 }
 
 /** In-game style sheet of any set (the equipped one included), the same way SetForge counts it. */

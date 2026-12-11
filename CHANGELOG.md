@@ -2,6 +2,12 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.28
+
+- **Encantamientos en columnas (estilo Zenith):** nueva vista **Columnas (todo el set)** en Encantamientos para editar a la vez todas las ranuras engarzables del conjunto, viendo sus iconos `×2`, ganancia en directo, sublimación activa y total de esquirlas.
+- **Coste de engarces dentro del Armador:** campo opcional *Engarce/pieza (K)* junto al presupuesto para que el optimizador sume el coste de preparar ranuras solo a las piezas nuevas engarzables y muestre el desglose en cada propuesta.
+- **Nombres en 2 líneas en el escaneo del mercado:** normaliza guiones/semirrayas (`–`, `—`, `-`) y mejora el agrupado vertical para reconocer nombres largos como *«Archiemblema – Patkilla el Caballero»*.
+
 ## 0.1.27
 
 - **Sublimaciones recomendadas por clase y rol:** en Encantamientos se muestran automáticamente las sublimaciones recomendadas (pergaminos normales, épicas y reliquias) para cualquiera de las 19 clases de Wakfu y su rol activo, con el motivo en español, patrón de colores, tooltip y botón de 1 clic *Aplicar* / *Adaptar*.

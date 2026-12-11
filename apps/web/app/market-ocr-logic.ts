@@ -149,13 +149,21 @@ function editDistanceAtMostOne(a: string, b: string): boolean {
   return edits <= 1;
 }
 
+/** Normalizes OCR dashes (en-dash/em-dash/hyphen) and surrounding spacing so 2-line names like «Archiemblema – Patkilla el Caballero» match reliably. */
+function normalizeMarketName(value: string): string {
+  return normalizeSearch(value)
+    .replace(/\s*[–—-]\s*/g, ' - ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function matchMarketItem(
   rawName: string,
   normalizedIndex: { item: MarketItem; norm: string }[],
   exactMap: Map<string, MarketItem[]>,
   level?: number | null,
 ): { item: MarketItem | null; confidence: 'exact' | 'fuzzy' | 'none' } {
-  const norm = normalizeSearch(rawName);
+  const norm = normalizeMarketName(rawName);
   if (!norm || norm.length < 2) return { item: null, confidence: 'none' };
 
   let exact = exactMap.get(norm);
@@ -318,7 +326,7 @@ export function parseMarketOcrCapture(
     }
   }
 
-  const normalizedIndex = items.map(item => ({ item, norm: normalizeSearch(item.name) }));
+  const normalizedIndex = items.map(item => ({ item, norm: normalizeMarketName(item.name) }));
   const exactMap = new Map<string, MarketItem[]>();
   for (const entry of normalizedIndex) {
     const list = exactMap.get(entry.norm) ?? [];
@@ -334,7 +342,7 @@ export function parseMarketOcrCapture(
     const cx = word.x + word.w / 2;
     return cx >= nameSpan.left && cx < nameSpan.right;
   });
-  const wrapGap = Math.max(26, avgHeaderH * 2);
+  const wrapGap = Math.max(32, avgHeaderH * 2.4);
   for (let i = 0; i < clusters.length; i++) {
     if (!onlyName(clusters[i])) continue;
     const near = [i - 1, i + 1]

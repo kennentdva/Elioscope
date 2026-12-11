@@ -11,6 +11,7 @@ import { aptitudesFromPoints, characteristicBonus, clampPoints, totalPointsSumma
 import { enchantmentSummaryBonus, resolveRandomElements, usualElements, maxShardLevel, planShards, shardDefinitions, type ShardFocus } from './enchantments-logic';
 import templatesData from './class-templates.json';
 import { InventoryScan } from './inventory-scan';
+import { usePersistedState } from './persisted-state';
 import { UpgradePanel } from './upgrade-panel';
 import { classMechanic, classRecommendedRoles, classRolePlan } from './class-mechanics';
 import { saveMarketUnavailable, storedMarketUnavailable, toggleMarketUnavailable } from './market-scan-logic';
@@ -18,7 +19,7 @@ import { BREED_NAMES, WakfuBreedIcon, WakfuCharacteristicIcon, WakfuElementIcon 
 import {
   levelBracket, targetsAtLevel,
   applyTemplate, baseCharacter, genericClass, buildForgeRequest, costLine, damageExtraNames, defaultForm, describeShortfall, elementNames, kamasText,
-  missingNationRings, priorityNames, roleNames, setSheet, styleNames, typicalAt,
+  missingNationRings, priorityNames, roleNames, setSheet, socketPrepSummary, styleNames, typicalAt,
   type ClassTemplates, type DamageExtra, type ForgeForm, type ForgeProposal, type ForgeResult, type Priority, type Role,
 } from './set-forge-logic';
 
@@ -293,12 +294,22 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         usedPoints = clampPoints(typicalPoints(level, { role: roleTemplate?.role ?? role, reach: form.reach, extras: form.extras }), level);
         setFilledNote(`Tienes ${fmt(pointsSummary.total - pointsSummary.spent)} puntos de características sin repartir: para armar conté con el reparto típico de ${roleNames[role].toLowerCase()} (${form.reach === 'melee' ? 'melé' : 'distancia'}), sin aplicarlo a tu build.`);
       }
-      const request = buildForgeRequest(form, index, { level, aptitudes, points: usedPoints, pinned: pins, banned: effectiveExcluded, verified, inventory, prices: allPrices });
+      const request = buildForgeRequest(form, index, {
+        level,
+        aptitudes,
+        points: usedPoints,
+        pinned: pins,
+        banned: effectiveExcluded,
+        verified,
+        inventory,
+        prices: allPrices,
+        socketPrepKamas: socketPrepKamas ?? undefined,
+      });
       const answer = await forgeInWorker(request);
       const proposals = answer.proposals.filter(proposal => Object.entries(request.pinned).every(([slot, id]) =>
         proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
       // The build's own points (free ones included): the typical split only fed this search.
-      setResult({ proposals, form, inputs: JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], index?.version]) });
+      setResult({ proposals, form, inputs: JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], socketPrepKamas, index?.version]) });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -324,6 +335,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
 
   const [pinQuery, setPinQuery] = useState('');
+  const [socketPrepKamas, setSocketPrepKamas] = usePersistedState<number | null>('sf.socketPrep', null);
   const [hoveredPiece, setHoveredPiece] = useState<{ itemId: number; slot: number; rect: { left: number; right: number; top: number; bottom: number } } | null>(null);
   const showHover = (itemId: number, slot: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -526,6 +538,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
           <NumberField label="+Crít. %" value={form.bonus.critical} max={100} change={v => patch({ bonus: { ...form.bonus, critical: v ?? 0 } })} />
         </div>}
         <NumberField label="Presupuesto (K)" value={form.budget} max={999999999999} placeholder="Sin límite" allowEmpty change={v => patch({ budget: v })} />
+        <NumberField label="Engarce/pieza (K)" value={socketPrepKamas} max={999999999} placeholder="Opcional (ej. 15000)" allowEmpty change={v => setSocketPrepKamas(v && v > 0 ? v : null)} />
         <div className="forge-locks">
           <b>Fijadas ({Object.keys(pins).length})</b>
           {Object.entries(pins).map(([slot, id]) => <button key={slot} type="button" className="chip" aria-pressed="true" title="Quitar: el armador podrá cambiarla"
@@ -652,6 +665,14 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
                 </header>
                 <SheetLine sheet={sheet} current={current} />
                 <p className="forge-cost">{costLine(proposal)}</p>
+                {(() => {
+                  const prep = socketPrepSummary(proposal, socketPrepKamas, id => Boolean(byId.get(id)?.no_shards));
+                  return prep && (
+                    <p className="sheet-note">
+                      Incluye {kamasText(prep.total)} estimados de engarces ({prep.pieces} {prep.pieces === 1 ? 'pieza nueva' : 'piezas nuevas'} × {kamasText(socketPrepKamas!)}).
+                    </p>
+                  );
+                })()}
                 {result.form.budget !== null && proposal.unpriced_pieces > 0 && <p className="sheet-note">Presupuesto pendiente de confirmar: faltan precios.</p>}
                 {proposal.shortfalls.map((shortfall, n) => (
                   <p key={n} className={shortfall.impossible ? 'sheet-warning' : 'sheet-note'}><AlertTriangle size={13} /> {describeShortfall(shortfall)}</p>
