@@ -136,8 +136,10 @@ La lógica pura vive en `*-logic.ts` (con pruebas en `*.test.ts`); los component
 
 ## 6. Publicar una versión (solo si el dueño lo pide)
 
-1. Sube la versión en `apps/desktop/src-tauri/Cargo.toml` y en `tauri.conf.json`, y ejecuta `cargo update -p elioscope-desktop --offline`.
-2. Haz el commit y crea la etiqueta `vX.Y.Z`. Al subir la etiqueta se lanza «Build & Release Elioscope», que publica `Elioscope-Windows-x64-setup.exe`.
+1. Antes de subir, ejecuta también `node scripts/browser-regression.mjs` en local (con Chromium/Playwright) cuando esté disponible en el equipo.
+2. Sube la versión en `apps/desktop/src-tauri/Cargo.toml` y en `tauri.conf.json`, y ejecuta `cargo update -p elioscope-desktop --offline`.
+3. Haz el commit y crea la etiqueta `vX.Y.Z`. Al subir la etiqueta se lanzan «Deploy Elioscope Web (GitHub Pages)», «Verify Elioscope on Windows» y «Build & Release Elioscope» (que publica `Elioscope-Windows-x64-setup.exe` y el manifiesto del auto-actualizador).
+4. **Verificación obligatoria tras el push:** después de subir cualquier despliegue o etiqueta `vX.Y.Z`, comprueba en GitHub Actions (`https://api.github.com/repos/kennentdva/Elioscope/actions/runs`) que los workflows terminen en `success` y confirma al dueño si la actualización quedó realmente activa (o corrige de inmediato cualquier fallo antes de darla por publicada).
 
 ## 7. Comentarios en el código
 

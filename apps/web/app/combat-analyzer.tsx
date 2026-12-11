@@ -4,7 +4,6 @@ import { challengeMoment, formatTurnPace } from './journal-logic';
 import {
   Bookmark,
   BookmarkCheck,
-  Calculator,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -26,8 +25,6 @@ import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { loadEngine } from './builder-data';
 import { currency, fmt, formatCount } from './builder-logic';
 import {
-  computeAttackMetrics,
-  computeSurvivability,
   elementLabels,
   sampleRichFightLog,
 } from './combat-logic';
@@ -130,7 +127,6 @@ export function CombatAnalyzer({
   const [diagnosticText, setDiagnosticText] = useState('');
   const [showCompare, setShowCompare] = useState(false);
   const [compareId, setCompareId] = useState<string | number | null>(null);
-  const [showCalculator, setShowCalculator] = useState(!desktop);
   const [showManualDrawer, setShowManualDrawer] = useState(false);
   const [farmBusy, setFarmBusy] = useState(false);
   async function resetFarm() {
@@ -148,29 +144,6 @@ export function CombatAnalyzer({
   const [manualText, setManualText] = useState('');
   const [manualFights, setManualFights] = useState<NativeFight[] | null>(null);
   const [copiedObs, setCopiedObs] = useState(false);
-
-  // Damage / EHP calculator state
-  const [baseDamage, setBaseDamage] = useState('100');
-  const [mastery, setMastery] = useState('200');
-  const [finalDamage, setFinalDamage] = useState('20');
-  const [position, setPosition] = useState<'front' | 'side' | 'rear'>('rear');
-  const [critical, setCritical] = useState(true);
-  const [targetRes, setTargetRes] = useState('40');
-  const [observed, setObserved] = useState('337.5');
-  const [attackOut, setAttackOut] = useState<{ expectedDamage: number | null; estimatedResistance: number | null }>({
-    expectedDamage: null,
-    estimatedResistance: null,
-  });
-  const [totalHp, setTotalHp] = useState('4500');
-  const [flatRes, setFlatRes] = useState('311');
-  const [blockChance, setBlockChance] = useState('30');
-  const [expertBlock, setExpertBlock] = useState(false);
-  const [ehpOut, setEhpOut] = useState<{
-    resistancePercent: number;
-    ehp: number | null;
-    nextPercent: number | null;
-    flatForNextPercent: number | null;
-  }>({ resistancePercent: 0, ehp: null, nextPercent: null, flatForNextPercent: null });
 
   const allFights = manualFights ?? study?.fights ?? nativeState?.fights ?? [];
   // Opening a salida from the Diario selects the fight that was clicked.
@@ -251,50 +224,6 @@ export function CombatAnalyzer({
     }, 900);
     return () => window.clearInterval(timer);
   }, [desktop, iconStatus?.downloading, onNativeStateChange]);
-
-  // Damage & EHP calculator (only runs while drawer is open)
-  useEffect(() => {
-    if (!showCalculator) return;
-    let active = true;
-    loadEngine()
-      .then(engine => {
-        if (!active) return;
-        setAttackOut(
-          computeAttackMetrics(engine, {
-            baseDamage: Number(baseDamage),
-            mastery: Number(mastery),
-            finalDamagePercent: Number(finalDamage),
-            position,
-            critical,
-            targetResistancePercent: Number(targetRes),
-            observedDamage: Number(observed),
-          }),
-        );
-        setEhpOut(
-          computeSurvivability(engine, {
-            totalHp: Number(totalHp),
-            flatResistance: Number(flatRes),
-            blockChance: Number(blockChance),
-            expertBlock,
-          }),
-        );
-      })
-      .catch(() => { /* fallback silently */ });
-    return () => { active = false; };
-  }, [
-    showCalculator,
-    baseDamage,
-    mastery,
-    finalDamage,
-    position,
-    critical,
-    targetRes,
-    observed,
-    totalHp,
-    flatRes,
-    blockChance,
-    expertBlock,
-  ]);
 
   async function updateSettings(patch: Partial<NativeCombatSettings>) {
     const bridge = getTauriBridge();
@@ -714,9 +643,9 @@ export function CombatAnalyzer({
               </>
             ) : (
               <>
-                <h1>{desktop ? 'Combate en vivo' : 'Calculadora de combate'}</h1>
+                <h1>Combate en vivo</h1>
                 <div className="rc-subtitle">
-                  {desktop ? 'El contador empieza con los eventos nuevos del registro.' : 'Calcula daño esperado, resistencia estimada del objetivo y vida efectiva (EHP).'}
+                  El contador empieza con los eventos nuevos del registro.
                 </div>
               </>
             )}
@@ -782,15 +711,6 @@ export function CombatAnalyzer({
                 Comparar
               </button>
             )}
-            <button
-              type="button"
-              className={`rc-btn ${showCalculator ? 'on' : ''}`}
-              onClick={() => setShowCalculator(v => !v)}
-              title="Calculadora de Daño / EHP"
-            >
-              <Calculator size={13} />
-              Calc.
-            </button>
           </div>
         </header>
 
@@ -1205,81 +1125,6 @@ export function CombatAnalyzer({
           </section>
         )}
 
-        {/* Optional Damage / EHP Calculator Drawer */}
-        {showCalculator && (
-          <section className="rc-drawer">
-            <div className="rc-drawer-col">
-              <div className="rc-drawer-cap">Calculadora de daño</div>
-              <div className="rc-calc-grid">
-                <label>
-                  Base <input type="number" value={baseDamage} onChange={e => setBaseDamage(e.target.value)} />
-                </label>
-                <label>
-                  Dominio <input type="number" value={mastery} onChange={e => setMastery(e.target.value)} />
-                </label>
-                <label>
-                  % Daños <input type="number" value={finalDamage} onChange={e => setFinalDamage(e.target.value)} />
-                </label>
-                <label>
-                  % Res. objetivo <input type="number" value={targetRes} onChange={e => setTargetRes(e.target.value)} />
-                </label>
-                <label>
-                  Orientación
-                  <select value={position} onChange={e => setPosition(e.target.value as 'front' | 'side' | 'rear')}>
-                    <option value="front">Frente</option>
-                    <option value="side">Costado</option>
-                    <option value="rear">Espalda</option>
-                  </select>
-                </label>
-                <label>
-                  Daño observado <input type="number" value={observed} onChange={e => setObserved(e.target.value)} />
-                </label>
-              </div>
-              <label className="rc-toggle">
-                <input type="checkbox" checked={critical} onChange={e => setCritical(e.target.checked)} />
-                <span>Golpe crítico (+25%)</span>
-              </label>
-              <div className="rc-calc-out">
-                <span>
-                  Esperado: <strong>{attackOut.expectedDamage === null ? '—' : decimal.format(attackOut.expectedDamage)} PdV</strong>
-                </span>
-                <span>
-                  Res. estimada: <strong>{attackOut.estimatedResistance === null ? '—' : `${decimal.format(attackOut.estimatedResistance)}%`}</strong>
-                </span>
-              </div>
-            </div>
-            <div className="rc-drawer-col">
-              <div className="rc-drawer-cap">Vida efectiva (EHP)</div>
-              <div className="rc-calc-grid">
-                <label>
-                  PdV totales <input type="number" value={totalHp} onChange={e => setTotalHp(e.target.value)} />
-                </label>
-                <label>
-                  Resistencia plana <input type="number" value={flatRes} onChange={e => setFlatRes(e.target.value)} />
-                </label>
-                <label>
-                  % Anticipación <input type="number" value={blockChance} onChange={e => setBlockChance(e.target.value)} />
-                </label>
-              </div>
-              <label className="rc-toggle">
-                <input type="checkbox" checked={expertBlock} onChange={e => setExpertBlock(e.target.checked)} />
-                <span>Anticipación experta (-30%)</span>
-              </label>
-              <div className="rc-calc-out">
-                <span>
-                  Res.: <strong>{ehpOut.resistancePercent}%</strong>
-                </span>
-                <span>
-                  EHP: <strong>{ehpOut.ehp === null ? '—' : fmt(Math.round(ehpOut.ehp))}</strong>
-                </span>
-                <span>
-                  Siguiente %: <strong>{ehpOut.flatForNextPercent === null ? '—' : `+${ehpOut.flatForNextPercent} plana`}</strong>
-                </span>
-              </div>
-            </div>
-          </section>
-        )}
-
         {/* Optional Side-by-Side 2-Fight Comparator */}
         {showCompare && activeFight && compareTarget && comparison && (
           <section className="rc-drawer single">
@@ -1353,20 +1198,15 @@ export function CombatAnalyzer({
 
         {/* Main Fight Recap Content */}
         {!activeFight ? (
-          desktop || !showCalculator ? (
           <div className="rc-empty">
             <span className="empty-mobs"><MobBuddy seed={11} size={64} count={2} /></span>
-            <strong>{desktop ? 'Esperando tu próximo combate' : 'Calcula daño y vida efectiva'}</strong>
-            <span>
-              {desktop ? 'Empieza un combate en Wakfu para comprobar la lectura.' : 'Introduce el daño base, tu dominio y la resistencia del objetivo.'}
-            </span>
+            <strong>Esperando tu próximo combate</strong>
+            <span>Empieza un combate en Wakfu para comprobar la lectura.</span>
             {desktop && <div className="rc-actions">
               {!showManualDrawer && <button type="button" className="button secondary compact" onClick={() => setShowManualDrawer(true)}>Abrir un registro</button>}
               {settings && !showHudDrawer && <button type="button" className="button ghost compact" onClick={() => setShowHudDrawer(true)}><SlidersHorizontal size={14} /> HUD / OBS / Iconos</button>}
             </div>}
-            {!desktop && !showCalculator && <button type="button" className="button secondary compact" onClick={() => setShowCalculator(true)}>Abrir calculadora</button>}
           </div>
-          ) : null
         ) : (
           <>
             {/* Session summary and comparison with earlier fights against the same group */}

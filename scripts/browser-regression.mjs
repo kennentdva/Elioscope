@@ -276,18 +276,13 @@ test('a prior IndexedDB workspace survives sharing, reload, selecting the origin
   assert.equal(after.journal[0].dungeon, oldWorkspace.journal[0].dungeon);
 }));
 
-test('all six sections have a usable entry point and basic flows work with a new profile', { timeout: 80_000 }, () => withPage(async page => {
+test('all web sections have a usable entry point and basic flows work with a new profile', { timeout: 80_000 }, () => withPage(async page => {
   await navigate(page);
-  await text(page, 'Calculadora de combate');
-  await screenshot(page, 'combate-inicio');
-  await text(page, 'Calculadora de daño');
-  await page.getByLabel('Base', { exact: true }).fill('110');
-  await page.getByLabel('Dominio', { exact: true }).fill('0');
-  await page.getByLabel('% Daños', { exact: true }).fill('0');
-  await page.getByLabel('% Res. objetivo', { exact: true }).fill('0');
-  await page.locator('.rc-calc-grid select').first().selectOption('front');
-  await page.getByLabel('Golpe crítico (+25%)').uncheck();
-  await text(page, '110 PdV');
+  // Elioscope Web opens directly on Constructor (no Combate / Libro / Diario tabs).
+  await page.locator('.build-card, .forge-bar').first().waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Combate', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('tab', { name: 'Libro', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('tab', { name: 'Diario', exact: true }).count(), 0);
   await tab(page, 'Constructor');
   await page.getByRole('searchbox', { name: 'Buscar equipo por nombre o ID' }).waitFor();
   await tab(page, 'Catálogo');
@@ -305,9 +300,7 @@ test('all six sections have a usable entry point and basic flows work with a new
   await text(page, 'resultados');
   await page.getByRole('tab', { name: /Stock, rutas y plan/ }).click();
   await page.getByRole('tab', { name: /Plan paso a paso/ }).waitFor();
-  // In web mode, Libro / Diario / log / OCR features are hidden.
-  assert.equal(await page.getByRole('tab', { name: 'Libro', exact: true }).count(), 0);
-  assert.equal(await page.getByRole('tab', { name: 'Diario', exact: true }).count(), 0);
+  await tab(page, 'Guía');
   await page.setViewportSize({ width: 390, height: 844 });
   await tab(page, 'Constructor');
   await page.getByRole('searchbox', { name: 'Buscar equipo por nombre o ID' }).waitFor();

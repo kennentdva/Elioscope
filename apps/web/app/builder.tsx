@@ -195,7 +195,7 @@ function downloadJson(filename: string, payload: unknown) {
 }
 
 export default function Builder() {
-  const [tab, setTab] = usePersistedState<Tab>('nav.tab', 'combat');
+  const [tab, setTab] = usePersistedState<Tab>('nav.tab', 'builder');
   // Desktop: the window is an orb that opens a radial menu and a panel.
   const [shellMode, setShellMode] = useState<ShellMode>('panel');
   const [orbQuickRestart, setOrbQuickRestart] = useState(false);
@@ -1496,15 +1496,22 @@ export default function Builder() {
     }
   }
 
-  const shellSections: ShellSection[] = [
-    { id: 'guide', label: 'Guía', icon: <Lightbulb size={18} /> },
-    { id: 'combat', label: 'Combate', icon: <Activity size={18} />, badge: nativeCombat?.fights.length || undefined },
-    { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
-    { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
-    { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
-    ...(desktop ? [{ id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined }] : []),
-    ...(desktop ? [{ id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined }] : []),
-  ];
+  const shellSections: ShellSection[] = desktop
+    ? [
+        { id: 'guide', label: 'Guía', icon: <Lightbulb size={18} /> },
+        { id: 'combat', label: 'Combate', icon: <Activity size={18} />, badge: nativeCombat?.fights.length || undefined },
+        { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
+        { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
+        { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
+        { id: 'market', label: 'Libro', icon: <Receipt size={18} />, badge: workspace.records.length || undefined },
+        { id: 'journal', label: 'Diario', icon: <BookOpen size={18} />, badge: workspace.journal.length || undefined },
+      ]
+    : [
+        { id: 'builder', label: 'Constructor', icon: <Swords size={18} /> },
+        { id: 'catalog', label: 'Catálogo', icon: <Compass size={18} />, badge: reviewedCount || undefined },
+        { id: 'professions', label: 'Oficios', icon: <Hammer size={18} /> },
+        { id: 'guide', label: 'Guía', icon: <Lightbulb size={18} /> },
+      ];
   const fightLive = nativeCombat?.reader?.status === 'receiving';
   // Monsters of the fight going on (or the last one, for the walk between dungeon rooms),
   // to open its dungeon guide without searching.
@@ -1573,6 +1580,13 @@ export default function Builder() {
     setCraftHandoff({ title, items });
     setTab('professions');
   }
+
+  // Guard desktop-only tabs (combat, market, journal) in web mode so a saved desktop tab falls back to Constructor.
+  useEffect(() => {
+    if (!desktop && (tab === 'combat' || tab === 'market' || tab === 'journal')) {
+      setTab('builder');
+    }
+  }, [desktop, tab, setTab]);
 
   // Detect `#build=e1....` shared build links on load and hash changes.
   useEffect(() => {
@@ -2590,7 +2604,7 @@ export default function Builder() {
         {tab === 'combat' && desktop && (
           <ComboEditor fights={nativeCombat?.fights ?? []} combos={nativeCombat?.settings.combos ?? []} onSaved={setNativeCombat} onStatus={setMessage} />
         )}
-        {tab === 'combat' && (
+        {tab === 'combat' && desktop && (
           <CombatAnalyzer
             desktop={desktop}
             nativeState={nativeCombat}

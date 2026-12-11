@@ -2,6 +2,12 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.31
+
+- **Elioscope Web abre directo en Constructor:** oculta la pestaña *Combate* en modo Web (barra limpia: Constructor · Catálogo · Oficios · Guía) y redirige automáticamente a Constructor si había una pestaña solo de escritorio guardada.
+- **Sin calculadora manual de daño/EHP:** eliminada de Combate tanto en Web como en Escritorio para dejar Combate centrado en el registro en vivo, HUD, gráfico, interpretación y combos.
+- **Regla de verificación post-despliegue (`AGENTS.md` §6):** obligatorio comprobar GitHub Actions tras cada etiqueta `vX.Y.Z` para confirmar que la actualización quedó activa.
+
 ## 0.1.30
 
 - **Corrección en Armador («Equipar este set»):** corregido el cálculo de `stale` al incluir *Engarce/pieza (K)*, que dejaba deshabilitado el botón *Equipar este set* tras generar propuestas y bloqueaba la publicación de escritorio `v0.1.28`–`v0.1.29`. Incluye todas las novedades de `v0.1.28` y `v0.1.29` (Encantamientos en columnas estilo Zenith, coste de engarces en Armador, precios compartidos por servidor, enlace directo `#build=...`, Lista de compra, Comparador lado a lado e interfaz compacta).
