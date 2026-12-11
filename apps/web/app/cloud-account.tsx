@@ -1,9 +1,10 @@
 'use client';
 
 import { Cloud, CloudOff, LogOut, RefreshCw, User, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Workspace } from './builder-data';
 import {
+  CloudConflictError,
   fetchCloudWorkspace,
   loadStoredSession,
   saveCloudWorkspace,
@@ -47,6 +48,12 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
   const [conflictRemote, setConflictRemote] = useState<{ workspace: Workspace; updatedAt: string } | null>(null);
 
   const lastSyncedFpRef = useRef<string>('');
+  // The cloud's `updated_at` this browser last saw: saves only land on that version (null: no row yet).
+  const remoteVersionRef = useRef<string | null>(null);
+  // Saves run one after another, so two never race and each sends the latest workspace.
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const conflictRef = useRef(false);
+  conflictRef.current = syncStatus === 'conflict';
   const initialSyncDoneRef = useRef(false);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
@@ -56,17 +63,19 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
   }, []);
 
   const syncWithCloud = useCallback(
-    async (activeSession: CloudSession, quiet = false) => {
+    async (activeSession: CloudSession, quiet = false, retried = false): Promise<void> => {
       setSyncStatus('syncing');
       setError('');
       try {
         const { session: fresh, record } = await fetchCloudWorkspace(activeSession);
         setSession(fresh);
+        remoteVersionRef.current = record?.updatedAt ?? null;
         const current = workspaceRef.current;
         const action = decideSyncAction(current, record?.workspace ?? null);
 
         if (action === 'upload') {
-          const saved = await saveCloudWorkspace(fresh, current);
+          const saved = await saveCloudWorkspace(fresh, current, remoteVersionRef.current);
+          remoteVersionRef.current = saved.updatedAt;
           setSession(saved.session);
           lastSyncedFpRef.current = workspaceFingerprint(current);
           setLastSyncedAt(saved.updatedAt);
@@ -91,6 +100,11 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
           setOpen(true);
         }
       } catch (err) {
+        if (err instanceof CloudConflictError && !retried) {
+          // Another device saved between our read and our write: read again and decide.
+          await syncWithCloud(activeSession, quiet, true);
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'No se pudo sincronizar con la nube.';
         setError(msg);
         setSyncStatus('error');
@@ -106,29 +120,38 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
     void syncWithCloud(session, true);
   }, [ready, session, syncWithCloud]);
 
-  // Debounced auto-save when the signed-in player edits their workspace.
-  const currentFp = ready ? workspaceFingerprint(workspace) : '';
+  // Debounced auto-save when the signed-in player edits their workspace. It only reruns when the
+  // data changes: a failed save waits for the next edit instead of retrying every few seconds.
+  const currentFp = useMemo(() => (ready ? workspaceFingerprint(workspace) : ''), [ready, workspace]);
   useEffect(() => {
-    if (!ready || !session || syncStatus === 'conflict' || !initialSyncDoneRef.current) return;
+    if (!ready || !session || conflictRef.current || !initialSyncDoneRef.current) return;
     if (!currentFp || currentFp === lastSyncedFpRef.current) return;
     const timer = window.setTimeout(() => {
-      void (async () => {
+      saveChainRef.current = saveChainRef.current.then(async () => {
+        const snapshot = workspaceRef.current;
+        const fp = workspaceFingerprint(snapshot);
+        if (conflictRef.current || fp === lastSyncedFpRef.current) return;
         setSyncStatus('syncing');
         try {
-          const saved = await saveCloudWorkspace(session, workspaceRef.current);
+          const saved = await saveCloudWorkspace(session, snapshot, remoteVersionRef.current);
+          remoteVersionRef.current = saved.updatedAt;
           setSession(saved.session);
-          lastSyncedFpRef.current = workspaceFingerprint(workspaceRef.current);
+          lastSyncedFpRef.current = fp;
           setLastSyncedAt(saved.updatedAt);
           setSyncStatus('synced');
           setError('');
         } catch (err) {
+          if (err instanceof CloudConflictError) {
+            await syncWithCloud(session, true);
+            return;
+          }
           setError(err instanceof Error ? err.message : 'No se pudo guardar en la nube.');
           setSyncStatus('error');
         }
-      })();
+      });
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [ready, session, currentFp, syncStatus]);
+  }, [ready, session, currentFp, syncWithCloud]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -171,6 +194,7 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
     setBusy(true);
     try {
       lastSyncedFpRef.current = workspaceFingerprint(conflictRemote.workspace);
+      remoteVersionRef.current = conflictRemote.updatedAt;
       await onReplaceWorkspace(conflictRemote.workspace);
       setLastSyncedAt(conflictRemote.updatedAt);
       setConflictRemote(null);
@@ -187,7 +211,9 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
     setBusy(true);
     setError('');
     try {
-      const saved = await saveCloudWorkspace(session, workspaceRef.current);
+      // The player chose this browser's copy: overwrite whatever the cloud holds.
+      const saved = await saveCloudWorkspace(session, workspaceRef.current, 'force');
+      remoteVersionRef.current = saved.updatedAt;
       setSession(saved.session);
       lastSyncedFpRef.current = workspaceFingerprint(workspaceRef.current);
       setLastSyncedAt(saved.updatedAt);
@@ -211,6 +237,7 @@ export function CloudAccount({ workspace, ready, onReplaceWorkspace, onStatus }:
       setSyncStatus('idle');
       setLastSyncedAt(null);
       lastSyncedFpRef.current = '';
+      remoteVersionRef.current = null;
       initialSyncDoneRef.current = false;
       setNotice('Sesión cerrada. Tus datos siguen guardados en este navegador.');
     } finally {

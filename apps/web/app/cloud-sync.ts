@@ -205,41 +205,71 @@ export async function fetchCloudWorkspace(
   };
 }
 
+/** The cloud copy changed since this browser last read or wrote it (another device saved). */
+export class CloudConflictError extends Error {
+  constructor() {
+    super('Tu cuenta tiene cambios de otro equipo. Elige qué copia conservar.');
+    this.name = 'CloudConflictError';
+  }
+}
+
+/**
+ * Saves the workspace. `expected` is the cloud's `updated_at` this browser last saw (null: no
+ * cloud copy yet): the write only lands if the cloud still holds that version, so two devices
+ * never silently overwrite each other. `'force'` overwrites, for when the player chose this copy.
+ */
 export async function saveCloudWorkspace(
   session: CloudSession,
   workspace: Workspace,
+  expected: string | null | 'force',
 ): Promise<{ session: CloudSession; updatedAt: string }> {
-  const serialized = JSON.stringify({
-    user_id: session.user.id,
-    workspace,
-    updated_at: new Date().toISOString(),
-  });
-  if (serialized.length > MAX_CLOUD_WORKSPACE_BYTES) {
+  const updatedAt = new Date().toISOString();
+  const body = JSON.stringify({ user_id: session.user.id, workspace, updated_at: updatedAt });
+  // The database caps the column in bytes; accents and symbols take more than one byte.
+  if (new TextEncoder().encode(body).length > MAX_CLOUD_WORKSPACE_BYTES) {
     throw new Error('Tu respaldo supera el límite de 1.8 MB para sincronización en la nube.');
   }
   const active = await refreshSessionIfNeeded(session);
-  const updatedAt = new Date().toISOString();
+  const headers = {
+    apikey: API_KEY,
+    Authorization: `Bearer ${active.accessToken}`,
+    'Content-Type': 'application/json',
+  };
+  const user = encodeURIComponent(active.user.id);
   let response: Response;
   try {
-    response = await fetch(`${PROJECT_URL}/rest/v1/user_workspaces?on_conflict=user_id`, {
-      method: 'POST',
-      headers: {
-        apikey: API_KEY,
-        Authorization: `Bearer ${active.accessToken}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      },
-      body: JSON.stringify({
-        user_id: active.user.id,
-        workspace,
-        updated_at: updatedAt,
-      }),
-    });
+    if (expected === 'force') {
+      response = await fetch(`${PROJECT_URL}/rest/v1/user_workspaces?on_conflict=user_id&select=updated_at`, {
+        method: 'POST',
+        headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({ user_id: active.user.id, workspace, updated_at: updatedAt }),
+      });
+    } else if (expected === null) {
+      // Plain insert: if another device created the row meanwhile, it fails with 409.
+      response = await fetch(`${PROJECT_URL}/rest/v1/user_workspaces?select=updated_at`, {
+        method: 'POST',
+        headers: { ...headers, Prefer: 'return=representation' },
+        body: JSON.stringify({ user_id: active.user.id, workspace, updated_at: updatedAt }),
+      });
+    } else {
+      response = await fetch(
+        `${PROJECT_URL}/rest/v1/user_workspaces?user_id=eq.${user}&updated_at=eq.${encodeURIComponent(expected)}&select=updated_at`,
+        {
+          method: 'PATCH',
+          headers: { ...headers, Prefer: 'return=representation' },
+          body: JSON.stringify({ workspace, updated_at: updatedAt }),
+        },
+      );
+    }
   } catch {
     throw new Error(formatCloudError(0));
   }
+  if (response.status === 409) throw new CloudConflictError();
   if (!response.ok) {
     throw new Error(formatCloudError(response.status, await parseErrorMessage(response)));
   }
-  return { session: active, updatedAt };
+  const rows = (await response.json()) as { updated_at?: string }[];
+  if (!rows.length) throw new CloudConflictError();
+  // The server's own spelling of the time, so the next conditional save matches it exactly.
+  return { session: active, updatedAt: rows[0].updated_at ?? updatedAt };
 }

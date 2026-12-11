@@ -478,3 +478,22 @@ test('desktop, one screen: the market scan goes on with the panel folded, the or
   await history.getByText('Anuncio propio', { exact: true }).waitFor();
   await history.getByText('Oferta individual', { exact: true }).waitFor();
 }));
+
+test('desktop: what was typed in the panel survives folding it into the orb and opening it again', { timeout: 40_000 }, () => withPage(async page => {
+  await page.addInitScript(() => {
+    window.__TAURI__ = {
+      core: { invoke: async command => (command === 'launch_get' ? {} : null) },
+      event: { listen: async () => () => {} },
+    };
+  });
+  await navigate(page);
+  await page.locator('.orb').click();
+  await page.locator('nav.radial').getByRole('button', { name: /Constructor/ }).first().click();
+  const search = page.getByRole('searchbox', { name: 'Buscar build' });
+  await search.fill('Gelano');
+  await page.getByRole('button', { name: /Recoger en el orbe/ }).click();
+  await page.locator('.orb-window .orb').waitFor();
+  await page.locator('.orb').click();
+  await page.locator('nav.radial').getByRole('button', { name: /Constructor/ }).first().click();
+  assert.equal(await search.inputValue(), 'Gelano', 'folding into the orb threw away the search');
+}));

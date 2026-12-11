@@ -64,47 +64,16 @@ export function workspaceHasData(workspace: Workspace): boolean {
 }
 
 /**
- * Produces a stable string signature of the workspace content so we can tell whether
- * local and cloud copies match without noisy false positives.
+ * Produces a stable string signature of the whole workspace (keys sorted, so the same data
+ * always gives the same text) to tell whether local and cloud copies match. It covers every
+ * field on purpose: a hand-picked list missed points, the Libro and the Diario, and those
+ * changes never reached the cloud.
  */
 export function workspaceFingerprint(workspace: Workspace): string {
-  const payload = {
-    title: workspace.title,
-    level: workspace.level,
-    job: workspace.job ?? null,
-    roles: workspace.roles ?? [],
-    equipped: workspace.equipped ?? {},
-    pins: workspace.pins ?? {},
-    excluded: workspace.excluded ?? [],
-    enchantments: workspace.enchantments ?? {},
-    deck: workspace.deck ?? null,
-    activeBuildId: workspace.activeBuildId ?? null,
-    savedBuilds: Object.entries(workspace.savedBuilds ?? {})
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([id, b]) => ({
-        id,
-        title: b.title,
-        level: b.level,
-        job: b.job ?? null,
-        equipped: b.equipped ?? {},
-        pins: b.pins ?? {},
-        excluded: b.excluded ?? [],
-        characterId: b.characterId ?? null,
-      })),
-    characters: (workspace.characters ?? []).map(c => ({
-      id: c.id,
-      name: c.name,
-      server: c.server,
-      level: c.level,
-    })),
-    activeCharacterId: workspace.activeCharacterId ?? null,
-    jobLevels: workspace.jobLevels ?? {},
-    inventory: workspace.inventory ?? {},
-    craftPrices: workspace.craftPrices ?? {},
-    recordsCount: workspace.records?.length ?? 0,
-    journalCount: workspace.journal?.length ?? 0,
-  };
-  return JSON.stringify(payload);
+  return JSON.stringify(workspace, (_key, value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+  });
 }
 
 /**

@@ -2,6 +2,13 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.32
+
+- **El panel ya no olvida lo que tenías puesto:** al recogerlo en el orbe, con Alt+Tab o desde la bandeja, se conservan filtros, selecciones, búsquedas y texto a medio escribir.
+- **Cuenta en la nube más fiable:** se guardan todos los cambios (puntos, PA/PM, Libro, Diario…), dos equipos ya no se pisan la copia sin avisar y un fallo de conexión no reintenta sin parar.
+- **Builds y personajes:** abrir una build de «Otras builds» ya no le asigna el personaje de la build anterior.
+- **Precios compartidos:** se leen todos aunque el servidor tenga más de 1000 piezas, y un precio visto por una sola instalación no sustituye a tu escaneo del último día.
+
 ## 0.1.31
 
 - **Elioscope Web abre directo en Constructor:** oculta la pestaña *Combate* en modo Web (barra limpia: Constructor · Catálogo · Oficios · Guía) y redirige automáticamente a Constructor si había una pestaña solo de escritorio guardada.

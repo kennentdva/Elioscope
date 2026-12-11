@@ -355,21 +355,30 @@ export function deleteBuild(workspace: Workspace, id: string): Workspace | null 
   const savedBuilds = { ...workspace.savedBuilds };
   const plan = savedBuilds[next];
   delete savedBuilds[next];
-  return { ...workspace, ...plan, roles: plan.roles, activeBuildId: next, savedBuilds, hiddenBuilds };
+  return { ...workspace, ...plan, ...planOnlyFields(plan), activeBuildId: next, savedBuilds, hiddenBuilds };
+}
+
+/**
+ * Fields a plan may leave out (`normalizeBuildPlan` only writes them when set): spread on their
+ * own, the open build would keep the previous build's character, sex and history.
+ */
+function planOnlyFields(plan: BuildPlan): Pick<BuildPlan, 'roles' | 'characterId' | 'sex' | 'history'> {
+  return { roles: plan.roles, characterId: plan.characterId, sex: plan.sex, history: plan.history };
 }
 
 export function openBuild(workspace: Workspace, id: string, newTitle?: string): Workspace {
   const active = workspace.activeBuildId ?? legacyBuildId;
   if (active === id) return workspace;
   const savedBuilds = { ...workspace.savedBuilds, [active]: normalizeBuildPlan(workspace) };
+  // A new build starts for the character being played; an existing one keeps its own owner.
   const plan = Object.hasOwn(savedBuilds, id)
     ? savedBuilds[id]
-    : normalizeBuildPlan({ title: newTitle ?? id, level: workspace.level });
+    : normalizeBuildPlan({ title: newTitle ?? id, level: workspace.level, characterId: workspace.characterId });
   delete savedBuilds[id];
   return {
     ...workspace,
     ...plan,
-    roles: plan.roles,
+    ...planOnlyFields(plan),
     activeBuildId: id,
     savedBuilds,
   };

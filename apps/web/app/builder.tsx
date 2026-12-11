@@ -1697,8 +1697,11 @@ export default function Builder() {
     label: 'Elioscope',
     actions: [{ label: 'Reiniciar', icon: <RefreshCw size={12} />, onClick: restartApp }],
   } : undefined);
-  if (desktop && shellMode !== 'panel') {
-    return (
+  // Orb and radial menu sit beside the panel instead of replacing it: the panel stays mounted
+  // (only hidden), so filters, selections and half-typed text survive collapsing to the orb,
+  // Alt+Tab and the tray. Unmounting it threw all of that away.
+  const compact = desktop && shellMode !== 'panel';
+  const compactShell = compact && (
       <div className="shell-compact" data-theme={shellTheme} style={shellStyle}>
         {shellMode === 'orb' ? (
           <div className="orb-window">
@@ -1725,13 +1728,14 @@ export default function Builder() {
           />
         )}
       </div>
-    );
-  }
+  );
 
   const activeSection = shellSections.find(section => section.id === tab);
 
   return (
-    <div className={`${desktop ? 'app-shell framed' : 'app-shell'}${shellClosing ? ' closing' : ''}`} data-theme={shellTheme} data-game-theme={gameTheme.chosen ? 'on' : undefined} style={shellStyle}>
+    <>
+    {compactShell}
+    <div className={`${desktop ? 'app-shell framed' : 'app-shell'}${shellClosing ? ' closing' : ''}`} data-theme={shellTheme} data-game-theme={gameTheme.chosen ? 'on' : undefined} style={compact ? { ...shellStyle, display: 'none' } : shellStyle} aria-hidden={compact || undefined}>
       <MobParade enabled={mobsOn} />
       {!desktop && shellMode === 'menu' && (
         <RadialMenu
@@ -1745,14 +1749,14 @@ export default function Builder() {
       )}
       <header className="topbar" data-tauri-drag-region>
         <div className="topbar-inner" data-tauri-drag-region>
-          <Orb
+          {!compact && <Orb
             size={40}
             live={fightLive}
             alert={updateWaiting}
             title={desktop ? 'Recoger en el orbe (clic derecho: reiniciar)' : 'Secciones'}
             onActivate={() => void (desktop ? goShell('orb') : setShellMode('menu'))}
             onContextMenu={desktop ? () => { setOrbQuickRestart(true); void goShell('menu'); } : undefined}
-          />
+          />}
           <div className="panel-title" data-tauri-drag-region>
             {activeSection?.icon}
             <span data-tauri-drag-region>{activeSection?.label ?? 'Elioscope'}</span>
@@ -2737,5 +2741,6 @@ export default function Builder() {
         )}
       </main>
     </div>
+    </>
   );
 }

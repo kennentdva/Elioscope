@@ -631,3 +631,17 @@ test('characters, banks and the owner of each build survive saving and switching
   assert.equal(old.characterId, undefined);
   assert.equal(normalizeWorkspace({ activeCharacterId: 'fantasma' }).activeCharacterId, undefined, 'active must exist');
 });
+
+test('opening a build does not carry the previous build\'s character, sex or history', () => {
+  const history = [{ at: 1, label: 'inicio', equipped: {} }] as unknown as NonNullable<ReturnType<typeof normalizeWorkspace>['history']>;
+  const workspace = { ...normalizeWorkspace({ title: 'Mía', characterId: 'pj1', sex: 1, activeBuildId: 'a',
+    savedBuilds: { b: { title: 'Otra sin personaje', level: 50 } } }), history };
+  const other = openBuild(workspace, 'b');
+  assert.equal(other.characterId, undefined, 'an «Otras builds» build stays without a character');
+  assert.equal(other.sex, undefined);
+  assert.equal(other.history, undefined);
+  assert.equal(other.savedBuilds?.a.characterId, 'pj1', 'the build left behind keeps its character');
+  assert.equal(openBuild(workspace, 'nueva', 'Nueva').characterId, 'pj1', 'a new build is for the character being played');
+  const back = deleteBuild(openBuild(workspace, 'b'), 'b');
+  assert.equal(back?.characterId, 'pj1', 'deleting the open build opens the next with its own character');
+});

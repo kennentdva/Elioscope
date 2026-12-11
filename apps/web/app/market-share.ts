@@ -5,7 +5,7 @@
  * (supabase/migrations/003_market_prices.sql). Its own opt-in, apart from the Comunidad one.
  */
 import { communityReady, communityRequest, installId } from './community';
-import type { CommunityPrice, MarketReport } from './market-share-logic';
+import { readAllPages, type CommunityPrice, type MarketReport } from './market-share-logic';
 
 /**
  * Enabled: migration 003 (`market_reports`, `market_latest`, 10-min pg_cron refresh)
@@ -50,9 +50,15 @@ export async function loadCommunityPrices(server: string): Promise<Record<number
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey(server)) ?? 'null') as Cached | null;
     if (cached && Date.now() - cached.at < CACHE_TTL) return cached.prices;
-    const response = await communityRequest(`market_latest?select=item_id,kamas,sockets,sublimation,seen_at,installs&server=eq.${encodeURIComponent(server)}`);
-    if (!response.ok) return cached?.prices ?? {};
-    const rows = await response.json() as { item_id: number; kamas: number; sockets: number[]; sublimation: boolean; seen_at: string; installs: number }[];
+    type Row = { item_id: number; kamas: number; sockets: number[]; sublimation: boolean; seen_at: string; installs: number };
+    const rows = await readAllPages<Row>(async (from, to) => {
+      const response = await communityRequest(
+        `market_latest?select=item_id,kamas,sockets,sublimation,seen_at,installs&server=eq.${encodeURIComponent(server)}&order=item_id`,
+        { headers: { 'Range-Unit': 'items', Range: `${from}-${to}` } },
+      );
+      return response.ok ? await response.json() as Row[] : null;
+    });
+    if (!rows) return cached?.prices ?? {};
     const prices = Object.fromEntries(rows.map(row => [row.item_id, { kamas: row.kamas, sockets: row.sockets, sublimation: row.sublimation, at: Date.parse(row.seen_at), installs: row.installs }]));
     localStorage.setItem(cacheKey(server), JSON.stringify({ at: Date.now(), prices }));
     return prices;

@@ -7,6 +7,7 @@ import {
   validateCredentials,
   workspaceHasData,
   workspaceStats,
+  workspaceFingerprint,
 } from './cloud-sync-logic.ts';
 
 test('validateCredentials rejects malformed emails and short signup passwords', () => {
@@ -47,4 +48,15 @@ test('formatCloudError translates common Supabase Auth and hibernation errors to
   assert.match(formatCloudError(422, 'User already registered'), /ya tiene una cuenta/i);
   assert.match(formatCloudError(521), /pausado|inaccesible/i);
   assert.match(formatCloudError(0), /Sin conexión/i);
+});
+
+test('the fingerprint changes with any edit, so every change reaches the cloud', () => {
+  const base = normalizeWorkspace({ title: 'X', level: 200, points: { major_ap: 1 },
+    records: [{ kind: 'purchase', item_id: 1, kamas: 100 }] });
+  const fp = workspaceFingerprint(base);
+  assert.notEqual(workspaceFingerprint({ ...base, points: { major_mp: 1 } }), fp, 'characteristic points');
+  assert.notEqual(workspaceFingerprint({ ...base, ap: 13 }), fp, 'AP');
+  assert.notEqual(workspaceFingerprint({ ...base, records: [{ ...base.records[0], kamas: 999 } as typeof base.records[number]] }), fp, 'a Libro price');
+  const reordered = Object.fromEntries(Object.entries(base).reverse()) as typeof base;
+  assert.equal(workspaceFingerprint(reordered), fp, 'key order does not matter');
 });

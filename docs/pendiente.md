@@ -5,6 +5,7 @@ Actualizado el 2026-12-10 tras publicar `v0.1.27` y completar las mejoras grande
 ## 1. Supabase (hecho)
 - **Cuenta en la nube (`user_workspaces`, migración 004):** aplicada y verificada en `ndqaptldjharlkybiidu` con RLS estricto.
 - **Precios compartidos por servidor (`market_reports` + `market_latest` + `pg_cron`, migración 003):** aplicada y activada (`MARKET_SHARING_READY = true`).
+- **Pendiente — migración 005 (`005_market_reports_clock_margin.sql`):** acepta precios con la hora del PC hasta 10 min adelantada. Aplicarla a mano en el editor SQL de `ndqaptldjharlkybiidu` (la conexión de las IA es de solo lectura).
 
 ## 2. Probar en vivo con Wakfu (con el juego abierto)
 - **Escaneo del mercado** (Libro › Escanear mercado) con el Mercadillo en «Buscar» filtrado por una sola rareza:

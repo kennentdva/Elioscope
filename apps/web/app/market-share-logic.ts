@@ -29,6 +29,8 @@ export function reportsFromPage(server: string, rows: { itemId: number; kamas: n
   return [...cheapest.values()].map(row => ({ server, item_id: row.itemId, kamas: row.kamas, sockets: row.sockets.slice(0, 4), sublimation: row.sublimation, seen_at }));
 }
 
+const ONE_DAY_MS = 24 * 3_600_000;
+
 /** A piece's price as the community summary gives it (`market_latest`). */
 export type CommunityPrice = { kamas: number; sockets: number[]; sublimation: boolean; at: number; installs: number };
 export type SourcedMarket = MarketInfo & { source: 'me' | 'community'; installs?: number };
@@ -36,12 +38,33 @@ export type SourcedMarket = MarketInfo & { source: 'me' | 'community'; installs?
 /**
  * The player's own scan and the community's price of one piece: the newer one wins, so a
  * piece someone else scanned an hour ago beats the player's scan of last week. The player's
- * own offers (with sockets) stay when theirs is the newer price.
+ * own offers (with sockets) stay when theirs is the newer price. A community price seen by a
+ * single install only wins over an own price older than a day.
  */
 export function pickMarket(own: MarketInfo | undefined, community: CommunityPrice | undefined): SourcedMarket | undefined {
-  if (community && (!own || community.at > own.at)) {
+  // Install ids are anonymous and free to make up: a price seen by a single install does not
+  // outvote the player's own price of the last day.
+  const ownIsFresh = own !== undefined && community !== undefined && community.at - own.at < ONE_DAY_MS;
+  const trusted = community !== undefined && (community.installs >= 2 || !ownIsFresh);
+  if (community && trusted && (!own || community.at > own.at)) {
     return { kamas: community.kamas, at: community.at, source: 'community', installs: community.installs,
       offers: [{ kamas: community.kamas, sockets: community.sockets, sublimation: community.sublimation, at: community.at }] };
   }
   return own && { ...own, source: 'me' };
+}
+
+/**
+ * Supabase returns at most 1000 rows per request: a server with more priced pieces lost the
+ * rest without a word. Reads page after page until a short one; null if any page fails.
+ */
+export async function readAllPages<T>(readPage: (from: number, to: number) => Promise<T[] | null>, pageSize = 1000, maxPages = 50): Promise<T[] | null> {
+  const rows: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const chunk = await readPage(from, from + pageSize - 1);
+    if (!chunk) return null;
+    rows.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return rows;
 }
