@@ -1,8 +1,9 @@
 'use client';
 
 import { AlertTriangle, ArrowDown, ArrowUp, Minus, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { EquipmentIcon, ItemPicture } from './armory';
+import { getTauriBridge } from './combat-native';
 import {
   slotNames,
   type Characteristics,
@@ -34,6 +35,76 @@ import { ElementPicker } from './element-picker';
 
 
 const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
+
+let stateTextsPromise: Promise<Record<string, string>> | null = null;
+function useStateTexts(): Record<string, string> {
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const bridge = getTauriBridge();
+    if (!bridge) return;
+    let alive = true;
+    stateTextsPromise ??= bridge.core
+      .invoke<Record<string, string>>('game_state_texts')
+      .catch(() => ({}));
+    void stateTextsPromise.then(map => {
+      if (alive && map) setTexts(map);
+    });
+    return () => { alive = false; };
+  }, []);
+  return texts;
+}
+
+function SubHoverCard({
+  sub,
+  description,
+  fitsNow,
+  rect,
+}: {
+  sub: SublimationItem;
+  description?: string;
+  fitsNow?: boolean;
+  rect: { left: number; right: number; top: number; bottom: number };
+}) {
+  const width = 290;
+  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
+  const left = rect.right + 10 + width <= vw ? rect.right + 10 : Math.max(8, rect.left - width - 10);
+  const top = Math.max(8, Math.min(rect.top, vh - 220));
+  const kind = sub.epic ? 'Sublimación épica' : sub.relic ? 'Sublimación reliquia' : 'Pergamino de sublimación';
+  return (
+    <aside className="piece-hover-card sub-hover-card" role="tooltip" style={{ left, top }}>
+      <header>
+        <ItemPicture gfxId={sub.gfx_id} size={30} />
+        <div>
+          <strong>{sub.name}</strong>
+          <small>
+            {kind} · +{sub.level} nv.{sub.max_stack ? ` · máx. ${sub.max_stack}` : ''}
+          </small>
+        </div>
+      </header>
+      {sub.pattern.length > 0 && (
+        <div className="sub-hover-pattern">
+          <span>Colores en orden:</span>
+          <div className="sub-pattern">
+            {sub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
+          </div>
+          {fitsNow !== undefined && (
+            <small className={fitsNow ? 'sub-fit-ok' : 'sub-fit-no'}>
+              {fitsNow ? 'Encaja ahora' : 'Requiere cambiar colores'}
+            </small>
+          )}
+        </div>
+      )}
+      {description ? (
+        <p className="sub-hover-desc">{description}</p>
+      ) : (
+        <p className="sub-hover-desc muted">
+          Efecto pasivo de combate. El JSON público de Ankama no incluye el texto de estado; en Elioscope Desktop con Wakfu instalado se lee automáticamente del juego.
+        </p>
+      )}
+    </aside>
+  );
+}
 
 // Socket shapes as the game draws them: red square, green pentagon, blue triangle, white round.
 const socketFill: Record<number, string> = { 0: 'none', 1: '#e0463a', 2: '#3fbf55', 3: '#2f9be0', 4: '#eef2f6' };
@@ -107,9 +178,29 @@ export function EnchantmentsPanel({
 }) {
   const [subSearch, setSubSearch] = useState('');
   const [showAllSubs, setShowAllSubs] = useState(false);
+  const [hoveredSub, setHoveredSub] = useState<{
+    sub: SublimationItem;
+    fitsNow?: boolean;
+    rect: { left: number; right: number; top: number; bottom: number };
+  } | null>(null);
+  const stateTexts = useStateTexts();
+  const subDescription = (sub: SublimationItem | undefined) =>
+    sub?.state_id !== undefined ? stateTexts[String(sub.state_id)] : undefined;
 
-  const equippedSlots = useMemo(() => slotOrder.filter(id => equipped[id] !== undefined), [equipped]);
-  const activeSlot = slot && equipped[slot] !== undefined ? slot : (equippedSlots[0] ?? 0);
+  const equippedSlots = useMemo(
+    () =>
+      slotOrder.filter(id => {
+        const item = equipped[id];
+        if (item === undefined) return false;
+        const meta = itemOf(item);
+        if (isSocketableSlot(id, meta?.no_shards)) return true;
+        // Keep non-socketable pieces (emblem/pet/mount/accessory/offhand) only if they have variable elements to choose.
+        const ch = characteristicsOf?.(item);
+        return Boolean(ch?.random_masteries?.length || ch?.random_resistances?.length);
+      }),
+    [equipped, itemOf, characteristicsOf],
+  );
+  const activeSlot = slot && equippedSlots.includes(slot) ? slot : (equippedSlots[0] ?? 0);
   const itemId = activeSlot ? equipped[activeSlot] : undefined;
   const piece = itemId !== undefined ? itemOf(itemId) : undefined;
   const current: PieceEnchantment = (activeSlot ? enchantments[activeSlot] : undefined) ?? { sockets: [] };
@@ -487,13 +578,27 @@ export function EnchantmentsPanel({
               </div>
 
               {activeSub && (
-                <div className="sub-active">
+                <div
+                  className="sub-active"
+                  onMouseEnter={e => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setHoveredSub({
+                      sub: activeSub,
+                      fitsNow: matchesSocketPattern(current.sockets, activeSub.pattern),
+                      rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                    });
+                  }}
+                  onMouseLeave={() => setHoveredSub(null)}
+                >
                   <ItemPicture gfxId={activeSub.gfx_id} size={26} />
                   <div className="sub-active-text">
                     <strong>{activeSub.name}</strong>
                     <small>
                       +{activeSub.level} nv.{activeSub.max_stack ? ` · máx. ${activeSub.max_stack}` : ''}
                     </small>
+                    {subDescription(activeSub) && (
+                      <small className="sub-effect-line">{subDescription(activeSub)}</small>
+                    )}
                   </div>
                   <div className="sub-pattern">
                     {activeSub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
@@ -527,12 +632,24 @@ export function EnchantmentsPanel({
                   onChange={event => setSubSearch(event.target.value)}
                 />
                 {standardSubs.length > 0 ? (
-                  <ul className="sub-list">
+                  <ul className="sub-list" onMouseLeave={() => setHoveredSub(null)}>
                     {standardSubs.slice(0, 40).map(sub => {
                       const fitsNow = matchesSocketPattern(current.sockets, sub.pattern);
                       const isChosen = current.sublimation === sub.id;
                       return (
-                        <li key={sub.id} className="sub-row" data-selected={isChosen}>
+                        <li
+                          key={sub.id}
+                          className="sub-row"
+                          data-selected={isChosen}
+                          onMouseEnter={e => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setHoveredSub({
+                              sub,
+                              fitsNow,
+                              rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                            });
+                          }}
+                        >
                           <div className="sub-pattern">
                             {sub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
                           </div>
@@ -586,6 +703,9 @@ export function EnchantmentsPanel({
                   ))}
                 </select>
               </div>
+              {activeSpecial && subDescription(activeSpecial) && (
+                <p className="sub-effect-line">{subDescription(activeSpecial)}</p>
+              )}
             </section>
           )}
 
@@ -595,6 +715,14 @@ export function EnchantmentsPanel({
         </div>
       )}
       </div>
+      {hoveredSub && (
+        <SubHoverCard
+          sub={hoveredSub.sub}
+          description={subDescription(hoveredSub.sub)}
+          fitsNow={hoveredSub.fitsNow}
+          rect={hoveredSub.rect}
+        />
+      )}
     </div>
   );
 }

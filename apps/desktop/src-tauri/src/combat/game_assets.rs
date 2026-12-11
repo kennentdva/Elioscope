@@ -510,6 +510,36 @@ pub fn game_tips(install: &Path, lang: &str) -> Vec<(i64, String)> {
     game_texts(&install.join("contents"), lang).map_or_else(Vec::new, |text| texts_of_kind(&text, 156))
 }
 
+/// Official state/sublimation descriptions (`content.9.<state_id>`) from the player's install,
+/// cleaned of HTML markup. Read at use for Encantamientos tooltips; never bundled.
+pub fn state_texts_by_id(install: &Path, lang: &str) -> HashMap<u32, String> {
+    game_texts(&install.join("contents"), lang).map_or_else(HashMap::new, |text| parse_state_texts(&text))
+}
+
+fn parse_state_texts(text: &str) -> HashMap<u32, String> {
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("content.9.") else { continue };
+        let Some((id, raw)) = rest.split_once('=') else { continue };
+        let Ok(id) = id.parse::<u32>() else { continue };
+        let mut out = String::with_capacity(raw.len());
+        let mut in_tag = false;
+        for c in raw.replace("\\n", " · ").chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' if in_tag => in_tag = false,
+                _ if !in_tag => out.push(c),
+                _ => {}
+            }
+        }
+        let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !cleaned.is_empty() {
+            map.insert(id, cleaned);
+        }
+    }
+    map
+}
+
 fn texts_of_kind(text: &str, kind: u32) -> Vec<(i64, String)> {
     let prefix = format!("content.{kind}.");
     let mut rows: Vec<(i64, String)> = text
@@ -860,6 +890,9 @@ mod tests {
 
         let descs = quest_description_map(en, es);
         assert_eq!(descs.get("quest for the dofus").map(String::as_str), Some("Explora la isla."));
+
+        let states = parse_state_texts("content.9.5981=<b>+1 PA</b>\\n+10% Daños infligidos\n");
+        assert_eq!(states.get(&5981).map(String::as_str), Some("+1 PA · +10% Daños infligidos"));
     }
 
     #[test]

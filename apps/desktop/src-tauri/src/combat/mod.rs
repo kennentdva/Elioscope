@@ -1638,6 +1638,15 @@ pub async fn game_translate_search(
     .unwrap_or_default())
 }
 
+/// Official state/sublimation descriptions (`content.9.<state_id>`) from the player's install.
+#[tauri::command]
+pub async fn game_state_texts(state: State<'_, CombatState>) -> Result<std::collections::HashMap<u32, String>, String> {
+    let Some(install) = state.icons.game_install() else { return Ok(Default::default()) };
+    Ok(tauri::async_runtime::spawn_blocking(move || game_assets::state_texts_by_id(&install, "es"))
+        .await
+        .unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn combat_portrait_base(state: State<'_, CombatState>) -> Option<String> {
     state.icons.has_portraits().then(|| state.local_base()).flatten()

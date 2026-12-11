@@ -9,10 +9,12 @@ import { isRareQuality, keyLosses, rarePieceCheck, summarizeSheet, type RareChec
 import {
   combinedMasterySum,
   comparePieceAgainstCurrent,
+  pieceMasteryTotal,
   SUM_MASTERY_OPTIONS,
   type PieceComparison,
   type SumMasteryKey,
 } from './piece-compare-logic';
+import { isSocketableSlot } from './enchantments-logic';
 import { usePersistedState } from './persisted-state';
 import { CharacterSheetView } from './character-sheet';
 import {
@@ -173,6 +175,7 @@ export function CharacteristicList({ value }: { value?: Characteristics }) {
     rows.push({ key: `rr${index}`, label: `Resistencia en ${spread.elements} ${spread.elements === 1 ? 'elemento' : 'elementos'}`, icon: 'RES_IN_PERCENT', amount: signed(spread.value) });
   }
   if (!rows.length) return null;
+  const masterySum = pieceMasteryTotal(value);
   return (
     <dl className="sheet-characteristics">
       {rows.map(row => (
@@ -181,6 +184,12 @@ export function CharacteristicList({ value }: { value?: Characteristics }) {
           <dd>{row.amount}</dd>
         </div>
       ))}
+      {masterySum && (
+        <div className="sheet-mastery-total" title={masterySum.parts.join(' + ')}>
+          <dt><WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={14} /><span>Dominio total</span></dt>
+          <dd>+{fmt(masterySum.total)} <small>({masterySum.parts.join(' + ')})</small></dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -406,7 +415,7 @@ export function EquipmentForge({
                 {equipped[shownRow.slot] === shownRow.id
                   ? <>
                     <button type="button" className="button secondary compact" disabled={!ready || busy} onClick={() => onUnequip(shownRow.slot)}>Desequipar</button>
-                    {onOpenEnchantments && <button type="button" className="button ghost compact" onClick={() => onOpenEnchantments(shownRow.slot)}>Engarces</button>}
+                    {onOpenEnchantments && isSocketableSlot(shownRow.slot) && <button type="button" className="button ghost compact" onClick={() => onOpenEnchantments(shownRow.slot)}>Engarces</button>}
                   </>
                   : <button type="button" className="button primary compact" disabled={!ready || busy}
                     onClick={() => onEquip(shownRow.slot, shownRow.id)}>{detailPreview.conflicts.length ? 'Equipar y quitar' : 'Equipar'}</button>}

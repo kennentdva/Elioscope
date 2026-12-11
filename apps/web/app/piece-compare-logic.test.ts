@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { characterSheet } from './character-sheet-logic.ts';
-import { combinedMasterySum, comparePieceAgainstCurrent } from './piece-compare-logic.ts';
+import { combinedMasterySum, comparePieceAgainstCurrent, pieceMasteryTotal } from './piece-compare-logic.ts';
+
+test('pieceMasteryTotal sums elemental + melee on a helmet (65 + 88 = 153)', () => {
+  const sum = pieceMasteryTotal({ mastery_elemental: 65, mastery_melee: 88, hp: 304 });
+  assert.deepEqual(sum, { total: 153, parts: ['65 elem.', '88 melé'] });
+  assert.equal(pieceMasteryTotal({ mastery_elemental: 65 }), null);
+});
 
 test('combinedMasterySum adds melee + elemental + random masteries cleanly (100 + 100 = 200)', () => {
   const chars = {

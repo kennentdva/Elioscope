@@ -61,6 +61,43 @@ export function combinedMasterySum(
   return total;
 }
 
+export interface PieceMasterySummary {
+  total: number;
+  parts: string[];
+}
+
+/**
+ * Total offensive mastery on a single piece: best elemental (elemental + random + strongest mono)
+ * plus every positive secondary mastery (melee, distance, critical, rear, berserk).
+ * Returns null when the piece has fewer than 2 mastery sources or no positive mastery.
+ */
+export function pieceMasteryTotal(characteristics: Characteristics | undefined): PieceMasterySummary | null {
+  if (!characteristics) return null;
+  const parts: string[] = [];
+  let total = 0;
+  const elem = combinedMasterySum(characteristics, ['elemental']);
+  if (elem > 0) {
+    total += elem;
+    parts.push(`${elem} elem.`);
+  }
+  const secondary: [keyof Characteristics, string][] = [
+    ['mastery_melee', 'melé'],
+    ['mastery_distance', 'dist.'],
+    ['mastery_critical', 'crít.'],
+    ['mastery_rear', 'esp.'],
+    ['mastery_berserk', 'bers.'],
+  ];
+  for (const [key, label] of secondary) {
+    const v = characteristics[key];
+    if (typeof v === 'number' && v > 0) {
+      total += v;
+      parts.push(`${v} ${label}`);
+    }
+  }
+  if (parts.length < 2 || total <= 0) return null;
+  return { total, parts };
+}
+
 export type PieceVerdictKind = 'better' | 'trade' | 'worse';
 
 export interface PieceComparison {

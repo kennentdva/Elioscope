@@ -2640,6 +2640,18 @@ button.jw-slot { cursor: pointer; }
   font-family: var(--mono); font-size: .76rem; text-align: right;
 }
 .sheet-price-edit input:focus { outline: none; border-color: var(--wakfu); }
+.sub-hover-pattern { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .73rem; color: var(--muted); margin: 4px 0; }
+.sub-fit-ok { color: #8ef0a4; font-weight: 600; }
+.sub-fit-no { color: #f2ad4e; font-weight: 600; }
+.sub-hover-desc { margin: 4px 0 0; font-size: .78rem; line-height: 1.42; color: var(--text); }
+.sub-hover-desc.muted { color: var(--muted); font-size: .73rem; }
+.sub-effect-line { display: block; margin: 3px 0 0; font-size: .74rem; line-height: 1.38; color: #b9d9d4; }
+.sheet-mastery-total {
+  margin-top: 4px; padding-top: 5px;
+  border-top: 1px dashed color-mix(in srgb, var(--gold, #e8c46a) 45%, var(--line));
+}
+.sheet-mastery-total dt span, .sheet-mastery-total dd { color: #f4d88c; font-weight: 700; }
+.sheet-mastery-total dd small { font-weight: 500; font-size: .72em; color: var(--muted); }
 .sum-badge {
   display: inline-flex; align-items: center; gap: 3px;
   padding: 1px 6px; border-radius: 999px;

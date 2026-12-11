@@ -2,6 +2,12 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.22
+
+- **Tooltips de sublimaciones:** al pasar el ratón por cualquier sublimación en Encantamientos se muestra su tarjeta flotante con patrón de colores, nivel, acumulación máxima y efecto oficial en español (leído al vuelo de tu instalación de Wakfu en escritorio).
+- **Dominio total en cada pieza:** las piezas con 2 o más dominios muestran su suma total dorada al pie de las estadísticas (ej. `Dominio total: +153 (65 elem. + 88 melé)`).
+- **Sin engarces en ranuras que no los admiten:** mascota, montura, emblema y accesorio ya no aparecen como engarzables ni muestran botón *Engarces*.
+
 ## 0.1.21
 
 - **Cuenta sencilla opcional y sincronización en la nube:** botón *Cuenta* en la barra superior para crear cuenta o iniciar sesión (Supabase Auth + `user_workspaces` con RLS estricto), con auto-guardado y resolución segura de conflictos si hay datos en el navegador y en la nube.
