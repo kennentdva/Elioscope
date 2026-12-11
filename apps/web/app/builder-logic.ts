@@ -263,6 +263,11 @@ export function normalizeWorkspace(raw: unknown): Workspace {
         .filter(([id, kamas]) => Number.isSafeInteger(Number(id)) && Number.isFinite(kamas) && (kamas as number) > 0)
         .slice(0, 5000)) as Record<number, number>
       : undefined,
+    craftPriceDates: data.craftPriceDates && typeof data.craftPriceDates === 'object'
+      ? Object.fromEntries(Object.entries(data.craftPriceDates)
+        .filter(([id, at]) => Number.isSafeInteger(Number(id)) && Number.isFinite(at) && (at as number) > 0)
+        .slice(0, 5000)) as Record<number, number>
+      : undefined,
     activeBuildId: typeof data.activeBuildId === 'string' ? data.activeBuildId : undefined,
     savedBuilds,
     characters: normalizeCharacters(data.characters),

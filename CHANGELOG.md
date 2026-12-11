@@ -2,6 +2,11 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.26
+
+- **Precio rápido directo en cada fila de Equipo:** cajita `K` inline junto a *Equipar* para anotar el precio en kamas sin abrir la ficha ni ir al Catálogo (guarda con `Enter` o al salir, y se integra al instante con *Máx. kamas* y *Más baratas*).
+- **Fecha y hora de cada precio manual:** se guarda cuándo escribiste el precio (`craftPriceDates`), gana siempre el precio más reciente (tu anotación o un escaneo nuevo) y se muestra junto al precio (`hoy 20:12`, `ayer …`, `hace X d`).
+
 ## 0.1.25
 
 - **Armas a 2 manos reflejadas en las 2 ranuras:** al equipar un arma a 2 manos, la ranura de **Segunda mano** muestra automáticamente el mismo arma atenuada con etiqueta `2M` (como en Wakfu) para dejar claro que está ocupada y no buscar escudo o daga por error.

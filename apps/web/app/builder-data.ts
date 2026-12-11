@@ -224,6 +224,8 @@ export type Workspace = {
   jobLevelUpsSeen?: string[];
   /** Unit prices the player set in Oficios (kamas), by item id. They win over Libro trades. */
   craftPrices?: Record<number, number>;
+  /** Epoch ms timestamp when each manual price in `craftPrices` was entered. */
+  craftPriceDates?: Record<number, number>;
   activeBuildId?: string;
   savedBuilds?: Record<string, BuildPlan>;
   /** The player's characters (see characters-logic.ts). The active one's progress is in the fields above. */

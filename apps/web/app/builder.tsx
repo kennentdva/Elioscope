@@ -799,6 +799,7 @@ export default function Builder() {
   const marketOf = useMemo(() => {
     const prices = storedScanPrices(), offers = storedScanOffers();
     const manual = workspace.craftPrices ?? {};
+    const manualDates = workspace.craftPriceDates ?? {};
     const catalogPrices = new Map<number, number>();
     for (const c of workspace.catalog?.candidates ?? []) {
       if (typeof c.option.kamas === 'number' && c.option.kamas > 0 && !catalogPrices.has(c.item_id)) {
@@ -807,11 +808,16 @@ export default function Builder() {
     }
     return (id: number) => {
       const fromMarket = pickMarket(marketInfoOf(id, prices, offers), communityPrices[id]);
+      const manualPrice = manual[id];
+      const manualAt = manualDates[id] ?? 0;
+      if (manualPrice && manualPrice > 0 && (!fromMarket || manualAt >= fromMarket.at)) {
+        return { kamas: manualPrice, at: manualAt, offers: fromMarket?.offers ?? [] };
+      }
       if (fromMarket) return fromMarket;
-      const custom = manual[id] ?? catalogPrices.get(id);
+      const custom = catalogPrices.get(id);
       return custom && custom > 0 ? { kamas: custom, at: 0, offers: [] } : undefined;
     };
-  }, [scanVersion, communityPrices, workspace.craftPrices, workspace.catalog]);
+  }, [scanVersion, communityPrices, workspace.craftPrices, workspace.craftPriceDates, workspace.catalog]);
   // Where build pieces come from: this character's jobs and stock, the Diario, prices and who holds what.
   const originContext = useMemo(() => ({
     jobLevels: workspace.jobLevels ?? {},
@@ -1180,10 +1186,17 @@ export default function Builder() {
   }
   async function setManualItemPrice(itemId: number, kamas: number | null) {
     const clean = kamas !== null && Number.isSafeInteger(kamas) && kamas > 0 ? kamas : null;
+    const now = Date.now();
     await persist(value => {
       const craftPrices = { ...(value.craftPrices ?? {}) };
-      if (clean === null) delete craftPrices[itemId];
-      else craftPrices[itemId] = clean;
+      const craftPriceDates = { ...(value.craftPriceDates ?? {}) };
+      if (clean === null) {
+        delete craftPrices[itemId];
+        delete craftPriceDates[itemId];
+      } else {
+        craftPrices[itemId] = clean;
+        craftPriceDates[itemId] = now;
+      }
       const catalog = value.catalog
         ? {
             ...value.catalog,
@@ -1192,7 +1205,7 @@ export default function Builder() {
             ),
           }
         : value.catalog;
-      return { ...value, craftPrices, catalog };
+      return { ...value, craftPrices, craftPriceDates, catalog };
     }, true);
     setMessage(clean ? `Precio guardado para ${name(itemId)}: ${currency(clean)}.` : `Precio manual borrado para ${name(itemId)}.`);
   }
@@ -2027,7 +2040,7 @@ export default function Builder() {
               }
               sheetFor={sheetForEquipment} slotRows={position => listSetEquipment(workspace.catalog, equipmentIndex, workspace.level, position, '')} preview={(position, id) => previewEquip(workspace, workspace.catalog ?? emptyCatalog, equipmentIndex, position, id)}
               onEquip={equipPiece} onUnequip={position => setEquipped(position)}
-              manualPrices={workspace.craftPrices} onSetPrice={setManualItemPrice}
+              manualPrices={workspace.craftPrices} manualPriceDates={workspace.craftPriceDates} onSetPrice={setManualItemPrice}
               itemTools={item => {
                 const id = item.id;
                 const position = item.slot;

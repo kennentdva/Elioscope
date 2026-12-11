@@ -286,7 +286,7 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, manualPrices, onSetPrice,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, manualPrices, manualPriceDates, onSetPrice,
 }: {
   /** Market price and offers of a piece (scan, later also the community). */
   marketOf?: (id: number) => MarketInfo | undefined;
@@ -294,6 +294,8 @@ export function EquipmentForge({
   blockedBy?: Record<number, number>;
   /** Hand-entered prices saved in the workspace. */
   manualPrices?: Record<number, number>;
+  /** Epoch ms timestamps for hand-entered prices. */
+  manualPriceDates?: Record<number, number>;
   /** Persist a manual price for any piece across Equipo, Armador, Catálogo and Oficios. */
   onSetPrice?: (itemId: number, kamas: number | null) => void;
   /** Socket colours of the piece worn in a slot, to rank offers by the sockets you need. */
@@ -493,9 +495,10 @@ export function EquipmentForge({
                   return next;
                 });
               };
+              const savedAt = manualPriceDates?.[shownRow.id];
               return (
                 <label className="sheet-price-edit">
-                  <span>Precio manual (K)</span>
+                  <span>Precio manual (K){savedAt ? <small> · {seenWhen(savedAt)}</small> : null}</span>
                   <input
                     type="number"
                     min={1}
@@ -904,7 +907,7 @@ export function EquipmentForge({
                   <span className="forge-item-text">
                     <strong>{row.name}</strong>
                     <small>Nv. {row.level}{!slot && ` · ${slotNames[row.slot]}`}{row.quality !== undefined && ` · ${qualities[row.quality]?.label}`}
-                      {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={`Precio del mercado, visto ${seenWhen(market.at)}`}> · {kamasText(market.kamas)}</span>; })()}</small>
+                      {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={market.at > 0 ? `Precio visto ${seenWhen(market.at)}` : 'Precio guardado'}> · {kamasText(market.kamas)}{market.at > 0 && ` (${seenWhen(market.at)})`}</span>; })()}</small>
                   </span>
                   <span className="forge-deltas">
                     {(sumMasteries.length > 0 || sort === 'mastery_total') && (() => {
@@ -940,6 +943,47 @@ export function EquipmentForge({
                     })}
                   </span>
                 </button>
+                {onSetPrice && (() => {
+                  const saved = manualPrices?.[row.id];
+                  const market = marketOf?.(row.id);
+                  const draft = priceDrafts[row.id];
+                  const val = draft !== undefined ? draft : (saved ? String(saved) : '');
+                  const commit = (rawText: string) => {
+                    const trimmed = rawText.trim();
+                    const parsed = trimmed ? Number(trimmed) : null;
+                    const kamas = parsed !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+                    if (kamas !== (saved ?? null)) onSetPrice(row.id, kamas);
+                    setPriceDrafts(prev => {
+                      const next = { ...prev };
+                      delete next[row.id];
+                      return next;
+                    });
+                  };
+                  return (
+                    <label className="forge-row-price" title="Escribir precio en kamas (Enter para guardar)">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        step={1}
+                        aria-label={`Precio en kamas de ${row.name}`}
+                        placeholder={market ? String(market.kamas) : 'Precio K'}
+                        value={val}
+                        onClick={e => e.stopPropagation()}
+                        onChange={e => setPriceDrafts(prev => ({ ...prev, [row.id]: e.target.value }))}
+                        onBlur={e => commit(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commit(e.currentTarget.value);
+                            e.currentTarget.blur();
+                          }
+                        }}
+                      />
+                      <span aria-hidden="true">K</span>
+                    </label>
+                  );
+                })()}
                 <button type="button" className="equip-button" disabled={!ready || busy} aria-pressed={isEquipped}
                   aria-label={isEquipped ? `Desequipar ${row.name} de ${slotNames[row.slot]}` : `Equipar ${row.name} en ${slotNames[row.slot]}`}
                   title={isEquipped ? 'Desequipar' : 'Equipar'}

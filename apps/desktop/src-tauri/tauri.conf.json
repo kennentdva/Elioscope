@@ -1,6 +1,6 @@
 {
   "productName": "Elioscope",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "identifier": "app.elioscope.desktop",
   "build": {
     "frontendDist": "../../web/out"
