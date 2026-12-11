@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 const PREFIX = 'elioscope.ui.';
 
@@ -42,9 +42,23 @@ export function usePersistedState<T>(
   initialValue: T,
   validate?: (value: unknown) => value is T,
 ): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => readPersisted(key, initialValue, validate));
+  // Start with `initialValue` so SSR/static HTML matches the first client render (avoids React #418).
+  const [value, setValue] = useState<T>(initialValue);
+  const hydrated = useRef(false);
+  const initialRef = useRef(initialValue);
+  const validateRef = useRef(validate);
+  validateRef.current = validate;
+
   useEffect(() => {
+    const saved = readPersisted(key, initialRef.current, validateRef.current);
+    hydrated.current = true;
+    setValue(saved);
+  }, [key]);
+
+  useEffect(() => {
+    if (!hydrated.current) return;
     writePersisted(key, value);
   }, [key, value]);
+
   return [value, setValue];
 }

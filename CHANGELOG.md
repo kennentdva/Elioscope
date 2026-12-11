@@ -2,6 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.23
+
+- **Corrección de hidratación en filtros persistentes:** evita el error de hidratación de React (`#418`) al recargar la página con filtros o pestañas guardadas en `localStorage`, desbloqueando la publicación de las novedades de `0.1.21`–`0.1.22` (cuenta en la nube, suma combinada y dominio total por pieza, tooltips de sublimaciones, pantalla completa y persistencia de filtros/precios).
+
 ## 0.1.22
 
 - **Tooltips de sublimaciones:** al pasar el ratón por cualquier sublimación en Encantamientos se muestra su tarjeta flotante con patrón de colores, nivel, acumulación máxima y efecto oficial en español (leído al vuelo de tu instalación de Wakfu en escritorio).
