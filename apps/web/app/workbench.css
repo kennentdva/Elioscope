@@ -1699,3 +1699,218 @@
   color: var(--muted);
   font-weight: 400;
 }
+
+/* Shopping List & Side-by-Side Build Comparator in Summary */
+.shopping-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shopping-head h2 {
+  margin: 0;
+}
+
+.shopping-head .hint {
+  margin: 2px 0 0;
+}
+
+.shopping-items {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.shopping-items li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--deep);
+}
+
+.shopping-items .gear-glyph {
+  width: 24px;
+  height: 24px;
+}
+
+.shopping-item-info {
+  min-width: 0;
+  display: grid;
+}
+
+.shopping-item-info strong {
+  font-size: .8rem;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shopping-item-info small {
+  font-size: .69rem;
+  color: var(--muted);
+}
+
+.shopping-price {
+  font: 700 .78rem var(--mono);
+  color: var(--gold, #e8c46a);
+  white-space: nowrap;
+}
+
+.shopping-price.muted {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.shopping-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: .8rem;
+  color: var(--muted);
+}
+
+.shopping-foot b {
+  color: var(--gold, #e8c46a);
+  font-variant-numeric: tabular-nums;
+}
+
+.workbench-compare-wrap {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.build-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.build-compare-table th,
+.build-compare-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  text-align: right;
+}
+
+.build-compare-table th:first-child,
+.build-compare-table td:first-child {
+  text-align: left;
+}
+
+.build-compare-table th {
+  font-size: .7rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+
+.bct-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bct-up {
+  color: var(--up, #67d693);
+  font-weight: 700;
+}
+
+.bct-down {
+  color: var(--down, #ff8d7d);
+  font-weight: 700;
+}
+
+/* Compact, high-density layout overrides (recovers ~85px vertical space) */
+.workbench-page {
+  width: min(1480px, calc(100% - 28px));
+  padding-block: 6px 16px;
+}
+.workbench-page .forge-bar { margin-bottom: 5px; gap: 4px 10px; }
+.workbench-page .forge-title h1 { font-size: 1.28rem; }
+.forge.workbench { gap: 5px 9px; }
+.workbench .forge-head { min-height: 28px; padding-block: 2px; }
+.workbench .forge-head h2 { font-size: .88rem; }
+.workbench .forge-count { font-size: .74rem; }
+.workbench .forge-slots .forge-head { min-height: 24px; padding-block: 1px; }
+.workbench .slot-all { min-height: 20px; padding: 0 7px; font-size: .68rem; }
+.workbench .slot-grid { gap: 3px; padding: 4px 5px; }
+.workbench .slot-cell { min-height: 44px; padding: 2px 1px; }
+.workbench .slot-cell .gear-glyph { width: 26px; height: 26px; }
+.workbench .slot-cell small { font-size: .56rem; }
+.workbench .workbench-tabs { padding: 3px; border-radius: 7px; }
+.workbench .forge-tab { min-height: 30px; gap: 5px; font-size: .76rem; }
+.workbench > .forge-sheet,
+.workbench-content { max-height: max(360px, calc(100dvh - 236px)); }
+.workbench-content > .forge-list,
+.workbench-inspector { height: max(360px, calc(100dvh - 236px)); }
+
+/* Denser Equipment list rows (~10 visible without scrolling) */
+.workbench .forge-search { padding: 5px 6px; }
+.workbench .forge-items { gap: 4px; padding: 4px 6px 8px; }
+.workbench .forge-item { min-height: 46px; padding-right: 5px; }
+.workbench .forge-item-main { grid-template-columns: 36px minmax(0, 1fr); gap: 1px 8px; padding: 4px 5px 4px 7px; }
+.workbench .forge-item .item-frame { width: 36px; height: 36px; }
+.workbench .forge-item .gear-glyph { width: 30px; height: 30px; }
+.workbench .forge-item-text strong { font-size: .84rem; line-height: 1.15; }
+.workbench .forge-item-text small { font-size: .7rem; }
+.workbench .forge-deltas { gap: 2px 6px; }
+.workbench .equip-button { min-height: 28px; min-width: 68px; padding-inline: 8px; font-size: .72rem; }
+
+/* Compact Wakfu filter drawer (keeps item list visible underneath) */
+.workbench .forge-filters.wakfu-filters,
+.forge-filters.wakfu-filters {
+  gap: 5px;
+  margin: 0 6px 5px;
+  padding: 6px 7px;
+  max-height: 44%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.wf-bar { gap: 4px 6px; padding-bottom: 4px; }
+.wf-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 4px; }
+.wf-field { gap: 2px; padding: 4px 6px; border-radius: 6px; }
+.wf-section { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 6px; border-radius: 6px; }
+.wf-section-head { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-right: 2px; }
+.workbench .forge-filters .chip { min-height: 24px; }
+
+/* 2-column compact Summary grid & collapsible Set Forge head actions */
+.workbench-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.workbench-summary-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .workbench-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.set-forge-head-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}

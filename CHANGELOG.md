@@ -2,6 +2,13 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.29
+
+- **Precios compartidos por servidor activados (`MARKET_SHARING_READY`):** conectada la tabla `market_reports` / `market_latest` (mediana por instalación actualizada cada 10 min) junto con cuentas en la nube (`user_workspaces`) en Supabase.
+- **Compartir builds por enlace directo (`#build=...`):** botón *Copiar enlace* en Resumen para abrir una build directamente en Elioscope Web con un clic.
+- **Lista de compra de la build y Comparador lado a lado:** resumen de piezas faltantes con total en kamas, esquirlas del set, botón *Ya la tengo* y *Copiar lista*; tabla comparativa rápida entre 2 builds con iconos Wakfu y deltas de PA/PM/Alcance/PW/Dominio/Crítico/Resistencia/EHP/Kamas.
+- **Interfaz más compacta y densa:** recuperados ~85 px de altura útil en el Constructor, filas de Equipo más densas (~10 piezas visibles sin scroll), filtros compactos que mantienen visible la lista, Resumen en 2 columnas sin texto de relleno y objetivos del Armador colapsables al ver propuestas.
+
 ## 0.1.28
 
 - **Encantamientos en columnas (estilo Zenith):** nueva vista **Columnas (todo el set)** en Encantamientos para editar a la vez todas las ranuras engarzables del conjunto, viendo sus iconos `×2`, ganancia en directo, sublimación activa y total de esquirlas.

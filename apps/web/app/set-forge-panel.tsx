@@ -310,6 +310,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
         proposal.items.some(item => item.slot === Number(slot) && item.item_id === id)));
       // The build's own points (free ones included): the typical split only fed this search.
       setResult({ proposals, form, inputs: JSON.stringify([level, form, clampedPoints, pins, effectiveExcluded, inventory, [...allPrices], [...verified], socketPrepKamas, index?.version]) });
+      if (proposals.length > 0) setGoalsCollapsed(true);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -335,6 +336,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
 
   const [pinQuery, setPinQuery] = useState('');
+  const [goalsCollapsed, setGoalsCollapsed] = useState(false);
   const [socketPrepKamas, setSocketPrepKamas] = usePersistedState<number | null>('sf.socketPrep', null);
   const [hoveredPiece, setHoveredPiece] = useState<{ itemId: number; slot: number; rect: { left: number; right: number; top: number; bottom: number } } | null>(null);
   const showHover = (itemId: number, slot: number, el: HTMLElement) => {
@@ -371,11 +373,23 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
             <p>{index ? `${fmt(index.items.length)} piezas` : 'Cargando catálogo…'} · {Object.keys(pins).length} fijadas · {fmt(allPrices.size)} con precio</p>
           </div>
         </div>
-        <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
-          {running ? <RunningJalato /> : <Hammer size={16} />} {running ? 'Armando…' : 'Armar set'}
-        </button>
+        <div className="set-forge-head-actions">
+          {result && result.proposals.length > 0 && (
+            <button
+              type="button"
+              className="button secondary compact"
+              aria-expanded={!goalsCollapsed}
+              onClick={() => setGoalsCollapsed(open => !open)}
+            >
+              {goalsCollapsed ? 'Editar objetivos' : 'Ocultar objetivos'}
+            </button>
+          )}
+          <button type="button" className="button primary forge-run-button" disabled={!index || running || !form.elements.length} onClick={() => void run()}>
+            {running ? <RunningJalato /> : <Hammer size={16} />} {running ? 'Armando…' : 'Armar set'}
+          </button>
+        </div>
       </div>
-      <div className="forge-cards">
+      <div className="forge-cards" hidden={goalsCollapsed}>
       <section className="forge-card" aria-label="Qué buscas">
         <h3>Qué buscas</h3>
       <div className="forge-quick">

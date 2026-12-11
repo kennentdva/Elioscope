@@ -2,9 +2,9 @@
 
 Actualizado el 2026-12-10 tras publicar `v0.1.27` y completar las mejoras grandes de Encantamientos, Armador y Escaneo.
 
-## 1. Activar en Supabase (solo el dueño desde el panel SQL)
-- **Cuenta en la nube (Web y Escritorio):** aplicar `supabase/migrations/004_user_workspaces.sql` en el proyecto Supabase de Elioscope para activar el registro y sincronización de builds.
-- **Precios compartidos por servidor (opcional):** si el dueño aprueba `supabase/migrations/003_market_prices.sql`, aplicarla y poner `MARKET_SHARING_READY = true` en `apps/web/app/market-share.ts`.
+## 1. Supabase (hecho)
+- **Cuenta en la nube (`user_workspaces`, migración 004):** aplicada y verificada en `ndqaptldjharlkybiidu` con RLS estricto.
+- **Precios compartidos por servidor (`market_reports` + `market_latest` + `pg_cron`, migración 003):** aplicada y activada (`MARKET_SHARING_READY = true`).
 
 ## 2. Probar en vivo con Wakfu (con el juego abierto)
 - **Escaneo del mercado** (Libro › Escanear mercado) con el Mercadillo en «Buscar» filtrado por una sola rareza:

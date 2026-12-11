@@ -134,7 +134,9 @@ import { usePersistedState } from './persisted-state';
 import { activeCharacter, fightCharacter, whoHas, addCharacter, bankKey, editCharacter, scopedInventory, storeStock, removeCharacter, suggestCharacterNames, switchCharacter, type CharacterDraft } from './characters-logic';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
-import { buildPiecesInLoot, decodeBuild, encodeBuild, importBuild, missingBuildItems, type MissingBuildItem } from './build-code';
+import { buildPiecesInLoot, buildShareUrl, decodeBuild, encodeBuild, extractBuildCodeFromHash, importBuild, missingBuildItems, PUBLIC_WEB_URL, type BuildCode, type MissingBuildItem } from './build-code';
+import { buildShoppingList, compareBuildSheets, formatShoppingListText } from './shopping-list-logic';
+import { BREED_NAMES } from './wakfu-icons';
 import { ForgeSpells } from './forge-spells';
 import { CommunityBox } from './community-box';
 import { communityReady, setSharing, sharingAsked } from './community';
@@ -210,6 +212,7 @@ export default function Builder() {
   const [switchingBuild, setSwitchingBuild] = useState(false);
   const [buildCode, setBuildCode] = useState('');
   const [copiedBuildCode, setCopiedBuildCode] = useState('');
+  const [pendingSharedBuild, setPendingSharedBuild] = useState<{ code: string; parsed: BuildCode } | null>(null);
   const [comparisonId, setComparisonId] = useState('');
   const [craftHandoff, setCraftHandoff] = useState<{ title: string; items: MissingBuildItem[] }>();
   const [result, setResult] = useState<BuildResult | null>(null);
@@ -1571,6 +1574,66 @@ export default function Builder() {
     setTab('professions');
   }
 
+  // Detect `#build=e1....` shared build links on load and hash changes.
+  useEffect(() => {
+    const readHash = () => {
+      const code = extractBuildCodeFromHash(window.location.hash);
+      if (!code) return;
+      const parsed = decodeBuild(code);
+      if (parsed) setPendingSharedBuild({ code, parsed });
+    };
+    readHash();
+    window.addEventListener('hashchange', readHash);
+    return () => window.removeEventListener('hashchange', readHash);
+  }, []);
+
+  async function importBuildFromCode(rawCode: string, fromLink = false) {
+    const build = decodeBuild(rawCode);
+    if (!build) {
+      setMessage('El código de conjunto es inválido o usa un formato desconocido.');
+      return;
+    }
+    setSwitchingBuild(true);
+    try {
+      const id = crypto.randomUUID();
+      await persist(current => importBuild(current, id, build));
+      if (fromLink) {
+        setPendingSharedBuild(null);
+        if (typeof window !== 'undefined' && window.location.hash.includes('build=')) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        setTab('builder');
+        setBuildOpen(true);
+      } else {
+        setBuildCode('');
+      }
+      setForgeView('gear');
+      const unknown = equipmentIndex && Object.values(build.pieces).filter(itemId => !equipmentIndex.items.some(item => item.item_id === itemId));
+      setMessage(`Conjunto importado como copia local.${unknown?.length ? ` ${unknown.length} piezas no figuran en tu catálogo actual.` : ''}`);
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setSwitchingBuild(false);
+    }
+  }
+
+  async function copySetLink() {
+    const code = encodeBuild({
+      job: workspace.job, roles: workspace.roles ?? [], level: workspace.level,
+      pieces: workspace.equipped ?? {}, points: workspace.points ?? {}, enchantments: workspace.enchantments ?? {},
+      deck: workspace.deck, pins: workspace.pins, elements: workspace.elements,
+    });
+    const base = desktop || typeof window === 'undefined' ? PUBLIC_WEB_URL : window.location.href;
+    const url = buildShareUrl(code, base);
+    setCopiedBuildCode(url);
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage('Enlace directo de la build copiado. Cualquiera puede abrirlo en Elioscope Web.');
+    } catch {
+      setMessage('Copia el enlace desde el campo «Código o enlace para compartir».');
+    }
+  }
+
   async function copySetCode() {
     const code = encodeBuild({
       job: workspace.job, roles: workspace.roles ?? [], level: workspace.level,
@@ -1588,24 +1651,7 @@ export default function Builder() {
 
   async function pasteSetCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const build = decodeBuild(buildCode);
-    if (!build) {
-      setMessage('El código de conjunto es inválido o usa un formato desconocido.');
-      return;
-    }
-    setSwitchingBuild(true);
-    try {
-      const id = crypto.randomUUID();
-      await persist(current => importBuild(current, id, build));
-      setBuildCode('');
-      setForgeView('gear');
-      const unknown = equipmentIndex && Object.values(build.pieces).filter(itemId => !equipmentIndex.items.some(item => item.item_id === itemId));
-      setMessage(`Conjunto importado como copia local.${unknown?.length ? ` ${unknown.length} piezas no figuran en tu catálogo actual.` : ''}`);
-    } catch (error) {
-      setMessage(errorText(error));
-    } finally {
-      setSwitchingBuild(false);
-    }
+    await importBuildFromCode(buildCode, false);
   }
 
   // Build list cards: a full sheet per build, recomputed only when builds or the catalog change.
@@ -1791,6 +1837,36 @@ export default function Builder() {
       </header>
 
       <main className={`page${tab === 'builder' ? ' workbench-page' : ''}${tab === 'guide' ? ' guide-page' : ''}`}>
+        {pendingSharedBuild && (
+          <div className="character-suggest shared-build-banner" role="status">
+            <span>
+              Te compartieron una build:{' '}
+              <b>
+                {pendingSharedBuild.parsed.job ? BREED_NAMES[pendingSharedBuild.parsed.job] : 'Conjunto'} · Nv. {pendingSharedBuild.parsed.level} · {Object.keys(pendingSharedBuild.parsed.pieces).length} piezas
+              </b>
+            </span>
+            <button
+              type="button"
+              className="button primary compact"
+              disabled={!ready || switchingBuild}
+              onClick={() => void importBuildFromCode(pendingSharedBuild.code, true)}
+            >
+              Abrir build
+            </button>
+            <button
+              type="button"
+              className="button ghost compact"
+              onClick={() => {
+                setPendingSharedBuild(null);
+                if (typeof window !== 'undefined' && window.location.hash.includes('build=')) {
+                  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
+              }}
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
         {suggestion && (
           <div className="character-suggest" role="status">
             <span>Estás jugando con <b>{suggestion.name}</b>, pero Elioscope muestra otro personaje.</span>
@@ -2158,22 +2234,166 @@ export default function Builder() {
                   }).then(() => setMessage('Equipado lo más usado por la comunidad.')).catch(error => setMessage(errorText(error)))} />
               </section>}
               summaryView={<div className="workbench-summary">
-              <p className="summary-intro">
-                <strong>Resumen</strong> es la hoja de salida de tu conjunto: aquí <b>copias el código</b> para pasárselo a un amigo o pegarlo en otro conjunto,
-                <b> mandas a Oficios</b> lo que te falta fabricar, <b>comparas</b> este conjunto con otro guardado pieza por pieza y ves
-                <b> cuánto cuesta</b> completarlo y lo que ya compraste.
-              </p>
+              <div className="workbench-summary-grid">
+              <div className="workbench-summary-col">
               <section className="panel workbench-share" aria-label="Compartir conjunto y planificar faltantes">
                 <h2>Compartir y fabricar</h2>
                 <div className="actions">
+                  <button type="button" className="button primary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => void copySetLink()}>Copiar enlace</button>
                   <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => void copySetCode()}>Copiar código del set</button>
                   <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => sendMissingToProfessions(equipped, workspace.title)}>Enviar faltantes a Oficios</button>
                 </div>
-                {copiedBuildCode && <label className="field compact-field"><span>Último código generado</span><input readOnly aria-label="Código para compartir" value={copiedBuildCode} onFocus={event => event.currentTarget.select()} /></label>}
+                {copiedBuildCode && <label className="field compact-field"><span>Último código o enlace generado</span><input readOnly aria-label="Código para compartir" value={copiedBuildCode} onFocus={event => event.currentTarget.select()} /></label>}
                 <form className="actions" onSubmit={pasteSetCode}>
                   <label className="field compact-field"><span>Pegar código de conjunto</span><input value={buildCode} onChange={event => setBuildCode(event.target.value)} maxLength={6000} placeholder="e1.…" /></label>
                   <button type="submit" className="button secondary compact" disabled={!ready || recording || switchingBuild || !buildCode.trim()}>Importar como conjunto nuevo</button>
                 </form>
+              </section>
+              {(() => {
+                const shopping = buildShoppingList(
+                  equipped,
+                  workspace.inventory,
+                  id => marketOf(id)?.kamas ?? workspace.craftPrices?.[id] ?? null,
+                  workspace.enchantments,
+                  id => itemsMetaById.get(id),
+                );
+                return (
+                  <section className="panel workbench-share shopping-list-panel" aria-label="Lista de compra de la build">
+                    <div className="shopping-head">
+                      <div>
+                        <h2>Lista de compra</h2>
+                        <p className="hint">
+                          {shopping.totalEquipped === 0
+                            ? 'Equipa piezas en el Constructor para calcular lo que te falta comprar.'
+                            : shopping.missing.length === 0
+                              ? `Ya tienes las ${shopping.totalEquipped} piezas de esta build.`
+                              : `Tienes ${shopping.ownedCount} de ${shopping.totalEquipped} · Faltan ${shopping.missing.length} piezas.`}
+                        </p>
+                      </div>
+                      {shopping.totalEquipped > 0 && (
+                        <button
+                          type="button"
+                          className="button secondary compact"
+                          onClick={async () => {
+                            const text = formatShoppingListText(workspace.title, shopping, name);
+                            try {
+                              await navigator.clipboard.writeText(text);
+                              setMessage('Lista de compra copiada al portapapeles.');
+                            } catch {
+                              setMessage('No se pudo copiar la lista automáticamente.');
+                            }
+                          }}
+                        >
+                          Copiar lista
+                        </button>
+                      )}
+                    </div>
+                    {shopping.missing.length > 0 && (
+                      <ul className="shopping-items">
+                        {shopping.missing.map(item => (
+                          <li key={`${item.slot}-${item.itemId}`}>
+                            <EquipmentIcon itemId={item.itemId} slot={item.slot} graphic={graphics.get(item.itemId)} />
+                            <div className="shopping-item-info">
+                              <strong>{name(item.itemId)}</strong>
+                              <small>{slotNames[item.slot]}</small>
+                            </div>
+                            <span className={`shopping-price${item.kamas === null ? ' muted' : ''}`}>
+                              {item.kamas !== null ? currency(item.kamas) : 'Sin precio'}
+                            </span>
+                            <button
+                              type="button"
+                              className="chip"
+                              title="Marcar que ya tienes esta pieza en tu stock"
+                              onClick={() => update(value => ({
+                                ...value,
+                                inventory: { ...value.inventory, [item.itemId]: (value.inventory[item.itemId] ?? 0) + 1 },
+                              }))}
+                            >
+                              Ya la tengo
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {(shopping.missing.length > 0 || shopping.totalShards > 0) && (
+                      <footer className="shopping-foot">
+                        <span>
+                          Total piezas: <b>{currency(shopping.totalKamas)}</b>
+                          {shopping.unpricedCount > 0 && <small> (+ {shopping.unpricedCount} sin precio)</small>}
+                        </span>
+                        {shopping.totalShards > 0 && (
+                          <span>Esquirlas del set: <b>{fmt(shopping.totalShards)}</b></span>
+                        )}
+                      </footer>
+                    )}
+                  </section>
+                );
+              })()}
+              </div>
+              <div className="workbench-summary-col">
+              <section className="panel workbench-share" aria-label="Comparar variantes guardadas">
+                <h2>Comparar variantes</h2>
+                <label className="field compact-field"><span>Comparar con</span>
+                  <select value={variant ? comparisonId : ''} onChange={event => setComparisonId(event.target.value)}>
+                    <option value="">Elige un conjunto guardado</option>
+                    {Object.entries(workspace.savedBuilds ?? {}).map(([id, plan]) => <option key={id} value={id}>{plan.title} · Nv. {plan.level}</option>)}
+                  </select>
+                </label>
+                {variant && (() => {
+                  const curSheet = sheetForEquipment(equipped);
+                  const varSheet = sheetForPlan(variantPieces, variant.enchantments, variant.level, variant.points, variant.elements);
+                  const curShop = buildShoppingList(equipped, workspace.inventory, id => marketOf(id)?.kamas ?? workspace.craftPrices?.[id] ?? null);
+                  const varShop = buildShoppingList(variantPieces, workspace.inventory, id => marketOf(id)?.kamas ?? workspace.craftPrices?.[id] ?? null);
+                  const compareRows = compareBuildSheets(curSheet, varSheet, curShop.totalKamas, varShop.totalKamas);
+                  return (
+                    <div className="workbench-compare-wrap">
+                      <table className="build-compare-table" aria-label={`Comparativa rápida entre ${workspace.title} y ${variant.title}`}>
+                        <thead>
+                          <tr>
+                            <th>Estadística</th>
+                            <th>{workspace.title}</th>
+                            <th>{variant.title}</th>
+                            <th>Dif.</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {compareRows.map(row => {
+                            const good = row.delta !== 0 && (row.lowerIsBetter ? row.delta < 0 : row.delta > 0);
+                            const bad = row.delta !== 0 && !good;
+                            return (
+                              <tr key={row.key}>
+                                <td>
+                                  <span className="bct-stat">
+                                    {row.icon && <WakfuCharacteristicIcon code={row.icon} size={14} />}
+                                    {row.label}
+                                  </span>
+                                </td>
+                                <td>{fmt(row.before)}{row.unit ?? ''}</td>
+                                <td>{fmt(row.after)}{row.unit ?? ''}</td>
+                                <td className={good ? 'bct-up' : bad ? 'bct-down' : 'muted'}>
+                                  {row.delta === 0 ? '—' : `${row.delta > 0 ? '+' : ''}${fmt(row.delta)}${row.unit ?? ''}`}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      <div className="workbench-compare">
+                        <div>
+                          <p className="hint">Diferencias de ficha respecto a {variant.title}.</p>
+                          <CharacterSheetView sheet={curSheet} after={varSheet} />
+                        </div>
+                        <div>
+                          <h3>Cambios de equipo ({changedSlots.length})</h3>
+                          {changedSlots.length ? <dl>{changedSlots.map(position => (
+                            <div key={position}><dt>{slotNames[position]}</dt><dd>{equipped[position] ? name(equipped[position]) : 'Vacía'} → {variantPieces[position] ? name(variantPieces[position]) : 'Vacía'}</dd></div>
+                          ))}</dl> : <p className="hint">Las piezas coinciden por ranura.</p>}
+                          {[...Object.values(equipped), ...Object.values(variantPieces)].some(id => !characteristicsById.get(id)) && <p className="sheet-warning">Faltan estadísticas de algunas piezas en el catálogo.</p>}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
               <BuildHistory
                 history={workspace.history ?? []}
@@ -2209,28 +2429,8 @@ export default function Builder() {
                 }}
                 onDeleteSnapshot={id => update(value => ({ ...value, history: removeBuildSnapshot(value.history, id) }))}
               />
-              <section className="panel workbench-share" aria-label="Comparar variantes guardadas">
-                <h2>Comparar variantes</h2>
-                <label className="field compact-field"><span>Comparar con</span>
-                  <select value={variant ? comparisonId : ''} onChange={event => setComparisonId(event.target.value)}>
-                    <option value="">Elige un conjunto guardado</option>
-                    {Object.entries(workspace.savedBuilds ?? {}).map(([id, plan]) => <option key={id} value={id}>{plan.title} · Nv. {plan.level}</option>)}
-                  </select>
-                </label>
-                {variant && <div className="workbench-compare">
-                  <div>
-                    <p className="hint">Diferencias de ficha respecto a {variant.title}.</p>
-                    <CharacterSheetView sheet={sheetForEquipment(equipped)} after={sheetForPlan(variantPieces, variant.enchantments, variant.level, variant.points, variant.elements)} />
-                  </div>
-                  <div>
-                    <h3>Cambios de equipo</h3>
-                    {changedSlots.length ? <dl>{changedSlots.map(position => (
-                      <div key={position}><dt>{slotNames[position]}</dt><dd>{equipped[position] ? name(equipped[position]) : 'Vacía'} → {variantPieces[position] ? name(variantPieces[position]) : 'Vacía'}</dd></div>
-                    ))}</dl> : <p className="hint">Las piezas coinciden por ranura.</p>}
-                    {[...Object.values(equipped), ...Object.values(variantPieces)].some(id => !characteristicsById.get(id)) && <p className="sheet-warning">Faltan estadísticas de algunas piezas en el catálogo.</p>}
-                  </div>
-                </div>}
-              </section>
+              </div>
+              </div>
               <div className="columns builder-columns builder-lower">
 
             <div className="right-column">

@@ -8,10 +8,10 @@ import { communityReady, communityRequest, installId } from './community';
 import type { CommunityPrice, MarketReport } from './market-share-logic';
 
 /**
- * Off until the owner reviews and applies migration 003: before that the tables do not exist,
- * and the app must not call them.
+ * Enabled: migration 003 (`market_reports`, `market_latest`, 10-min pg_cron refresh)
+ * is applied in the Elioscope Supabase project (`ndqaptldjharlkybiidu`).
  */
-export const MARKET_SHARING_READY = false;
+export const MARKET_SHARING_READY = true;
 
 const optKey = 'elioscope.market-share';
 const cacheKey = (server: string) => `elioscope.community-prices.${server}`;

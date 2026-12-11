@@ -42,6 +42,28 @@ function equippedEnchantments(raw: unknown, pieces: Record<number, number>) {
 const toBase64Url = (text: string) => btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const fromBase64Url = (text: string) => atob(text.replaceAll('-', '+').replaceAll('_', '/'));
 
+export const PUBLIC_WEB_URL = 'https://kennentdva.github.io/Elioscope/';
+
+/** Builds a direct shareable URL carrying `code` in its hash (`#build=e1....`). */
+export function buildShareUrl(code: string, baseUrl = PUBLIC_WEB_URL): string {
+  const cleanBase = baseUrl.split('#')[0].split('?')[0];
+  return `${cleanBase}#build=${encodeURIComponent(code.trim())}`;
+}
+
+/** Extracts a valid `e1.…` build code from a URL hash (`#build=e1.…`), or null if absent/invalid. */
+export function extractBuildCodeFromHash(hash: string): string | null {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  const match = /(?:^|&)build=([^&]+)/.exec(raw);
+  if (!match) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return decodeBuild(decoded) ? decoded : null;
+}
+
 export function encodeBuild(build: BuildCode): string {
   const pieces = Object.fromEntries(Object.entries(build.pieces).filter(([slot, id]) => validPiece(slot, id)));
   const points = Object.fromEntries(Object.entries(clampPoints(build.points, build.level)).filter(([id, n]) => lineIds.has(id) && n > 0));
