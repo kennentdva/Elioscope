@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   aptitudeLimitWarnings,
+  blockedSlotsMap,
   buildLedgerExport,
   applyMarketTrade,
   buildSolvePayload,
@@ -68,15 +69,19 @@ test('equipment can be filtered by exact game type and a positive domain or vari
   assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, stat: 'resistance' }).map(row => row.id), [2]);
 });
 
-test('the weapon families of the game group their subtypes and empty types are hidden', () => {
-  const types = { 101: 'Hacha (Dos manos)', 117: 'Arco (Dos manos)', 110: 'Espada (Una mano)', 189: 'Escudo (Segunda mano)', 518: 'Arma a 1 mano', 519: 'Arma a 2 manos', 520: 'Segunda mano', 134: 'Casco' };
-  const groups = equipmentTypeGroups(types, new Set([101, 117, 110, 189]));
-  const two = groups.find(group => group.label === 'Todas las armas a 2 manos');
+test('the weapon families collapse 1H/2H subtypes while keeping off-hand Shield/Dagger and hiding empty types', () => {
+  const types = { 101: 'Hacha (Dos manos)', 117: 'Arco (Dos manos)', 110: 'Espada (Una mano)', 112: 'Daga (Segunda mano)', 189: 'Escudo (Segunda mano)', 518: 'Arma a 1 mano', 519: 'Arma a 2 manos', 520: 'Segunda mano', 134: 'Casco' };
+  const groups = equipmentTypeGroups(types, new Set([101, 117, 110, 112, 189]));
+  const one = groups.find(group => group.label === 'Arma a 1 mano');
+  const two = groups.find(group => group.label === 'Arma a 2 manos');
+  assert.deepEqual(one?.ids, [110]);
   assert.deepEqual(two?.ids, [101, 117]);
-  assert.equal(two?.group, 'Arma a 2 manos');
-  // Subtypes sit under their hand group with the short name the game shows («Hacha»).
-  assert.deepEqual(groups.filter(group => group.group === 'Arma a 2 manos').map(group => group.label), ['Todas las armas a 2 manos', 'Arco', 'Hacha']);
+  // Individual main-hand weapon kinds (Hacha, Arco, Espada) are not listed as separate filter options.
+  assert.equal(groups.some(group => group.label === 'Hacha' || group.label === 'Arco' || group.label === 'Espada'), false);
+  // Off-hand keeps Escudo and Daga.
+  assert.deepEqual(groups.filter(group => group.group === 'Segunda mano').map(group => group.label), ['Toda la segunda mano', 'Daga', 'Escudo']);
   assert.deepEqual(groups.find(group => group.label === 'Escudo')?.ids, [189]);
+  assert.deepEqual(groups.find(group => group.label === 'Daga')?.ids, [112]);
   assert.equal(groups.some(group => group.label === 'Casco'), false, 'no Casco in these rows');
   const baseline = { slot: 1, name: 'Arma', level: 150, reviewed: false, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] } };
   const rows = [{ ...baseline, id: 1, equipmentTypeId: 117 }, { ...baseline, id: 2, equipmentTypeId: 110 }, { ...baseline, id: 3, equipmentTypeId: 101 }];
@@ -88,6 +93,8 @@ test('the weapon families of the game group their subtypes and empty types are h
   ] } as unknown as Parameters<typeof listSetEquipment>[1];
   assert.deepEqual(listSetEquipment(null, index, 150, 0, '2 manos').map(row => row.id), [7]);
   assert.deepEqual(listSetEquipment(null, index, 150, 0, 'arco').map(row => row.id), [7]);
+  assert.deepEqual(blockedSlotsMap({ 1: 7 }, index, null), { 2: 7 });
+  assert.deepEqual(blockedSlotsMap({ 1: 8 }, index, null), {});
 });
 
 test('equipment sorts by the amount of a statistic and leaves out unwanted masteries', () => {

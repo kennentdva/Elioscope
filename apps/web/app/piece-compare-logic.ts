@@ -66,6 +66,36 @@ export interface PieceMasterySummary {
   parts: string[];
 }
 
+/**
+ * Infers which masteries a build actively stacks from its current character sheet,
+ * so "Según mi build" can pre-fill "Sumar y ordenar" in one click.
+ */
+export function inferBuildMasteries(sheet: CharacterSheet): SumMasteryKey[] {
+  const out: SumMasteryKey[] = ['elemental'];
+  const v = sheet.values;
+  const melee = v.mastery_melee ?? 0;
+  const distance = v.mastery_distance ?? 0;
+  // Keep both melee and distance when a class converts/plays hybrid (e.g. Tymador),
+  // otherwise pick the dominant one if it has a meaningful value.
+  if (melee >= 40 && distance >= 40 && Math.min(melee, distance) >= Math.max(melee, distance) * 0.45) {
+    out.push('melee', 'distance');
+  } else if (melee > distance && melee >= 40) {
+    out.push('melee');
+  } else if (distance > melee && distance >= 40) {
+    out.push('distance');
+  }
+  const extras: [SumMasteryKey, number][] = [
+    ['critical', v.mastery_critical ?? 0],
+    ['rear', v.mastery_rear ?? 0],
+    ['berserk', v.mastery_berserk ?? 0],
+    ['heal', v.mastery_heal ?? 0],
+  ];
+  for (const [key, val] of extras) {
+    if (val >= 60) out.push(key);
+  }
+  return out;
+}
+
 /** Total positive offensive mastery on a piece (elemental + random + best mono + melee/dist/crit/rear/berserk). */
 export function pieceOffensiveMastery(characteristics: Characteristics | undefined): number {
   if (!characteristics) return 0;

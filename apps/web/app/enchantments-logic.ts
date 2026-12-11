@@ -93,6 +93,12 @@ export function isDoubleShardSlot(shardId: number, slot: number): boolean {
   return Boolean(shardById.get(shardId)?.doubleSlots.includes(slot));
 }
 
+/** Shards that receive double value (×2) in `slot`, ordered by socket color (Red, Green, Blue). */
+export function doubleShardsForSlot(slot: number): ShardDefinition[] {
+  if (!isSocketableSlot(slot)) return [];
+  return shardDefinitions.filter(shard => shard.doubleSlots.includes(slot));
+}
+
 /** Stat gain of one socket at `level` in `slot`, optionally clamped to `pieceLevel`. */
 export function shardValue(shardId: number, level: number, slot: number, pieceLevel?: number): number {
   const shard = shardById.get(shardId);

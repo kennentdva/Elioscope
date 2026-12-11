@@ -71,6 +71,7 @@ import { applyJobLevelUps, mergePrices, professionName, recipesForHarvest } from
 import type { HarvestCraft } from './farm-session';
 import {
   aptitudeLimitWarnings,
+  blockedSlotsMap,
   buildLedgerExport,
   applyMarketTrade,
   duplicateTradeMessage,
@@ -1988,6 +1989,7 @@ export default function Builder() {
             </section>}
             <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               marketOf={marketOf}
+              blockedBy={blockedSlotsMap(equipped, equipmentIndex, workspace.catalog)}
               wantedSockets={wornSlot => workspace.enchantments?.[wornSlot]?.sockets.map(socket => socket.color) ?? (isSocketableSlot(wornSlot) ? [4, 4, 4, 4] : [])}
               wornExtras={(wornSlot, id) => <ElementPicker characteristics={characteristicsById.get(id)} enchantment={workspace.enchantments?.[wornSlot]}
                 usual={usualElements(workspace.enchantments)} disabled={!ready || busy}

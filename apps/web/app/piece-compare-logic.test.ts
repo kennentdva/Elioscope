@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { characterSheet } from './character-sheet-logic.ts';
-import { combinedMasterySum, comparePieceAgainstCurrent, pieceMasteryTotal, pieceOffensiveMastery } from './piece-compare-logic.ts';
+import { combinedMasterySum, comparePieceAgainstCurrent, inferBuildMasteries, pieceMasteryTotal, pieceOffensiveMastery } from './piece-compare-logic.ts';
+import { doubleShardsForSlot } from './enchantments-logic.ts';
+
+test('doubleShardsForSlot lists exact x2 shards for belt and empty for non-socketable slots', () => {
+  // Belt (slot 5): Earth res (Red) + Rear mastery (Green).
+  assert.deepEqual(
+    doubleShardsForSlot(5).map(s => [s.color, s.key]),
+    [[1, 'res_earth'], [2, 'mastery_rear']],
+  );
+  // Pet (13), Mount (15), Emblem (12), Accessory (14) cannot hold shards.
+  for (const slot of [12, 13, 14, 15]) {
+    assert.deepEqual(doubleShardsForSlot(slot), []);
+  }
+});
+
+test('inferBuildMasteries picks elemental + dominant/hybrid secondary masteries from the sheet', () => {
+  const meleeCrit = characterSheet([{ mastery_elemental: 300, mastery_melee: 220, mastery_critical: 110 }], 170);
+  assert.deepEqual(inferBuildMasteries(meleeCrit), ['elemental', 'melee', 'critical']);
+  const hybrid = characterSheet([{ mastery_elemental: 200, mastery_melee: 180, mastery_distance: 210 }], 170);
+  assert.deepEqual(inferBuildMasteries(hybrid), ['elemental', 'melee', 'distance']);
+});
 
 test('pieceMasteryTotal sums elemental + melee on a helmet (65 + 88 = 153)', () => {
   const sum = pieceMasteryTotal({ mastery_elemental: 65, mastery_melee: 88, hp: 304 });

@@ -2,6 +2,13 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.25
+
+- **Armas a 2 manos reflejadas en las 2 ranuras:** al equipar un arma a 2 manos, la ranura de **Segunda mano** muestra automáticamente el mismo arma atenuada con etiqueta `2M` (como en Wakfu) para dejar claro que está ocupada y no buscar escudo o daga por error.
+- **Engarces dobles (`×2`) en cada pieza:** al inspeccionar o pasar el ratón por cualquier pieza engarzable (Casco, Cinturón, Coraza, Botas, Anillo, etc.) se muestra qué estadísticas dan valor **×2** en esa ranura, con el rombo de color de su ranura (Rojo, Verde, Azul) y el icono de Wakfu.
+- **Filtro de Tipo más limpio:** las armas principales se agrupan en **Arma a 1 mano** y **Arma a 2 manos** (sin listar Hacha, Bastón, Pala, etc.), conservando **Daga** y **Escudo** en Segunda mano y ocultando el selector cuando la ranura solo tiene un tipo.
+- **Nuevos atajos en filtros de Equipo:** chips de 1 clic para **PA, PM, Alcance, Crítico y Resistencia**, filtro **En mercado** + tope **Máx. kamas**, chip **Sin reliquia/épico repetido** cuando ya llevas uno en otra ranura, y botón **Según mi build** en *Sumar y ordenar*.
+
 ## 0.1.24
 
 - **Ordenar por «Más dominio acumulado»:** nueva opción en los filtros de Equipo (y acceso rápido en un clic) que ordena todas las piezas de mayor a menor según su suma total de dominios ofensivos, mostrando la chapa `Σ` en cada fila.

@@ -503,24 +503,29 @@ export function sortByStat(rows: SetEquipmentRow[], stat: typeof equipmentStatFi
 export const noEquipmentFilters: EquipmentFilters = { minLevel: null, maxLevel: null, qualities: [], stat: 'any' };
 
 /**
- * Type filter options. The game's parent types («Arma a 1 mano», «Arma a 2 manos», «Segunda mano»)
- * hold no items themselves, so they gather the subtypes whose name ends in the same hand group.
- * Types without any of `present` are left out, so no option leads to an empty list.
+ * Type filter options. Main-hand weapons collapse into «Arma a 1 mano» and «Arma a 2 manos»
+ * (individual weapon kinds like Hacha, Bastón or Pala are noise when building), while off-hand
+ * keeps its meaningful subtypes («Escudo», «Daga»). Types without any of `present` are left out.
  */
 export function equipmentTypeGroups(types: Record<number, string>, present: Set<number>): { key: string; label: string; ids: number[]; group?: string }[] {
-  const families: [string, RegExp, string][] = [
-    ['Arma a 1 mano', /\s*\(Una mano\)$/, 'Todas las armas a 1 mano'],
-    ['Arma a 2 manos', /\s*\(Dos manos\)$/, 'Todas las armas a 2 manos'],
-    ['Segunda mano', /\s*\(Segunda mano\)$/, 'Toda la segunda mano'],
+  const families: [string, RegExp, string, boolean][] = [
+    ['Arma a 1 mano', /\s*\(Una mano\)$/, 'Arma a 1 mano', false],
+    ['Arma a 2 manos', /\s*\(Dos manos\)$/, 'Arma a 2 manos', false],
+    ['Segunda mano', /\s*\(Segunda mano\)$/, 'Toda la segunda mano', true],
   ];
   const entries = Object.entries(types).map(([id, name]) => [Number(id), name] as const).filter(([id]) => present.has(id));
   const out: { key: string; label: string; ids: number[]; group?: string }[] = [];
-  for (const [group, pattern, all] of families) {
+  for (const [group, pattern, all, keepMembers] of families) {
     const members = entries.filter(([, name]) => pattern.test(name))
       .map(([id, name]) => ({ key: String(id), label: name.replace(pattern, ''), ids: [id], group }))
       .sort((a, b) => a.label.localeCompare(b.label, 'es'));
     if (!members.length) continue;
-    out.push({ key: `g:${group}`, label: all, ids: members.flatMap(member => member.ids).sort((a, b) => a - b), group }, ...members);
+    const allIds = members.flatMap(member => member.ids).sort((a, b) => a - b);
+    if (keepMembers) {
+      out.push({ key: `g:${group}`, label: all, ids: allIds, group }, ...members);
+    } else {
+      out.push({ key: `g:${group}`, label: all, ids: allIds });
+    }
   }
   const familyNames = new Set(families.map(([label]) => label));
   const grouped = new Set(out.flatMap(option => option.ids));
@@ -618,6 +623,29 @@ export function equipWith(equipped: Record<number, number>, slot: number, itemId
   const next = { ...equipped, [slot]: itemId };
   for (const conflict of conflicts) delete next[conflict.slot];
   return next;
+}
+
+/**
+ * Maps each blocked slot (e.g. slot 2 = Segunda mano) to the equipped item ID that blocks it
+ * (e.g. a 2-hand weapon in slot 1), so the UI mirrors the weapon in both hand slots like Wakfu.
+ */
+export function blockedSlotsMap(
+  equipped: Record<number, number>,
+  index: CatalogIndex | null,
+  catalog: Catalog | null,
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  const byId = new Map((index?.items ?? []).map(item => [item.item_id, item]));
+  for (const [slotText, itemId] of Object.entries(equipped)) {
+    const slot = Number(slotText);
+    const fromCat = catalog?.candidates.find(c => c.item_id === itemId && c.option.slot === slot)?.blocked_slots;
+    const fromIndex = byId.get(itemId)?.blocked_slots;
+    const blocked = fromCat ?? fromIndex ?? [];
+    for (const target of blocked) {
+      if (equipped[target] === undefined) out[target] = itemId;
+    }
+  }
+  return out;
 }
 
 /** An enchantment belongs to a specific piece, even when another item takes its slot. */

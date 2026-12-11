@@ -9,13 +9,14 @@ import { isRareQuality, keyLosses, rarePieceCheck, summarizeSheet, type RareChec
 import {
   combinedMasterySum,
   comparePieceAgainstCurrent,
+  inferBuildMasteries,
   pieceMasteryTotal,
   pieceOffensiveMastery,
   SUM_MASTERY_OPTIONS,
   type PieceComparison,
   type SumMasteryKey,
 } from './piece-compare-logic';
-import { isSocketableSlot } from './enchantments-logic';
+import { doubleShardsForSlot, isSocketableSlot, socketColorNames } from './enchantments-logic';
 import { usePersistedState } from './persisted-state';
 import { CharacterSheetView } from './character-sheet';
 import {
@@ -60,6 +61,41 @@ function sortIconCode(sort: string): string {
     return statFilterIconCode[key] ?? 'FINAL_DMG_IN_PERCENT';
   }
   return 'FINAL_DMG_IN_PERCENT';
+}
+
+const QUICK_STAT_CHIPS: [EquipmentFilters['stat'], string, string][] = [
+  ['ap', 'PA', 'AP'],
+  ['mp', 'PM', 'MP'],
+  ['range', 'Alcance', 'RANGE'],
+  ['critical', 'Crítico', 'FEROCITY'],
+  ['resistance', 'Resistencia', 'RES_IN_PERCENT'],
+];
+
+/** Shows which shards receive double value (×2) on `slot`, colored by socket (Red/Green/Blue). */
+function SlotDoubleShards({ slot }: { slot: number }) {
+  const doubles = doubleShardsForSlot(slot);
+  if (!doubles.length) return null;
+  return (
+    <div className="slot-x2-box" role="note" aria-label={`Engarces dobles en ${slotNames[slot]}`}>
+      <span className="slot-x2-head">
+        <b>×2</b> Engarces dobles en {slotNames[slot]}
+      </span>
+      <div className="slot-x2-list">
+        {doubles.map(shard => (
+          <span
+            key={shard.id}
+            className="slot-x2-chip"
+            data-color={shard.color}
+            title={`Ranura ${socketColorNames[shard.color]}: ${shard.label} da el doble en ${slotNames[slot]}`}
+          >
+            <span className="slot-x2-dot" aria-hidden="true" />
+            <WakfuCharacteristicIcon code={shard.icon} size={13} />
+            <span>{shard.label}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** Wakfu rarities 0–7 with the colour family the game uses for each frame. */
@@ -188,6 +224,7 @@ export function PieceHoverCard({
         </div>
       </header>
       <CharacteristicList value={item.characteristics} />
+      <SlotDoubleShards slot={slot} />
       {item.passives && item.passives.length > 0 && <small className="piece-hover-note">{item.passives.join(' · ')}</small>}
       {(price || (owned ?? 0) > 0) && (
         <footer className="piece-hover-foot">
@@ -249,10 +286,12 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, wantedSockets, manualPrices, onSetPrice,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, manualPrices, onSetPrice,
 }: {
   /** Market price and offers of a piece (scan, later also the community). */
   marketOf?: (id: number) => MarketInfo | undefined;
+  /** Slots blocked by another equipped piece (e.g. slot 2 blocked by a 2-hand weapon in slot 1). */
+  blockedBy?: Record<number, number>;
   /** Hand-entered prices saved in the workspace. */
   manualPrices?: Record<number, number>;
   /** Persist a manual price for any piece across Equipo, Armador, Catálogo and Oficios. */
@@ -307,14 +346,42 @@ export function EquipmentForge({
   const [filters, setFilters] = usePersistedState<EquipmentFilters>('eq.filters', noEquipmentFilters);
   const [showFilters, setShowFilters] = usePersistedState('eq.showFilters', false);
   const [ownedOnly, setOwnedOnly] = usePersistedState('eq.ownedOnly', false);
+  const [marketOnly, setMarketOnly] = usePersistedState('eq.marketOnly', false);
+  const [maxKamas, setMaxKamas] = usePersistedState<number | null>('eq.maxKamas', null);
+  const [hideDuplicateRare, setHideDuplicateRare] = usePersistedState('eq.hideDuplicateRare', false);
   const [sort, setSort] = usePersistedState<string>('eq.sort', 'level');
   const [sumMasteries, setSumMasteries] = usePersistedState<SumMasteryKey[]>('eq.sumMasteries', []);
   const [limits, setLimits] = useState({ rows, count: 40 });
   const [inspected, setInspected] = useState<{ id: number; slot: number } | null>(null);
   const [hovered, setHovered] = useState<{ id: number; slot: number } | null>(null);
   const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
+  const wornRareSlots = useMemo(() => {
+    let relicSlot: number | null = null;
+    let epicSlot: number | null = null;
+    for (const [s, itemId] of Object.entries(equipped)) {
+      const q = qualityOf(itemId);
+      if (q === 5) relicSlot = Number(s);
+      if (q === 7) epicSlot = Number(s);
+    }
+    return { relicSlot, epicSlot };
+  }, [equipped, qualityOf]);
   const filtered = useMemo(() => {
-    const source = ownedOnly ? rows.filter(row => (inventory[row.id] ?? 0) > 0) : rows;
+    let source = ownedOnly ? rows.filter(row => (inventory[row.id] ?? 0) > 0) : rows;
+    if (marketOf && (marketOnly || maxKamas !== null)) {
+      source = source.filter(row => {
+        const m = marketOf(row.id);
+        if (!m) return false;
+        if (maxKamas !== null && m.kamas > maxKamas) return false;
+        return true;
+      });
+    }
+    if (hideDuplicateRare && (wornRareSlots.relicSlot !== null || wornRareSlots.epicSlot !== null)) {
+      source = source.filter(row => {
+        if (row.quality === 5 && wornRareSlots.relicSlot !== null && wornRareSlots.relicSlot !== row.slot) return false;
+        if (row.quality === 7 && wornRareSlots.epicSlot !== null && wornRareSlots.epicSlot !== row.slot) return false;
+        return true;
+      });
+    }
     const next = filterSetEquipment(source, filters);
     if (sumMasteries.length > 0) {
       next.sort((a, b) =>
@@ -333,10 +400,12 @@ export function EquipmentForge({
     // Cheapest known first; pieces with no market price go last, by level.
     if (sort === 'cheapest') next.sort((a, b) => (marketOf?.(a.id)?.kamas ?? Infinity) - (marketOf?.(b.id)?.kamas ?? Infinity) || b.level - a.level);
     return next;
-  }, [rows, filters, inventory, sort, ownedOnly, marketOf, sumMasteries, characteristicsOf]);
+  }, [rows, filters, inventory, sort, ownedOnly, marketOnly, maxKamas, hideDuplicateRare, wornRareSlots, marketOf, sumMasteries, characteristicsOf]);
   const limit = limits.rows === rows ? limits.count : 40;
   const activeFilters = Number(filters.minLevel !== null) + Number(filters.maxLevel !== null)
-    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly) + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level') + Number(sumMasteries.length > 0);
+    + Number(filters.qualities.length > 0) + Number(filters.stat !== 'any') + Number(ownedOnly)
+    + Number(marketOnly) + Number(maxKamas !== null) + Number(hideDuplicateRare)
+    + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level') + Number(sumMasteries.length > 0);
   const typeOptions = useMemo(() => equipmentTypeGroups(equipmentTypes ?? {}, new Set(rows.flatMap(row => row.equipmentTypeId === undefined ? [] : [row.equipmentTypeId]))), [equipmentTypes, rows]);
   const [typeKey, setTypeKey] = usePersistedState('eq.typeKey', '');
   const find = (target: { id: number; slot: number } | null) => target
@@ -345,7 +414,8 @@ export function EquipmentForge({
   const inspectedRow = find(inspected);
   const focusRow = view === 'gear' ? (find(hovered) ?? inspectedRow) : undefined;
   const focusPreview = focusRow ? preview(focusRow.slot, focusRow.id) : null;
-  const filled = Object.keys(equipped).length;
+  const filled = Object.keys(equipped).length
+    + Object.keys(blockedBy ?? {}).filter(s => equipped[Number(s)] === undefined).length;
   const sheet = sheetFor(equipped);
   const afterSheet = focusRow && focusPreview && equipped[focusRow.slot] !== focusRow.id
     ? sheetFor(equipWith(equipped, focusRow.slot, focusRow.id, focusPreview.conflicts)) : null;
@@ -388,7 +458,13 @@ export function EquipmentForge({
   const emptyDetail = view === 'gear' && !shownRow && (
     <aside className="sheet-item workbench-inspector inspector-empty" aria-label="Detalle de la pieza">
       <p><strong>{slot ? slotNames[slot] : 'Ficha de la pieza'}</strong></p>
-      <p className="sheet-note">{slot ? 'Ranura vacía. ' : ''}Pulsa una pieza de la lista para ver todas sus estadísticas, compararla y equiparla.</p>
+      {slot && blockedBy?.[slot] !== undefined ? (
+        <p className="sheet-note">
+          Ocupada por <b>{name(blockedBy[slot])}</b> (arma a 2 manos). Si equipas un escudo o una daga aquí, se retirará el arma a 2 manos.
+        </p>
+      ) : (
+        <p className="sheet-note">{slot ? 'Ranura vacía. ' : ''}Pulsa una pieza de la lista para ver todas sus estadísticas, compararla y equiparla.</p>
+      )}
     </aside>
   );
   const itemDetail = shownRow && detailPreview && (
@@ -400,6 +476,7 @@ export function EquipmentForge({
                 <small>{slotNames[shownRow.slot]} · Nv. {shownRow.level}{shownRow.quality !== undefined && ` · ${qualities[shownRow.quality]?.label}`}</small></div>
             </div>
             <CharacteristicList value={characteristicsOf(shownRow.id)} />
+            <SlotDoubleShards slot={shownRow.slot} />
             {equipped[shownRow.slot] === shownRow.id && wornExtras?.(shownRow.slot, shownRow.id)}
             {marketOf && <MarketBlock info={marketOf(shownRow.id)} wanted={wantedSockets?.(shownRow.slot) ?? []} />}
             {onSetPrice && (() => {
@@ -473,15 +550,18 @@ export function EquipmentForge({
           {slotOrder.map(id => {
             const itemId = equipped[id];
             const pinned = pins[id];
-            const shown = itemId ?? pinned;
+            const blocker = !itemId ? blockedBy?.[id] : undefined;
+            const shown = itemId ?? pinned ?? blocker;
             return (
               <div key={id} className="workbench-slot">
               <button type="button" className="slot-cell" aria-pressed={slot === id}
-                data-filled={Boolean(itemId)} style={qualityStyle(shown ? qualityOf(shown) : undefined)}
-                title={`${slotNames[id]} · ${itemId ? name(itemId) : pinned ? `Fijada: ${name(pinned)}` : 'Vacío'}`}
-                aria-label={`${slotNames[id]}: ${shown ? name(shown) : 'vacío'}`}
-                onClick={() => { setInspected(shown ? { id: shown, slot: id } : null); setFilters(old => ({ ...old, typeIds: undefined })); setTypeKey(''); onSlot(id); }}>
-                <EquipmentIcon itemId={shown} slot={id} graphic={graphics.get(shown ?? 0)} />
+                data-filled={Boolean(itemId)} data-blocked={Boolean(blocker)}
+                style={qualityStyle(shown ? qualityOf(shown) : undefined)}
+                title={`${slotNames[id]} · ${itemId ? name(itemId) : blocker ? `Ocupada por ${name(blocker)} (2 manos)` : pinned ? `Fijada: ${name(pinned)}` : 'Vacío'}`}
+                aria-label={`${slotNames[id]}: ${itemId ? name(itemId) : blocker ? `ocupada por ${name(blocker)} (2 manos)` : pinned ? name(pinned) : 'vacío'}`}
+                onClick={() => { setInspected(itemId || pinned ? { id: (itemId ?? pinned)!, slot: id } : null); setFilters(old => ({ ...old, typeIds: undefined })); setTypeKey(''); onSlot(id); }}>
+                <EquipmentIcon itemId={shown} slot={blocker ? 1 : id} graphic={graphics.get(shown ?? 0)} />
+                {blocker !== undefined && <span className="slot-2h-tag" aria-hidden="true">2M</span>}
                 <small>{slotNames[id]}</small>
               </button>
               {(itemId || pinned) && <button type="button" className="workbench-pin" aria-pressed={Boolean(pinned)} disabled={!ready || busy}
@@ -564,11 +644,46 @@ export function EquipmentForge({
                   <WakfuIcon icon="loot" size={14} />
                   Solo mi stock
                 </label>
+                {marketOf && (
+                  <button
+                    type="button"
+                    className="chip icon-chip wf-quick-btn"
+                    aria-pressed={marketOnly}
+                    title="Mostrar solo piezas con precio visto en mercado o escrito a mano"
+                    onClick={() => setMarketOnly(on => !on)}
+                  >
+                    <WakfuCharacteristicIcon code="PROSPECTION" size={14} />
+                    En mercado
+                  </button>
+                )}
+                {(wornRareSlots.relicSlot !== null || wornRareSlots.epicSlot !== null) && (
+                  <button
+                    type="button"
+                    className="chip icon-chip wf-quick-btn"
+                    aria-pressed={hideDuplicateRare}
+                    title={`Ocultar ${[
+                      wornRareSlots.relicSlot !== null ? `Reliquias (ya llevas en ${slotNames[wornRareSlots.relicSlot]})` : null,
+                      wornRareSlots.epicSlot !== null ? `Épicos (ya llevas en ${slotNames[wornRareSlots.epicSlot]})` : null,
+                    ].filter(Boolean).join(' y ')}`}
+                    onClick={() => setHideDuplicateRare(on => !on)}
+                  >
+                    Sin reliquia/épico repetido
+                  </button>
+                )}
                 {activeFilters > 0 && (
                   <button
                     type="button"
                     className="chip clear wf-clear-btn"
-                    onClick={() => { setFilters(noEquipmentFilters); setTypeKey(''); setOwnedOnly(false); setSort('level'); setSumMasteries([]); }}
+                    onClick={() => {
+                      setFilters(noEquipmentFilters);
+                      setTypeKey('');
+                      setOwnedOnly(false);
+                      setMarketOnly(false);
+                      setMaxKamas(null);
+                      setHideDuplicateRare(false);
+                      setSort('level');
+                      setSumMasteries([]);
+                    }}
                   >
                     <X size={13} /> Limpiar
                   </button>
@@ -603,7 +718,7 @@ export function EquipmentForge({
                 </select>
               </div>
 
-              {typeOptions.length > 0 && (
+              {typeOptions.length > 1 && (
                 <div className="wf-field">
                   <span className="wf-field-label">
                     <WakfuIcon icon="armor" size={14} /> Tipo
@@ -617,6 +732,29 @@ export function EquipmentForge({
                       </optgroup>
                       : typeOptions.filter(option => !option.group).map(option => <option value={option.key} key={option.key}>{option.label}</option>))}
                   </select>
+                </div>
+              )}
+
+              {marketOf && (
+                <div className="wf-field">
+                  <span className="wf-field-label">
+                    <WakfuCharacteristicIcon code="PROSPECTION" size={14} /> Máx. kamas
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1000}
+                    placeholder="Sin tope"
+                    aria-label="Presupuesto máximo en kamas"
+                    className="wf-kamas-input"
+                    value={maxKamas ?? ''}
+                    onChange={event => {
+                      const raw = event.target.value.trim();
+                      const n = raw === '' ? null : Math.max(1, Math.trunc(Number(raw)));
+                      setMaxKamas(n !== null && Number.isFinite(n) ? n : null);
+                    }}
+                  />
                 </div>
               )}
 
@@ -637,15 +775,54 @@ export function EquipmentForge({
               </div>
             </div>
 
+            <div className="wf-section" role="group" aria-label="Atajos de estadística">
+              <div className="wf-section-head">
+                <span className="wf-section-title">
+                  <WakfuIcon icon="ap" size={14} />
+                  Aporta clave
+                </span>
+                {filters.stat !== 'any' && (
+                  <small className="wf-section-hint">Filtro activo</small>
+                )}
+              </div>
+              <div className="wf-chips">
+                {QUICK_STAT_CHIPS.map(([key, label, icon]) => {
+                  const on = filters.stat === key;
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      className="chip icon-chip wf-stat-chip"
+                      aria-pressed={on}
+                      onClick={() => setFilters(old => ({ ...old, stat: on ? 'any' : key }))}
+                    >
+                      <WakfuCharacteristicIcon code={icon} size={14} />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="wf-section" role="group" aria-label="Sumar dominios y ordenar de mayor a menor">
               <div className="wf-section-head">
                 <span className="wf-section-title">
                   <WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={14} />
                   Sumar y ordenar
                 </span>
-                <small className="wf-section-hint">
-                  {sumMasteries.length > 0 ? `${sumMasteries.length} en suma (mayor a menor)` : 'Combina varios dominios'}
-                </small>
+                <div className="wf-section-tools">
+                  <small className="wf-section-hint">
+                    {sumMasteries.length > 0 ? `${sumMasteries.length} en suma (mayor a menor)` : 'Combina varios dominios'}
+                  </small>
+                  <button
+                    type="button"
+                    className="chip wf-profile-btn"
+                    title="Marcar automáticamente los dominios que está acumulando tu build actual"
+                    onClick={() => setSumMasteries(inferBuildMasteries(sheet))}
+                  >
+                    Según mi build
+                  </button>
+                </div>
               </div>
               <div className="wf-chips">
                 {SUM_MASTERY_OPTIONS.map(([key, label, icon]) => {
