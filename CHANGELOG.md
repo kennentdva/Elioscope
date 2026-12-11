@@ -2,6 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.27
+
+- **Sublimaciones recomendadas por clase y rol:** en Encantamientos se muestran automáticamente las sublimaciones recomendadas (pergaminos normales, épicas y reliquias) para cualquiera de las 19 clases de Wakfu y su rol activo, con el motivo en español, patrón de colores, tooltip y botón de 1 clic *Aplicar* / *Adaptar*.
+
 ## 0.1.26
 
 - **Precio rápido directo en cada fila de Equipo:** cajita `K` inline junto a *Equipar* para anotar el precio en kamas sin abrir la ficha ni ir al Catálogo (guarda con `Enter` o al salir, y se integra al instante con *Máx. kamas* y *Más baratas*).

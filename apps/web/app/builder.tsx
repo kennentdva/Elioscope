@@ -2024,6 +2024,8 @@ export default function Builder() {
                   equipped={equipped}
                   enchantments={workspace.enchantments ?? {}}
                   sublimations={equipmentIndex?.sublimations ?? []}
+                  job={workspace.job}
+                  roles={workspace.roles}
                   ready={ready}
                   busy={busy}
                   name={name}

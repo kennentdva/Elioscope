@@ -30,8 +30,9 @@ import {
   socketColorNames,
   usualElements,
 } from './enchantments-logic';
-import { useLocalIconBase, WakfuCharacteristicIcon } from './wakfu-icons';
+import { BREED_NAMES, useLocalIconBase, WakfuCharacteristicIcon } from './wakfu-icons';
 import { ElementPicker } from './element-picker';
+import { recommendedSublimations } from './sublimation-recs';
 
 
 const slotOrder = [9, 6, 11, 7, 10, 8, 5, 3, 4, 1, 2, 12, 13, 14, 15];
@@ -57,11 +58,13 @@ function useStateTexts(): Record<string, string> {
 function SubHoverCard({
   sub,
   description,
+  reason,
   fitsNow,
   rect,
 }: {
   sub: SublimationItem;
   description?: string;
+  reason?: string;
   fitsNow?: boolean;
   rect: { left: number; right: number; top: number; bottom: number };
 }) {
@@ -95,6 +98,7 @@ function SubHoverCard({
           )}
         </div>
       )}
+      {reason && <p className="sub-hover-reason">{reason}</p>}
       {description ? (
         <p className="sub-hover-desc">{description}</p>
       ) : (
@@ -154,6 +158,8 @@ export function EnchantmentsPanel({
   equipped,
   enchantments,
   sublimations,
+  job,
+  roles,
   ready = true,
   busy = false,
   name,
@@ -167,6 +173,9 @@ export function EnchantmentsPanel({
   equipped: Record<number, number>;
   enchantments: Record<number, PieceEnchantment>;
   sublimations: SublimationItem[];
+  /** Active build class ID (1..20) and roles to highlight recommended sublimations. */
+  job?: number;
+  roles?: string[];
   ready?: boolean;
   busy?: boolean;
   name: (id: number) => string;
@@ -180,12 +189,15 @@ export function EnchantmentsPanel({
   const [showAllSubs, setShowAllSubs] = useState(false);
   const [hoveredSub, setHoveredSub] = useState<{
     sub: SublimationItem;
+    reason?: string;
     fitsNow?: boolean;
     rect: { left: number; right: number; top: number; bottom: number };
   } | null>(null);
   const stateTexts = useStateTexts();
   const subDescription = (sub: SublimationItem | undefined) =>
     sub?.state_id !== undefined ? stateTexts[String(sub.state_id)] : undefined;
+  const recs = useMemo(() => recommendedSublimations(job, roles, sublimations), [job, roles, sublimations]);
+  const className = job !== undefined ? BREED_NAMES[job] : undefined;
 
   const equippedSlots = useMemo(
     () =>
@@ -623,6 +635,67 @@ export function EnchantmentsPanel({
                 </div>
               )}
 
+              {recs.standard.length > 0 && (
+                <div className="sub-recs" aria-label="Sublimaciones recomendadas para tu clase">
+                  <div className="sub-recs-head">
+                    <span>
+                      <Sparkles size={13} aria-hidden="true" />
+                      <strong>Recomendadas{className ? ` para ${className}` : ''}</strong>
+                    </span>
+                    <small>{recs.roleLabel}</small>
+                  </div>
+                  <ul className="sub-recs-grid" onMouseLeave={() => setHoveredSub(null)}>
+                    {recs.standard.map(({ sub, family, reason }) => {
+                      const fitsNow = matchesSocketPattern(current.sockets, sub.pattern);
+                      const isChosen = current.sublimation === sub.id;
+                      return (
+                        <li
+                          key={sub.id}
+                          className="sub-rec-card"
+                          data-selected={isChosen}
+                          data-fits={fitsNow}
+                          onMouseEnter={e => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setHoveredSub({
+                              sub,
+                              reason,
+                              fitsNow,
+                              rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                            });
+                          }}
+                        >
+                          <div className="sub-rec-top">
+                            <ItemPicture gfxId={sub.gfx_id} size={22} />
+                            <button
+                              type="button"
+                              className="sub-rec-name"
+                              title={`Ver todos los niveles de ${family}`}
+                              onClick={() => { setShowAllSubs(true); setSubSearch(family); }}
+                            >
+                              <strong>{sub.name}</strong>
+                              <small>{reason}</small>
+                            </button>
+                          </div>
+                          <div className="sub-rec-foot">
+                            <div className="sub-pattern">
+                              {sub.pattern.map((c, i) => <ColorPip key={i} color={c} />)}
+                            </div>
+                            <button
+                              type="button"
+                              className="chip"
+                              disabled={!ready || busy || isChosen}
+                              onClick={() => fitsNow ? save({ ...current, sublimation: sub.id }) : applySublimationAndColors(sub)}
+                            >
+                              {isChosen ? 'Activa' : fitsNow ? 'Aplicar' : 'Adaptar'}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
               <div className="sub-picker">
                 <input
                   type="search"
@@ -703,6 +776,43 @@ export function EnchantmentsPanel({
                   ))}
                 </select>
               </div>
+              {(() => {
+                const specialRecs = piece.rarity === 'epic' ? recs.epic : recs.relic;
+                if (!specialRecs.length) return null;
+                return (
+                  <div className="sub-recs-special" onMouseLeave={() => setHoveredSub(null)}>
+                    <small className="sub-recs-special-label">
+                      <Sparkles size={12} aria-hidden="true" /> Recomendadas{className ? ` para ${className}` : ''}:
+                    </small>
+                    <div className="sub-recs-special-chips">
+                      {specialRecs.map(({ sub, reason }) => {
+                        const on = current.specialSublimation === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            className="chip icon-chip sum-chip"
+                            aria-pressed={on}
+                            disabled={!ready || busy}
+                            onMouseEnter={e => {
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setHoveredSub({
+                                sub,
+                                reason,
+                                rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                              });
+                            }}
+                            onClick={() => save({ ...current, specialSublimation: on ? undefined : sub.id })}
+                          >
+                            <ItemPicture gfxId={sub.gfx_id} size={16} />
+                            {sub.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
               {activeSpecial && subDescription(activeSpecial) && (
                 <p className="sub-effect-line">{subDescription(activeSpecial)}</p>
               )}
@@ -719,6 +829,7 @@ export function EnchantmentsPanel({
         <SubHoverCard
           sub={hoveredSub.sub}
           description={subDescription(hoveredSub.sub)}
+          reason={hoveredSub.reason}
           fitsNow={hoveredSub.fitsNow}
           rect={hoveredSub.rect}
         />

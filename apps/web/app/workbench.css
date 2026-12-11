@@ -1357,3 +1357,134 @@
 @media (max-width: 520px) {
   .forge-row-price input { width: 48px; }
 }
+
+/* Recommended Sublimations per class/role inside Enchantments */
+.sub-recs {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--gold, #e8c46a) 35%, var(--line));
+  background:
+    radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--gold, #e8c46a) 11%, transparent), transparent 55%),
+    color-mix(in srgb, var(--deep) 84%, var(--raised));
+}
+
+.sub-recs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sub-recs-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .76rem;
+  color: var(--gold, #e8c46a);
+}
+
+.sub-recs-head small {
+  font-size: .69rem;
+  color: var(--muted);
+}
+
+.sub-recs-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 5px;
+}
+
+.sub-rec-card {
+  display: grid;
+  gap: 5px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--raised) 78%, var(--deep));
+}
+
+.sub-rec-card[data-selected='true'] {
+  border-color: var(--gold, #e8c46a);
+  background: color-mix(in srgb, var(--gold, #e8c46a) 14%, var(--deep));
+}
+
+.sub-rec-card[data-fits='true']:not([data-selected='true']) {
+  border-color: color-mix(in srgb, var(--up, #67d693) 50%, var(--line));
+}
+
+.sub-rec-top {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+}
+
+.sub-rec-name {
+  display: grid;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sub-rec-name strong {
+  font-size: .78rem;
+  color: var(--text);
+  line-height: 1.15;
+}
+
+.sub-rec-name:hover strong {
+  color: var(--gold, #e8c46a);
+}
+
+.sub-rec-name small {
+  font-size: .67rem;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.sub-rec-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sub-recs-special {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.sub-recs-special-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .71rem;
+  color: var(--gold, #e8c46a);
+}
+
+.sub-recs-special-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sub-hover-reason {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--gold, #e8c46a) 12%, transparent);
+  color: var(--gold, #e8c46a);
+  font-size: .72rem;
+  line-height: 1.3;
+}
