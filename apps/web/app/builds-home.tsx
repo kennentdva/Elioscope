@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from './persisted-state';
 import { Check, GitCompare, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getTauriBridge } from './combat-native';
@@ -47,7 +48,7 @@ export function BuildsHome({ builds, usual = [], disabled, onOpen, onCreate, onS
   /** Deletes a build; the last one can't go (the button is hidden then). */
   onDelete: (id: string) => void;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedState('builds.query', '');
   const [compare, setCompare] = useState<string[]>([]);
   // Deleting takes two clicks on the same button: the first one only arms it for 4 s.
   const [armed, setArmed] = useState<string | null>(null);

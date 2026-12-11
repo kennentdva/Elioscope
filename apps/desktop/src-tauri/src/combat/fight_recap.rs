@@ -409,6 +409,12 @@ impl FightRecorder {
         self.changed = true;
     }
 
+    /// Breed of a fighter who was an ally in a saved fight, newest first. Used when wakfu.log
+    /// stalls and no fighter list arrives (see `TurnTracker::adopt_remembered_ally`).
+    pub fn past_ally(&self, name: &str) -> Option<u32> {
+        self.history.iter().rev().find_map(|fight| fight.allies.get(name).copied())
+    }
+
     pub fn add_ally(&mut self, name: &str, breed_id: u32) {
         let entry = self
             .fight()

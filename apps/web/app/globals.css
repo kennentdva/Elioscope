@@ -66,6 +66,15 @@ h1 { margin: 8px 0 13px; font-size: clamp(2rem, 4.1vw, 3.3rem); line-height: 1.0
 input, select { border: 1px solid var(--line); color: var(--text); background: var(--deep); min-width: 0; border-radius: 8px; }
 input::placeholder { color: var(--muted); }
 .field input, .field select, .catalog-filter select { width: 100%; min-height: 39px; padding: 8px 10px; }
+.market-sublimation-hint { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: .78rem; color: var(--gold, #d8b45a); }
+.turn-sim { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--deep); }
+.turn-sim summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+.turn-sim-options { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; }
+.turn-sim-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.turn-sim-table th, .turn-sim-table td { padding: 3px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.turn-sim-table input { width: 72px; padding: 3px 6px; }
+.turn-sim-total { margin: 8px 0 4px; }
+.field textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--deep); font: inherit; resize: vertical; }
 .notice { min-height: 0; margin: 0 0 10px; color: #bad0dc; font-size: .82rem; }
 .notice:empty { display: none; }
 .columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 15px; align-items: start; }
@@ -1806,53 +1815,6 @@ html.desktop-shell, html.desktop-shell body { background: transparent; overflow:
 .build-compare td[data-diff="same"] { color: var(--muted); }
 .build-card-need[data-usual] small { color: var(--value, var(--accent)); }
 
-/* ── Motion ──────────────────────────────────────────────────────────────────
-   One layer for the whole app so the movement feels the same everywhere: short
-   (120–220 ms), ease-out, only opacity/transform/colour (cheap for the GPU). Views
-   fade in when they mount, controls answer hover and press. "Reduce motion" in
-   Windows turns all of it off at the end of this block. */
-:root {
-  --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
-  --dur-fast: .12s;
-  --dur: .2s;
-}
-.button, .icon-button, .tab, .chip, .forge-tab, .enchant-slot-chip, .rune-row, .dj-row, .build-card, .orb, .radial-item, summary {
-  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
-}
-.button:active:not(:disabled), .icon-button:active:not(:disabled), .tab:active, .chip:active, .forge-tab:active { transform: scale(.96); }
-.build-card:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
-.build-card:active { transform: translateY(0) scale(.995); }
-:focus-visible { transition: outline-offset var(--dur-fast) var(--ease-out); }
-
-/* A view or panel appears: fade and a 6 px rise. Only on mount, so live combat updates don't flicker. */
-@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.page > *, .reader-items, .build-compare, .update-banner, .ch-chart, .rc-spell-grid { animation: view-in var(--dur) var(--ease-out) both; }
-/* Rows of a list come in one after another (the first eight; the rest at once). */
-.build-row { animation: view-in var(--dur) var(--ease-out) both; }
-.build-row:nth-child(2) { animation-delay: 30ms; } .build-row:nth-child(3) { animation-delay: 60ms; }
-.build-row:nth-child(4) { animation-delay: 90ms; } .build-row:nth-child(5) { animation-delay: 120ms; }
-.build-row:nth-child(6) { animation-delay: 150ms; } .build-row:nth-child(7) { animation-delay: 180ms; }
-.build-row:nth-child(n+8) { animation-delay: 210ms; }
-/* Opened details unfold their content. */
-details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) both; }
-/* A status message slides in instead of popping. */
-.notice:not(:empty) { animation: view-in var(--dur) var(--ease-out) both; }
-/* History chart: the line draws itself once. */
-@keyframes draw-line { from { stroke-dashoffset: var(--len, 2000); } to { stroke-dashoffset: 0; } }
-.ch-chart path.ch-line { stroke-dasharray: 1; --len: 1; animation: draw-line .7s var(--ease-out) both; }
-
-/* Closing: the sections fold back into the orb and the disc shrinks; the panel fades before
-   the window turns back into the orb. */
-@keyframes radial-out { from { opacity: 1; transform: translate(var(--x), var(--y)) scale(1); } to { opacity: 0; transform: translate(0, 0) scale(.4); } }
-@keyframes radial-disc-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.3); } }
-.radial.closing .radial-item { animation: radial-out .16s var(--ease-out) both; animation-delay: 0s; pointer-events: none; }
-.radial.closing::before { animation: radial-disc-out .17s ease-in both; }
-@keyframes panel-out { to { opacity: 0; transform: scale(.97); } }
-.app-shell.closing { animation: panel-out .15s ease-in both; transform-origin: 24px 24px; pointer-events: none; }
-
 /* Reader feedback on the orb: gold ring and ✓ when it recognised the piece, amber and ? when not. */
 .orb { position: relative; }
 .orb.read.miss { animation-name: orb-miss; }
@@ -1884,13 +1846,6 @@ details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) bo
 .reader-miss summary { cursor: pointer; color: #f0b060; }
 .reader-miss pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--deep); color: var(--text); font: .74rem/1.4 var(--mono, monospace); white-space: pre-wrap; }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
-    transition-duration: .01ms !important;
-  }
-  .build-card:hover { transform: none; }
-}
 /* Generic loot icons (no original published): tinted like their in-game kind. */
 .loot-fallback { flex-shrink: 0; vertical-align: middle; }
 .loot-token { color: #e7c873; }
@@ -2523,6 +2478,11 @@ button.jw-slot { cursor: pointer; }
 .quest-arc li:hover { background: rgba(255, 248, 225, .8); }
 .quest-arc li.done { opacity: .55; }
 .quest-arc li.done .quest-name { text-decoration: line-through; }
+.achievement-arc summary { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; list-style: none; }
+.achievement-arc[open] summary { border-bottom: 1px solid rgba(106, 86, 56, .2); }
+.achievement-arc summary small { flex: 1; color: var(--ink-soft); font-size: .76rem; }
+.achievement-arc li { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.achievement-arc .quest-reward { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .quest-check { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 1.5px solid rgba(106, 86, 56, .6); border-radius: 4px; background: rgba(255, 255, 255, .5); color: #2f6b2a; cursor: pointer; }
 .quest-level { font: 700 .78rem var(--mono, monospace); color: var(--ink-soft); text-align: right; }
 .quest-name { min-width: 0; font-weight: 600; }
@@ -2676,7 +2636,6 @@ button.jw-slot { cursor: pointer; }
   color: var(--text);
   box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
   overflow: hidden;
-  animation: elio-fade-slide 160ms cubic-bezier(.2, .8, .2, 1);
 }
 .cloud-modal-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -2710,22 +2669,70 @@ button.jw-slot { cursor: pointer; }
 .cloud-box small { font-size: .72rem; color: var(--muted); line-height: 1.35; }
 @media (max-width: 520px) { .cloud-compare { grid-template-columns: minmax(0, 1fr); } }
 
-/* Motion: mount-only subtle animations (opacity, transform, color), respecting reduced motion. */
-@keyframes elio-fade-slide {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+/* ── Motion ──────────────────────────────────────────────────────────────────
+   One layer for the whole app so the movement feels the same everywhere: short
+   (120–220 ms), ease-out, only opacity/transform/colour (cheap for the GPU). Views
+   fade in when they mount, controls answer hover and press. "Reduce motion" in
+   Windows turns all of it off at the end of this block. */
+:root {
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+  --dur-fast: .12s;
+  --dur: .2s;
 }
-@keyframes elio-bar-grow {
-  from { opacity: 0.4; transform: scaleY(0.15); }
-  to { opacity: 1; transform: scaleY(1); }
+.button, .icon-button, .tab, .chip, .forge-tab, .enchant-slot-chip, .rune-row, .dj-row, .build-card, .orb, .radial-item, summary {
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
-.rc-drawer, .rc-fighter-detail, .translator-card {
-  animation: elio-fade-slide 160ms cubic-bezier(.2, .8, .2, 1);
-}
-.rc-turn-bar {
-  animation: elio-bar-grow 260ms cubic-bezier(.2, .9, .3, 1);
-}
+.button:active:not(:disabled), .icon-button:active:not(:disabled), .tab:active, .chip:active, .forge-tab:active { transform: scale(.96); }
+.build-card:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
+.build-card:active { transform: translateY(0) scale(.995); }
+:focus-visible { transition: outline-offset var(--dur-fast) var(--ease-out); }
+
+/* A view or panel appears: fade and a 6 px rise. Only on mount, so live combat updates don't flicker. */
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.page > *, .reader-items, .build-compare, .update-banner, .ch-chart, .rc-spell-grid { animation: view-in var(--dur) var(--ease-out) both; }
+/* Rows of a list come in one after another (the first eight; the rest at once). */
+.build-row { animation: view-in var(--dur) var(--ease-out) both; }
+.build-row:nth-child(2) { animation-delay: 30ms; } .build-row:nth-child(3) { animation-delay: 60ms; }
+.build-row:nth-child(4) { animation-delay: 90ms; } .build-row:nth-child(5) { animation-delay: 120ms; }
+.build-row:nth-child(6) { animation-delay: 150ms; } .build-row:nth-child(7) { animation-delay: 180ms; }
+.build-row:nth-child(n+8) { animation-delay: 210ms; }
+/* Opened details unfold their content. */
+details[open] > :not(summary) { animation: view-in var(--dur) var(--ease-out) both; }
+/* A status message slides in instead of popping. */
+.notice:not(:empty) { animation: view-in var(--dur) var(--ease-out) both; }
+/* History chart: the line draws itself once. */
+@keyframes draw-line { from { stroke-dashoffset: var(--len, 2000); } to { stroke-dashoffset: 0; } }
+.ch-chart path.ch-line { stroke-dasharray: 1; --len: 1; animation: draw-line .7s var(--ease-out) both; }
+
+/* Closing: the sections fold back into the orb and the disc shrinks; the panel fades before
+   the window turns back into the orb. */
+@keyframes radial-out { from { opacity: 1; transform: translate(var(--x), var(--y)) scale(1); } to { opacity: 0; transform: translate(0, 0) scale(.4); } }
+@keyframes radial-disc-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.3); } }
+.radial.closing .radial-item { animation: radial-out .16s var(--ease-out) both; animation-delay: 0s; pointer-events: none; }
+.radial.closing::before { animation: radial-disc-out .17s ease-in both; }
+@keyframes panel-out { to { opacity: 0; transform: scale(.97); } }
+.app-shell.closing { animation: panel-out .15s ease-in both; transform-origin: 24px 24px; pointer-events: none; }
+
+/* Views inside a section: the Constructor's tabs, the Oficios views, the forge's proposals
+   (one after another), the cloud account and the fight details come in like the sections do.
+   Only on mount; `backwards` so nothing is held once the animation ends (a held `transform`
+   would override the element's own). */
+.workbench-content > *, .professions-main > :not(.subtabs), .jw-result, .forge-proposal,
+.cloud-modal, .rc-drawer, .rc-fighter-detail, .translator-card { animation: view-in var(--dur) var(--ease-out) backwards; }
+.forge-proposal:nth-child(3) { animation-delay: 60ms; } .forge-proposal:nth-child(n+4) { animation-delay: 120ms; }
+/* Fight turn bars grow from the baseline when the chart mounts. */
+@keyframes bar-grow { from { opacity: .4; transform: scaleY(.15); } to { opacity: 1; transform: scaleY(1); } }
+.rc-turn-bar { animation: bar-grow .26s cubic-bezier(.2, .9, .3, 1); }
+
+/* "Reduce motion" in Windows: everything above (and every other animation) stops. */
 @media (prefers-reduced-motion: reduce) {
-  .rc-drawer, .rc-fighter-detail, .translator-card, .rc-turn-bar { animation: none !important; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: .01ms !important;
+  }
+  .build-card:hover { transform: none; }
   .sheet-el-bar i { transition: none !important; }
 }

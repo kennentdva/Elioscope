@@ -106,6 +106,16 @@ export type MarketOffer = { kamas: number; sockets: number[]; sublimation: boole
 export type ScanOffers = Record<number, MarketOffer[]>;
 
 /**
+ * The cheapest offer that already brings a sublimation, when the build plans one on that piece.
+ * The scan only sees the scroll icon, not which sublimation it is: the player checks it in the
+ * game. Null when the build wants none or no offer has one.
+ */
+export function sublimationOffer(offers: MarketOffer[], wanted: boolean): MarketOffer | null {
+  if (!wanted) return null;
+  return offers.filter(offer => offer.sublimation).sort((a, b) => a.kamas - b.kamas)[0] ?? null;
+}
+
+/**
  * The marks of a row, left to right: the sockets, then (after a wider gap) the scroll.
  * On the 2026-12-09 capture sockets sit 7 px apart and the scroll 21 px after the last one.
  */

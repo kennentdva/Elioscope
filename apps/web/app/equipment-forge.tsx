@@ -286,7 +286,7 @@ export function EquipmentForge({
   rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
-  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, manualPrices, manualPriceDates, onSetPrice,
+  optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, wantsSublimation, manualPrices, manualPriceDates, onSetPrice,
 }: {
   /** Market price and offers of a piece (scan, later also the community). */
   marketOf?: (id: number) => MarketInfo | undefined;
@@ -300,6 +300,8 @@ export function EquipmentForge({
   onSetPrice?: (itemId: number, kamas: number | null) => void;
   /** Socket colours of the piece worn in a slot, to rank offers by the sockets you need. */
   wantedSockets?: (slot: number) => number[];
+  /** The build plans a sublimation on this slot. */
+  wantsSublimation?: (slot: number) => boolean;
   /** Shown under a worn piece's stats: the elements of its «de N elementos» stats. */
   wornExtras?: (slot: number, id: number) => ReactNode;
   /** Every piece of a slot (no search), to check whether a relic or epic is worth it. */
@@ -480,7 +482,7 @@ export function EquipmentForge({
             <CharacteristicList value={characteristicsOf(shownRow.id)} />
             <SlotDoubleShards slot={shownRow.slot} />
             {equipped[shownRow.slot] === shownRow.id && wornExtras?.(shownRow.slot, shownRow.id)}
-            {marketOf && <MarketBlock info={marketOf(shownRow.id)} wanted={wantedSockets?.(shownRow.slot) ?? []} />}
+            {marketOf && <MarketBlock info={marketOf(shownRow.id)} wanted={wantedSockets?.(shownRow.slot) ?? []} wantsSublimation={wantsSublimation?.(shownRow.slot)} />}
             {onSetPrice && (() => {
               const saved = manualPrices?.[shownRow.id];
               const value = priceDrafts[shownRow.id] ?? (saved ? String(saved) : '');

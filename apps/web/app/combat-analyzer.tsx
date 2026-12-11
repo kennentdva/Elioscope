@@ -111,7 +111,7 @@ export function CombatAnalyzer({
   const [metric, setMetric] = usePersistedState<MeterMetric>('combat.metric', 'damage');
   const [sideFilter, setSideFilter] = usePersistedState<'allies' | 'enemies' | 'all'>('combat.side', 'allies');
   const [expandedFighter, setExpandedFighter] = useState<string | null>(null);
-  const [fighterTab, setFighterTab] = useState<FighterDetailTab>('spells');
+  const [fighterTab, setFighterTab] = usePersistedState<FighterDetailTab>('combat.fighterTab', 'spells');
   const [shareStatus, setShareStatus] = useState('');
   const [showGuide, setShowGuide] = useState(false);
   useEffect(() => {

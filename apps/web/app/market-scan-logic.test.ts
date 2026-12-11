@@ -145,3 +145,16 @@ test('a piece\'s market info and when its price was seen, with the time', () => 
   assert.deepEqual(marketInfoOf(2, { 2: { kamas: 90, at: 5 } }, { 2: offers }), { kamas: 90, at: 5, offers });
   assert.equal(marketInfoOf(3, { 2: { kamas: 90, at: 5 } }, {}), undefined);
 });
+
+import { sublimationOffer } from './market-scan-logic.ts';
+
+test('an offer with a sublimation is pointed out only when the build plans one on that piece', () => {
+  const offers = [
+    { kamas: 500, sockets: [], sublimation: false, at: 1 },
+    { kamas: 900, sockets: [], sublimation: true, at: 1 },
+    { kamas: 700, sockets: [10], sublimation: true, at: 1 },
+  ];
+  assert.equal(sublimationOffer(offers, true)?.kamas, 700, 'the cheapest one that brings it');
+  assert.equal(sublimationOffer(offers, false), null, 'the build wants no sublimation there');
+  assert.equal(sublimationOffer([offers[0]], true), null);
+});

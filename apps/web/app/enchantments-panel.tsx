@@ -187,8 +187,8 @@ export function EnchantmentsPanel({
   characteristicsOf?: (id: number) => Characteristics | undefined;
   onChangeSlot: (slot: number, next: PieceEnchantment | undefined) => void;
 }) {
-  const [subSearch, setSubSearch] = useState('');
-  const [showAllSubs, setShowAllSubs] = useState(false);
+  const [subSearch, setSubSearch] = usePersistedState('enc.subSearch', '');
+  const [showAllSubs, setShowAllSubs] = usePersistedState('enc.showAllSubs', false);
   const [viewMode, setViewMode] = usePersistedState<'piece' | 'columns'>('enc.viewMode', 'piece');
   const [hoveredSub, setHoveredSub] = useState<{
     sub: SublimationItem;

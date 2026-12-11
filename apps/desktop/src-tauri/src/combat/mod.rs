@@ -553,7 +553,7 @@ impl Core {
         }
         if self.log_stall.stalled(now) {
             warnings.push(
-                "Wakfu dejó de escribir wakfu.log (falló al cortar el registro): llega el daño por el chat, pero no los turnos ni quién es aliado. Cierra y abre Wakfu fuera de combate; Elioscope lo seguirá solo."
+                "Wakfu dejó de escribir wakfu.log (falló al cortar el registro). Modo de emergencia: el daño llega por el chat y se toman como aliados los de tus combates anteriores, pero faltan los turnos y los aliados nuevos. Cierra y abre Wakfu fuera de combate; Elioscope lo seguirá solo."
                     .to_string(),
             );
         }

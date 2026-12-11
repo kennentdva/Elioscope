@@ -98,6 +98,15 @@ function SheetLine({ sheet, current }: { sheet: Sheet; current: Sheet | null }) 
   );
 }
 
+type ForgeRun = { proposals: ForgeProposal[]; form: ForgeForm; inputs: string };
+/**
+ * Last proposals per build, kept in memory while Elioscope is open: going to another section
+ * unmounts the Armador, and arming a set again for a look at the Catálogo was a chore. Not
+ * stored on disk: `inputs` holds the whole inventory and price list. `stale` still tells when
+ * they no longer match.
+ */
+const lastRuns = new Map<string, ForgeRun>();
+
 export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenCharacteristics, extraCharacteristics = [], pins, excluded, onTogglePin, onToggleExclude, verified, equipped, enchantments, name, graphics, onEquipSet, inventory, prices, onSetPrice, onInventory, owner, onSaveAsSet, onSendMissing, identity, onIdentity, onProposals, elements, onElements }: {
   buildId: string;
   index: CatalogIndex | null;
@@ -140,7 +149,11 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   const [role, setRole] = useState<Role>('damage');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ proposals: ForgeProposal[]; form: ForgeForm; inputs: string } | null>(null);
+  const [result, setResult] = useState<ForgeRun | null>(() => lastRuns.get(buildId) ?? null);
+  useEffect(() => {
+    if (result) lastRuns.set(buildId, result);
+    else lastRuns.delete(buildId);
+  }, [buildId, result]);
   const [undo, setUndo] = useState<{ pieces: Record<number, number>; enchantments: Record<number, PieceEnchantment> } | null>(null);
   const [marketUnavailable, setMarketUnavailable] = useState<number[]>([]);
   useEffect(() => { setMarketUnavailable(storedMarketUnavailable()); }, []);
@@ -337,7 +350,7 @@ export function SetForgePanel({ buildId, index, level, points, onPoints, onOpenC
   }
 
   const [pinQuery, setPinQuery] = useState('');
-  const [goalsCollapsed, setGoalsCollapsed] = useState(false);
+  const [goalsCollapsed, setGoalsCollapsed] = usePersistedState('sf.goalsCollapsed', false);
   const [hoveredPiece, setHoveredPiece] = useState<{ itemId: number; slot: number; rect: { left: number; right: number; top: number; bottom: number } } | null>(null);
   const showHover = (itemId: number, slot: number, el: HTMLElement) => {
     const r = el.getBoundingClientRect();

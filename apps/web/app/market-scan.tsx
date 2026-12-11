@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from './persisted-state';
 import { CheckCircle2, Pause, Play, Square } from 'lucide-react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { MarketItem } from './builder-data';
@@ -27,7 +28,7 @@ export function MarketScan({ items, onSavePrices }: {
   const [listOpen, setListOpen] = useState(false);
   const [sharing, setSharingState] = useState(() => marketSharingOn());
   const server = scanServer();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedState('marketScan.query', '');
   const names = useMemo(() => new Map(items.map(item => [item.id, item.name])), [items]);
   // Re-read on each page saved (scan.prices changes) so the list shows what was just added.
   const saved = useMemo(() => listOpen ? savedPriceRows(storedScanPrices(), storedScanOffers(), id => names.get(id), query) : [],

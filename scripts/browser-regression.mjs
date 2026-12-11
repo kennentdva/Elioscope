@@ -245,7 +245,7 @@ test('a prior IndexedDB workspace survives sharing, reload, selecting the origin
   assert.match(code, /^e1\./);
   await text(page, 'Código de conjunto copiado');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
-  await page.getByLabel('Pegar código de conjunto').fill(code);
+  await page.getByLabel('Pegar código o lista de piezas').fill(code);
   await button(page, 'Importar como conjunto nuevo').click();
   await text(page, 'Conjunto importado como copia local');
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -399,6 +399,7 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   await page.getByRole('tab', { name: 'Guía', exact: true }).click();
   // The HUD's 📖 left the book on Mazmorras: turn the pages to «Qué hago».
   await page.getByRole('button', { name: 'Página siguiente: Misiones de Wakfu' }).click();
+  await page.getByRole('button', { name: 'Página siguiente: Logros' }).click();
   await page.getByRole('button', { name: 'Página siguiente: Traductor (ES/EN/FR)' }).click();
   await page.getByRole('button', { name: 'Página siguiente: Qué hago' }).click();
   await page.getByText('Consejo del juego').waitFor();
@@ -496,4 +497,38 @@ test('desktop: what was typed in the panel survives folding it into the orb and 
   await page.locator('.orb').click();
   await page.locator('nav.radial').getByRole('button', { name: /Constructor/ }).first().click();
   assert.equal(await search.inputValue(), 'Gelano', 'folding into the orb threw away the search');
+}));
+
+test('views and filters survive switching sections and reopening Elioscope', { timeout: 60_000 }, () => withPage(async page => {
+  await navigate(page);
+  await tab(page, 'Oficios');
+  await page.getByRole('tab', { name: /Stock, rutas y plan/ }).click();
+  await page.getByRole('tab', { name: /Ruta más cómoda/ }).click();
+  await tab(page, 'Catálogo');
+  await tab(page, 'Oficios');
+  assert.equal(await page.getByRole('tab', { name: /Ruta más cómoda/ }).getAttribute('aria-selected'), 'true', 'switching sections reset the Oficios view');
+  await navigate(page);
+  await tab(page, 'Oficios');
+  assert.equal(await page.getByRole('tab', { name: /Ruta más cómoda/ }).getAttribute('aria-selected'), 'true', 'reopening Elioscope reset the Oficios view');
+}));
+
+test('a list of piece names (as copied from Zenith) becomes a new build with those pieces', { timeout: 60_000 }, () => withPage(async page => {
+  await seedLegacy(page);
+  await tab(page, 'Constructor');
+  await tab(page, 'Resumen');
+  await page.getByLabel('Pegar código o lista de piezas').fill(`Casco: ${helmet.name}\n+500 Dominio\n${bow.name}\nPieza Que No Existe`);
+  await button(page, 'Importar como conjunto nuevo').click();
+  await text(page, '2 piezas reconocidas por su nombre');
+  await text(page, 'Sin reconocer: Pieza Que No Existe');
+  await page.waitForFunction(() => new Promise(resolve => {
+    const open = indexedDB.open('elioscope-builder', 1);
+    open.onsuccess = () => {
+      const get = open.result.transaction('workspace').objectStore('workspace').get('current');
+      get.onsuccess = () => { open.result.close(); resolve(Object.keys(get.result?.equipped ?? {}).length === 2); };
+    };
+  }));
+  const equipped = (await storedWorkspace(page)).equipped;
+  assert.equal(equipped[9], helmet.item_id);
+  assert.equal(equipped[1], bow.item_id, 'the two-handed bow takes the main hand');
+  assert.equal(equipped[2], undefined);
 }));

@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from './persisted-state';
 import {
   ArrowRight,
   CheckCircle2,
@@ -244,36 +245,42 @@ export function ProfessionsPanel({
   const xpOf = (xp: number) => Math.round(xp * xpMultiplier);
   const xpUnit = xpMultiplier === 1 ? 'XP' : 'XP con bonos';
   const [loadError, setLoadError] = useState('');
-  const [view, setView] = useState<SubView>(craftHandoff ? 'plan' : 'opportunities');
+  const [view, setView] = usePersistedState<SubView>('prof.view', 'opportunities', (v): v is SubView => v === 'opportunities' || v === 'route' || v === 'plan');
   // The game-like window first; the old tools (stock, routes, plan) one click away.
-  const [mode, setMode] = useState<'window' | 'tools'>(craftHandoff ? 'tools' : 'window');
+  const [mode, setMode] = usePersistedState<'window' | 'tools'>('prof.mode', 'window', (v): v is 'window' | 'tools' => v === 'window' || v === 'tools');
+  // Missing pieces sent from the Constructor open the plan, over whatever view was saved.
+  useEffect(() => {
+    if (!craftHandoff) return;
+    setView('plan');
+    setMode('tools');
+  }, [craftHandoff, setView, setMode]);
 
   // Stock search & paste
-  const [resourceQuery, setResourceQuery] = useState('');
+  const [resourceQuery, setResourceQuery] = usePersistedState('prof.resourceQuery', '');
   const [addQty, setAddQty] = useState('10');
   const [pasteText, setPasteText] = useState('');
   const [pasting, setPasting] = useState(false);
   const [inspectItemId, setInspectItemId] = useState<number | null>(null);
 
   // Opportunities filters
-  const [oppJobId, setOppJobId] = useState(0);
-  const [includeUpgrades, setIncludeUpgrades] = useState(false);
-  const [includeBlueprints, setIncludeBlueprints] = useState(false);
-  const [onlyOptimalXp, setOnlyOptimalXp] = useState(false);
-  const [sortBy, setSortBy] = useState<'xp' | 'profit'>('xp');
+  const [oppJobId, setOppJobId] = usePersistedState('prof.oppJobId', 0);
+  const [includeUpgrades, setIncludeUpgrades] = usePersistedState('prof.includeUpgrades', false);
+  const [includeBlueprints, setIncludeBlueprints] = usePersistedState('prof.includeBlueprints', false);
+  const [onlyOptimalXp, setOnlyOptimalXp] = usePersistedState('prof.onlyOptimalXp', false);
+  const [sortBy, setSortBy] = usePersistedState<'xp' | 'profit'>('prof.sortBy', 'xp', (v): v is 'xp' | 'profit' => v === 'xp' || v === 'profit');
   const prices = useMemo(() => mergePrices(knownPrices ?? new Map(), craftPrices), [knownPrices, craftPrices]);
   const stockValue = useMemo(() => inventoryValue(inventory, prices), [inventory, prices]);
-  const [ignoreLevels, setIgnoreLevels] = useState(false);
+  const [ignoreLevels, setIgnoreLevels] = usePersistedState('prof.ignoreLevels', false);
 
   // Route controls
-  const [routeJobId, setRouteJobId] = useState(78); // Joyero default
-  const [routeFrom, setRouteFrom] = useState(1);
-  const [routeTo, setRouteTo] = useState(35);
-  const [routeSort, setRouteSort] = useState<'comfort' | 'inventory' | 'xp'>('comfort');
+  const [routeJobId, setRouteJobId] = usePersistedState('prof.routeJobId', 78); // Joyero default
+  const [routeFrom, setRouteFrom] = usePersistedState('prof.routeFrom', 1);
+  const [routeTo, setRouteTo] = usePersistedState('prof.routeTo', 35);
+  const [routeSort, setRouteSort] = usePersistedState<'comfort' | 'inventory' | 'xp'>('prof.routeSort', 'comfort', (v): v is 'comfort' | 'inventory' | 'xp' => v === 'comfort' || v === 'inventory' || v === 'xp');
 
   // WASM craft plan controls
-  const [planQuery, setPlanQuery] = useState('');
-  const [planItemId, setPlanItemId] = useState<number | null>(null);
+  const [planQuery, setPlanQuery] = usePersistedState('prof.planQuery', '');
+  const [planItemId, setPlanItemId] = usePersistedState<number | null>('prof.planItemId', null, (v): v is number | null => v === null || Number.isSafeInteger(v));
   const [planRecipeId, setPlanRecipeId] = useState<number | null>(null);
   const [planQuantity, setPlanQuantity] = useState('1');
   const [buyOverrides, setBuyOverrides] = useState<number[]>([]);

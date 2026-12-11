@@ -16,10 +16,8 @@ Actualizado el 2026-12-10 tras publicar `v0.1.27` y completar las mejoras grande
 - **Modo lector:** verificar que «Equipar todo» trae los elementos de «Dominio/Resistencia de N elementos» (Gafas wobóticas, Botas innovadoras, Cetwo del Wey).
 - **Panel de escritorio:** solo se recoge con Alt+Tab o Win+Tab, no con un clic en Wakfu.
 
-## 3. Ideas y mejoras para próximas sesiones
-- **Importar builds desde Zenith:** pegar un enlace o código de Zenith y convertirlo a Elioscope en 1 clic (clave para atraer jugadores a Elioscope Web).
-- **Simulador de combo completo (12–13 PA) en Combate:** usar la baraja y la ficha actual para calcular el daño de una rotación completa del turno (frente/espalda, crítico, resistencias del objetivo).
-- **Valoración de sublimación en ofertas del mercado:** destacar y valorar cuando una oferta del Mercadillo ya incluye la sublimación deseada de la build.
-- **Guía de logros** del juego (similar a la pestaña de Misiones).
-- **Modo de emergencia en Combate** solo con `wakfu_chat.log` si `wakfu.log` deja de rotar.
+## 3. Ideas y mejoras
+- **Hecho (2026-12-11, sin publicar):** pegar lista de piezas (sirve para Zenith sin usar su API), «Mi turno» en la Baraja, aviso de sublimación en ofertas, Guía › Logros y modo de emergencia con `wakfu_chat.log`.
+- **Probar en vivo:** el modo de emergencia solo se puede comprobar cuando Wakfu deje de escribir `wakfu.log`; la lista de piezas, pegando una build real copiada de Zenith.
+- **Logros en español:** los nombres salen de la wiki en inglés; falta buscar su texto en `i18n_es.jar` como se hace con las misiones.
 - Publicar nueva versión: solo cuando el dueño lo pida (`AGENTS.md` §6).

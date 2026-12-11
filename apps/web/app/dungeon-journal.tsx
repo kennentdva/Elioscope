@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from './persisted-state';
 import { ArrowUp, BarChart3, BookOpen, Castle, Check, ChevronDown, Clock, Download, Hammer, HardDrive, Pencil, Plus, Search, Swords, Trash2, Trophy, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { BreakEntry, DevotionEntry, DungeonEntry, JournalLearning } from './builder-data';
@@ -81,10 +82,10 @@ export function DungeonJournal({
   rows?: () => Promise<{ startedAt: number; bytes: number }[]>;
   onClear?: (range: HistoryRange, what: ClearChoice) => Promise<string>;
 }) {
-  const [view, setView] = useState<'salidas' | 'dungeons' | 'history' | 'breaks'>('salidas');
-  const [query, setQuery] = useState('');
+  const [view, setView] = usePersistedState<'salidas' | 'dungeons' | 'history' | 'breaks'>('journal.view', 'salidas', (v): v is 'salidas' | 'dungeons' | 'history' | 'breaks' => v === 'salidas' || v === 'dungeons' || v === 'history' || v === 'breaks');
+  const [query, setQuery] = usePersistedState('journal.query', '');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showLoose, setShowLoose] = useState(false);
+  const [showLoose, setShowLoose] = usePersistedState('journal.showLoose', false);
   const [showManual, setShowManual] = useState(false);
 
   const salidas = useMemo(() => groupSalidas(entries), [entries]);

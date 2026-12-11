@@ -436,6 +436,17 @@ impl TurnTracker {
             self.end_fight();
             return None;
         }
+        // Emergency mode: when Wakfu stops writing wakfu.log (a failed rotation, see `LogStall`)
+        // no fighter list arrives and `fight_id` stays empty, so nobody would be an ally. The
+        // players who were allies in saved fights are taken as allies again. Only casts and
+        // damage do it: other lines (XP after the end) would open a phantom fight.
+        if self.fight_id.is_none() {
+            if let Some(cast) = CAST.captures(message) {
+                self.adopt_remembered_ally(cast[1].trim());
+            } else if let Some(hit) = DAMAGE.captures(message) {
+                self.adopt_remembered_ally(hit[1].trim());
+            }
+        }
         if let Some(returned) = RETURNED_SECONDS.captures(message) {
             if let Some(turn) = &self.turn
                 && let Ok(seconds) = returned[1].parse()
@@ -737,6 +748,16 @@ impl TurnTracker {
             }
         }
         None
+    }
+
+    fn adopt_remembered_ally(&mut self, name: &str) {
+        if self.allies.contains_key(name) {
+            return;
+        }
+        if let Some(breed) = self.recorder.past_ally(name) {
+            self.allies.insert(name.to_string(), breed);
+            self.recorder.add_ally(name, breed);
+        }
     }
 
     pub fn is_ally(&self, name: &str) -> bool {
@@ -1469,5 +1490,37 @@ mod tests {
         assert_eq!(kensra["lastTurnDamage"], 12000);
         let desc = kensra["turns"][0]["spells"][0]["description"].as_str().unwrap_or("");
         assert!(desc.contains("Punto Débil"), "unexpected desc: {desc}");
+    }
+
+    #[test]
+    fn with_wakfu_log_stalled_the_allies_of_saved_fights_are_allies_again() {
+        let mut tracker = TurnTracker::new();
+        // A normal fight first: wakfu.log says who is an ally.
+        for line in [
+            " INFO 10:00:00,100 - [_FL_] fightId=700 Belicron breed : 20 [1] isControlledByAI=false",
+            " INFO 10:00:00,110 - [_FL_] fightId=700 Jalató breed : 4921 [-1] isControlledByAI=true",
+            " INFO 10:00:05,000 - [Información (combate)] Jalató: -1.000 PdV (Agua)",
+            " INFO 10:00:09,900 - [Información (combate)] Combate terminado, haz clic aquí para abrir la pantalla de fin de combate.",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        // Then wakfu.log stops: only the chat arrives, with no fighter list.
+        for line in [
+            " INFO 10:05:01,000 - [Información (combate)] Belicron lanza el hechizo Ataque Letal.",
+            " INFO 10:05:01,050 - [Información (combate)] Patator: -2.000 PdV (Agua)",
+        ] {
+            tracker.process_raw_line(line);
+        }
+        assert!(tracker.is_ally("Belicron"), "remembered from the saved fight");
+        assert!(!tracker.is_ally("Patator"), "a monster never seen as an ally stays an enemy");
+        tracker.process_raw_line(" INFO 10:05:30,000 - [Información (combate)] Combate terminado, haz clic aquí para abrir la pantalla de fin de combate.");
+        let icons = IconCatalog::load(PathBuf::from("."));
+        let json = tracker.recorder.to_json(&icons, false, None);
+        let fights = json["fights"].as_array().unwrap();
+        assert_eq!(fights.len(), 2, "the chat-only fight is saved too");
+        for fight in fights {
+            let belicron = fight["fighters"].as_array().unwrap().iter().find(|f| f["name"] == "Belicron").unwrap();
+            assert_eq!(belicron["isAlly"], true, "both fights show Belicron on the allies' side");
+        }
     }
 }

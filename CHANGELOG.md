@@ -2,6 +2,17 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.33
+
+- **Pegar lista de piezas:** el Constructor reconoce nombres de piezas copiados de Zenith o de cualquier web y crea la build con ellas.
+- **Mi turno (Baraja):** daño esperado de un turno completo con tu build, sus PA y cuántos te faltan.
+- **Guía › Logros:** los logros del juego desde la wiki, por grupos, con buscador y marcas de «hecho» por personaje.
+- **Sublimación en ofertas:** aviso cuando una oferta del Mercadillo ya trae sublimación y tu build lleva una en esa pieza.
+- **Modo de emergencia en Combate:** si Wakfu deja de escribir `wakfu.log`, los aliados de tus combates anteriores se siguen reconociendo.
+- **Se recuerdan filtros y vistas** de Oficios, Diario, Guía, Engarces y buscadores al cambiar de pestaña y al cerrar la app; las propuestas del Armador se conservan mientras está abierta.
+- **Rendimiento:** con el panel recogido en el orbe, ya no se repinta en cada golpe del combate.
+- **Animaciones:** entradas suaves en vistas del Constructor, Oficios y propuestas del Armador, en un solo bloque.
+
 ## 0.1.32
 
 - **El panel ya no olvida lo que tenías puesto:** al recogerlo en el orbe, con Alt+Tab o desde la bandeja, se conservan filtros, selecciones, búsquedas y texto a medio escribir.

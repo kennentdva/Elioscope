@@ -14,6 +14,7 @@ import type { CharacterSheet } from './character-sheet-logic';
 import { computeAttackMetrics } from './combat-logic';
 import { BREED_NAMES, wakfuClassKey, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import { ReaderToggle } from './reader-toggle';
+import { TurnSim } from './turn-sim';
 import { spellLayout, storedSpellReads, type StoredRead } from './reader-logic';
 
 type SpellIndex = { classes: Record<string, Record<string, string>> };
@@ -105,6 +106,10 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
       ?? (aliases.get(icon) ?? []).map(alias => notes?.[alias]).find(Boolean) ?? 'Sin descripción en los textos del juego.';
   };
   const nameOf = (icon: number) => table.byIcon.get(icon)?.name ?? `Hechizo ${icon}`;
+  // Active spells that hit (not passives), for «Mi turno».
+  const turnSpells = useMemo(() => deck.spells.filter(icon => byIcon.get(icon)?.kind !== 'p').map(icon => ({
+    spell: table.byIcon.get(icon)?.spell ?? icon, name: table.byIcon.get(icon)?.name ?? `Hechizo ${icon}`, element: byIcon.get(icon)?.element ?? -1,
+  })), [deck.spells, table, byIcon]);
   const needle = normalize(query);
   const shown = (rows: LibraryRow[]) => rows.filter(row => !needle || normalize(row.name).includes(needle));
   const inDeck = new Set([...deck.spells, ...deck.passives]);
@@ -195,6 +200,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
           <div className="deck-slots" data-kind="spells">{slots('spells', activeSlots)}</div>
           <h3>Pasivos <small>{deck.passives.length}/6</small></h3>
           <div className="deck-slots" data-kind="passives">{slots('passives', 6)}</div>
+          <TurnSim spells={turnSpells} reads={reads} sheet={sheet} />
           <div className="deck-detail" aria-live="polite">
             {active !== undefined ? <>
               <strong>{nameOf(active)}</strong>

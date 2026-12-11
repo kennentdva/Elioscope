@@ -2,7 +2,7 @@
 
 import { HelpCircle, ScrollText } from 'lucide-react';
 import { SocketShape } from './enchantments-panel';
-import { compareOfferOptions, seenWhen, type MarketInfo, type MarketOffer } from './market-scan-logic';
+import { compareOfferOptions, seenWhen, sublimationOffer, type MarketInfo, type MarketOffer } from './market-scan-logic';
 import { kamasText } from './set-forge-logic';
 
 /** A socket row as the Mercadillo draws it, with the game's own icons. */
@@ -49,10 +49,12 @@ export function OfferList({ offers, wanted, socketCost, limit = 3, comparePrepar
 }
 
 /** «Mercado» block of a piece's sheet: cheapest price, when it was seen, and the offers. */
-export function MarketBlock({ info, wanted }: { info?: MarketInfo; wanted: number[] }) {
+export function MarketBlock({ info, wanted, wantsSublimation = false }: { info?: MarketInfo; wanted: number[]; wantsSublimation?: boolean }) {
   if (!info) return <p className="market-block market-block-empty">Mercado: sin precio aún. Escanéalo en Libro › Escanear mercado.</p>;
+  const sublimated = sublimationOffer(info.offers, wantsSublimation);
   return <div className="market-block">
     <p><strong>Mercado: {kamasText(info.kamas)}</strong> <small>visto {seenWhen(info.at)}{info.source === 'community' ? ` por ${info.installs === 1 ? '1 jugador' : `${info.installs} jugadores`} de tu servidor` : ''}{info.offers.length > 1 ? ` · ${info.offers.length} ofertas` : ''}</small></p>
     <OfferList offers={info.offers} wanted={wanted} socketCost={0} limit={4} />
+    {sublimated && <p className="market-sublimation-hint"><ScrollText size={14} aria-hidden="true" /> Tu build lleva sublimación en esta pieza y hay una oferta que ya trae una ({kamasText(sublimated.kamas)}). Comprueba en el juego cuál es antes de comprar.</p>}
   </div>;
 }

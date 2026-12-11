@@ -1,5 +1,6 @@
 'use client';
 
+import { usePersistedState } from './persisted-state';
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Lightbulb } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MobBuddy, usePortraitBase } from './wakfu-skin';
@@ -7,6 +8,7 @@ import type { Character } from './characters-logic';
 import { CharacterFace } from './characters-panel';
 import { DungeonGuide } from './dungeon-guide';
 import { QuestGuide } from './quests';
+import { AchievementGuide } from './achievements';
 import { GameTranslator } from './game-translator';
 import { GameTip } from './game-tip';
 import { BuildOrigins, type OriginContext } from './item-origin';
@@ -77,7 +79,8 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
   const roles = input.roles.map(role => playRoleNames[role as PlayRole] ?? role).join(', ');
   const visibleChapters = input.desktop ? chapters : webChapters;
   const [openId, setOpenId] = useState<string | null>(null);
-  const [chapter, setChapter] = useState(chapterRequest?.chapter ?? 0);
+  // The chapter read last; a request (HUD guide button) opens its chapter over it.
+  const [chapter, setChapter] = usePersistedState('guide.chapter', 0);
   useEffect(() => { if (chapterRequest) setChapter(chapterRequest.chapter); }, [chapterRequest]);
   const safeChapter = chapter < visibleChapters.length ? chapter : 0;
   const turn = (by: number) => setChapter(current => (current + by + visibleChapters.length) % visibleChapters.length);
@@ -124,7 +127,9 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
             ? <DungeonGuide recent={recentDungeon} fight={fightFoes} journal={journal} />
             : safeChapter === 4
               ? <QuestGuide level={input.level} characterId={activeCharacterId} />
-              : <GameTranslator />}
+              : safeChapter === 5
+                ? <AchievementGuide characterId={activeCharacterId} />
+                : <GameTranslator />}
           <button type="button" className="wk-turn wk-turn-prev" onClick={() => turn(-1)} aria-label={`Página anterior: ${visibleChapters[safeChapter - 1]}`}>
             <ChevronLeft size={16} aria-hidden="true" /> {visibleChapters[safeChapter - 1]}
           </button>
@@ -242,7 +247,7 @@ export function GuidePanel({ input, title, sex, inventory, knownPrices, craftPri
   );
 }
 
-const webChapters = ['Qué hago', 'Tu equipo', 'Oficios', 'Mazmorras', 'Misiones de Wakfu'] as const;
+const webChapters = ['Qué hago', 'Tu equipo', 'Oficios', 'Mazmorras', 'Misiones de Wakfu', 'Logros'] as const;
 const chapters = [...webChapters, 'Traductor (ES/EN/FR)'] as const;
 
 const questGroupLabel: Record<GuideStep['priority'], string> = { 1: 'Misiones principales', 2: 'Misiones secundarias', 3: 'Cuando tengas tiempo' };

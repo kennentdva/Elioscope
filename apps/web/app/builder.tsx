@@ -37,7 +37,7 @@ import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell'
 import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, learnRosters, nameSalida } from './journal-logic';
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
 import type { NativeFight } from './combat-native';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
+import { Activity as KeepState, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties, type FormEvent } from 'react';
 import { idleScanState, pauseScan, resumeScan, scanState, stopScan, subscribeScan, type ScanBeat } from './market-scan-store';
 import { EquipmentIcon, RunningJalato, palettes, type Palette } from './armory';
 import { NumberField, OwnedInput, Stat } from './builder-controls';
@@ -134,6 +134,7 @@ import { usePersistedState } from './persisted-state';
 import { activeCharacter, fightCharacter, whoHas, addCharacter, bankKey, editCharacter, scopedInventory, storeStock, removeCharacter, suggestCharacterNames, switchCharacter, type CharacterDraft } from './characters-logic';
 import { SetForgePanel, savedForgeElements } from './set-forge-panel';
 import { knownPrices } from './set-forge-logic';
+import { parsePieceList } from './piece-list-logic';
 import { buildPiecesInLoot, buildShareUrl, decodeBuild, encodeBuild, extractBuildCodeFromHash, importBuild, missingBuildItems, PUBLIC_WEB_URL, type BuildCode, type MissingBuildItem } from './build-code';
 import { buildShoppingList, compareBuildSheets, formatShoppingListText } from './shopping-list-logic';
 import { BREED_NAMES } from './wakfu-icons';
@@ -221,11 +222,11 @@ export default function Builder() {
   const [ranking, setRanking] = useState<{ item_id: number; units: number; revenue_kamas: number }[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedState('builder.search', '');
   const [slot, setSlot] = useState(0);
   const [forgeView, setForgeView] = usePersistedState<ForgeView>('nav.forgeView', 'gear');
   // Like Wakfu, the Constructor opens on the list of builds; a build opens when the player picks it.
-  const [buildOpen, setBuildOpen] = useState(false);
+  const [buildOpen, setBuildOpen] = usePersistedState('nav.buildOpen', false);
   // Reader mode on/off, for the Guía's hint (the switches announce every change).
   const [readerOn, setReaderOn] = useState<boolean | null>(null);
   useEffect(() => {
@@ -1602,9 +1603,19 @@ export default function Builder() {
   }, []);
 
   async function importBuildFromCode(rawCode: string, fromLink = false) {
-    const build = decodeBuild(rawCode);
+    let build = decodeBuild(rawCode.trim());
+    let listNote = '';
+    if (!build && !fromLink) {
+      // Not an Elioscope code: read it as a list of piece names (copied from Zenith or anywhere).
+      const index = equipmentIndex ?? await loadCatalogIndex().catch(() => null);
+      const list = index ? parsePieceList(rawCode, index.items) : null;
+      if (list && Object.keys(list.pieces).length) {
+        build = { roles: [], level: Math.min(245, list.level ?? workspace.level), pieces: list.pieces, points: {}, enchantments: {} };
+        listNote = ` ${Object.keys(list.pieces).length} piezas reconocidas por su nombre.${list.unmatched.length ? ` Sin reconocer: ${list.unmatched.slice(0, 5).join(', ')}${list.unmatched.length > 5 ? '…' : ''}.` : ''}`;
+      }
+    }
     if (!build) {
-      setMessage('El código de conjunto es inválido o usa un formato desconocido.');
+      setMessage('No reconozco ni un código de Elioscope ni nombres de piezas del catálogo. Pega una pieza por línea.');
       return;
     }
     setSwitchingBuild(true);
@@ -1623,7 +1634,7 @@ export default function Builder() {
       }
       setForgeView('gear');
       const unknown = equipmentIndex && Object.values(build.pieces).filter(itemId => !equipmentIndex.items.some(item => item.item_id === itemId));
-      setMessage(`Conjunto importado como copia local.${unknown?.length ? ` ${unknown.length} piezas no figuran en tu catálogo actual.` : ''}`);
+      setMessage(`Conjunto importado como copia local.${listNote}${unknown?.length ? ` ${unknown.length} piezas no figuran en tu catálogo actual.` : ''}`);
     } catch (error) {
       setMessage(errorText(error));
     } finally {
@@ -1854,6 +1865,9 @@ export default function Builder() {
         </div>
       </header>
 
+      {/* Behind the orb the sections keep their state but render only when the browser is idle and
+          pause their effects: a fight updates many times a second while the panel is folded. */}
+      <KeepState mode={compact ? 'hidden' : 'visible'}>
       <main className={`page${tab === 'builder' ? ' workbench-page' : ''}${tab === 'guide' ? ' guide-page' : ''}`}>
         {pendingSharedBuild && (
           <div className="character-suggest shared-build-banner" role="status">
@@ -2098,6 +2112,7 @@ export default function Builder() {
               marketOf={marketOf}
               blockedBy={blockedSlotsMap(equipped, equipmentIndex, workspace.catalog)}
               wantedSockets={wornSlot => workspace.enchantments?.[wornSlot]?.sockets.map(socket => socket.color) ?? (isSocketableSlot(wornSlot) ? [4, 4, 4, 4] : [])}
+              wantsSublimation={wornSlot => Boolean(workspace.enchantments?.[wornSlot]?.sublimation)}
               wornExtras={(wornSlot, id) => <ElementPicker characteristics={characteristicsById.get(id)} enchantment={workspace.enchantments?.[wornSlot]}
                 usual={usualElements(workspace.enchantments)} disabled={!ready || busy}
                 onChange={next => update(value => ({ ...value, enchantments: { ...value.enchantments, [wornSlot]: next } }))} />}
@@ -2263,7 +2278,8 @@ export default function Builder() {
                 </div>
                 {copiedBuildCode && <label className="field compact-field"><span>Último código o enlace generado</span><input readOnly aria-label="Código para compartir" value={copiedBuildCode} onFocus={event => event.currentTarget.select()} /></label>}
                 <form className="actions" onSubmit={pasteSetCode}>
-                  <label className="field compact-field"><span>Pegar código de conjunto</span><input value={buildCode} onChange={event => setBuildCode(event.target.value)} maxLength={6000} placeholder="e1.…" /></label>
+                  <label className="field compact-field"><span>Pegar código o lista de piezas</span><textarea value={buildCode} onChange={event => setBuildCode(event.target.value)} maxLength={6000} rows={3}
+                    placeholder={'e1.… o una pieza por línea (por ejemplo, copiada de Zenith):\nCasco del Ogrest\nAnillo de Púas'} title="Un código de Elioscope, o los nombres de las piezas copiados de otra web: se buscan en el catálogo oficial." /></label>
                   <button type="submit" className="button secondary compact" disabled={!ready || recording || switchingBuild || !buildCode.trim()}>Importar como conjunto nuevo</button>
                 </form>
               </section>
@@ -2740,6 +2756,7 @@ export default function Builder() {
           </footer>
         )}
       </main>
+      </KeepState>
     </div>
     </>
   );
