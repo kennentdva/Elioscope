@@ -88,6 +88,11 @@ export async function shareRecapImage(fight: NativeFight): Promise<'copied' | 'd
   ctx.font = '500 11px "IBM Plex Sans", "Segoe UI", sans-serif';
   ctx.fillText(new Date(fight.startedAt).toLocaleString('es-CO'), 20, H - 16);
 
+  return shareCanvas(canvas, `elioscope-recap-${fight.id}.png`);
+}
+
+/** Copies a drawn image to the clipboard as PNG, or downloads it when the browser refuses. */
+export async function shareCanvas(canvas: HTMLCanvasElement, fileName: string): Promise<'copied' | 'downloaded'> {
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('No se pudo crear la imagen.');
   try {
@@ -97,14 +102,14 @@ export async function shareRecapImage(fight: NativeFight): Promise<'copied' | 'd
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `elioscope-recap-${fight.id}.png`;
+    link.download = fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     return 'downloaded';
   }
 }
 
-function truncate(ctx: CanvasRenderingContext2D, text: string, width: number): string {
+export function truncate(ctx: CanvasRenderingContext2D, text: string, width: number): string {
   if (ctx.measureText(text).width <= width) return text;
   let out = text;
   while (out.length > 1 && ctx.measureText(out + '…').width > width) out = out.slice(0, -1);

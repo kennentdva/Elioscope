@@ -11,7 +11,7 @@ import {
   comparePieceAgainstCurrent,
   inferBuildMasteries,
   pieceMasteryTotal,
-  pieceOffensiveMastery,
+  pieceOffensiveMastery, pieceResistanceTotal,
   SUM_MASTERY_OPTIONS,
   type PieceComparison,
   type SumMasteryKey,
@@ -283,7 +283,7 @@ const forgeViews = [
 export type ForgeView = typeof forgeViews[number]['id'];
 
 export function EquipmentForge({
-  rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
+  buildId, rows, slot, onSlot, search, onSearch, equipped, level, pins, ready, busy,
   name, graphics, qualityOf, characteristicsOf, pieceStats, sheetFor, preview, onEquip, onUnequip, itemTools,
   view, onView, characteristicsView, characteristicsBadge, enchantmentsView, enchantmentsBadge, onOpenEnchantments,
   optimizerView, spellsView, summaryView, communityView, onPin, inventory, equipmentTypes, onCraft, originContext, slotRows, wornExtras, marketOf, blockedBy, wantedSockets, wantsSublimation, manualPrices, manualPriceDates, onSetPrice,
@@ -346,15 +346,17 @@ export function EquipmentForge({
   equipmentTypes?: Record<number, string>;
   /** Sends one piece to Oficios to plan its craft. */
   onCraft?: (itemId: number) => void;
+  /** Open build: what to look for (stats, masteries, order) is kept per build. */
+  buildId?: string;
 }) {
-  const [filters, setFilters] = usePersistedState<EquipmentFilters>('eq.filters', noEquipmentFilters);
+  const [filters, setFilters] = usePersistedState<EquipmentFilters>('eq.filters', noEquipmentFilters, undefined, buildId);
   const [showFilters, setShowFilters] = usePersistedState('eq.showFilters', false);
   const [ownedOnly, setOwnedOnly] = usePersistedState('eq.ownedOnly', false);
   const [marketOnly, setMarketOnly] = usePersistedState('eq.marketOnly', false);
   const [maxKamas, setMaxKamas] = usePersistedState<number | null>('eq.maxKamas', null);
   const [hideDuplicateRare, setHideDuplicateRare] = usePersistedState('eq.hideDuplicateRare', false);
-  const [sort, setSort] = usePersistedState<string>('eq.sort', 'level');
-  const [sumMasteries, setSumMasteries] = usePersistedState<SumMasteryKey[]>('eq.sumMasteries', []);
+  const [sort, setSort] = usePersistedState<string>('eq.sort', 'level', undefined, buildId);
+  const [sumMasteries, setSumMasteries] = usePersistedState<SumMasteryKey[]>('eq.sumMasteries', [], undefined, buildId);
   const [limits, setLimits] = useState({ rows, count: 40 });
   const [inspected, setInspected] = useState<{ id: number; slot: number } | null>(null);
   const [hovered, setHovered] = useState<{ id: number; slot: number } | null>(null);
@@ -411,7 +413,7 @@ export function EquipmentForge({
     + Number(marketOnly) + Number(maxKamas !== null) + Number(hideDuplicateRare)
     + Number(filters.typeIds !== undefined) + Number(Boolean(filters.exclude?.length)) + Number(sort !== 'level') + Number(sumMasteries.length > 0);
   const typeOptions = useMemo(() => equipmentTypeGroups(equipmentTypes ?? {}, new Set(rows.flatMap(row => row.equipmentTypeId === undefined ? [] : [row.equipmentTypeId]))), [equipmentTypes, rows]);
-  const [typeKey, setTypeKey] = usePersistedState('eq.typeKey', '');
+  const [typeKey, setTypeKey] = usePersistedState('eq.typeKey', '', undefined, buildId);
   const find = (target: { id: number; slot: number } | null) => target
     ? rows.find(row => row.id === target.id && row.slot === target.slot) : undefined;
   // Keep the inspected piece open while moving the pointer to its actions.
@@ -910,6 +912,18 @@ export function EquipmentForge({
                     <strong>{row.name}</strong>
                     <small>Nv. {row.level}{!slot && ` · ${slotNames[row.slot]}`}{row.quality !== undefined && ` · ${qualities[row.quality]?.label}`}
                       {(() => { const market = marketOf?.(row.id); return market && <span className="forge-item-price" title={market.at > 0 ? `Precio visto ${seenWhen(market.at)}` : 'Precio guardado'}> · {kamasText(market.kamas)}{market.at > 0 && ` (${seenWhen(market.at)})`}</span>; })()}</small>
+                    {(() => {
+                      // At a glance, as on the game's sheet: offensive mastery and elemental resistance of the piece.
+                      const chars = characteristicsOf(row.id);
+                      const mastery = pieceOffensiveMastery(chars);
+                      const resistance = pieceResistanceTotal(chars);
+                      return (mastery !== 0 || resistance !== 0) && (
+                        <span className="forge-item-score" title="Dominio ofensivo total · resistencia elemental sumada en los 4 elementos">
+                          <span><WakfuCharacteristicIcon code="DMG_IN_PERCENT" size={12} /> {fmt(mastery)}</span>
+                          <span data-negative={resistance < 0}><WakfuCharacteristicIcon code="RES_IN_PERCENT" size={12} /> {fmt(resistance)}</span>
+                        </span>
+                      );
+                    })()}
                   </span>
                   <span className="forge-deltas">
                     {(sumMasteries.length > 0 || sort === 'mastery_total') && (() => {

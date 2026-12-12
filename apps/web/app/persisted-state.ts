@@ -24,6 +24,18 @@ export function readPersisted<T>(key: string, fallback: T, validate?: (value: un
   }
 }
 
+/** Key of a value kept per build (`eq.sort.<build>`); the shared key without a build. */
+export const scopedKey = (key: string, scope: string | undefined) => (scope ? `${key}.${scope}` : key);
+
+/**
+ * A value kept per build. A build with nothing of its own falls back to the shared value under
+ * `key` (where it lived before it was per build), so nobody loses their filters on updating.
+ */
+export function readScoped<T>(key: string, scope: string | undefined, fallback: T, validate?: (value: unknown) => value is T): T {
+  const shared = readPersisted(key, fallback, validate);
+  return scope ? readPersisted(scopedKey(key, scope), shared, validate) : shared;
+}
+
 export function writePersisted<T>(key: string, value: T): void {
   if (typeof localStorage === 'undefined') return;
   try {
@@ -41,6 +53,8 @@ export function usePersistedState<T>(
   key: string,
   initialValue: T,
   validate?: (value: unknown) => value is T,
+  /** Keeps the value per build (or other scope); see `readScoped`. */
+  scope?: string,
 ): [T, Dispatch<SetStateAction<T>>] {
   // Start with `initialValue` so SSR/static HTML matches the first client render (avoids React #418).
   const [value, setValue] = useState<T>(initialValue);
@@ -49,16 +63,22 @@ export function usePersistedState<T>(
   const validateRef = useRef(validate);
   validateRef.current = validate;
 
+  // Right after loading (or switching build) the value in state still belongs to the previous
+  // key: skip that one write so it never lands under the new key.
+  const justLoaded = useRef(false);
+
   useEffect(() => {
-    const saved = readPersisted(key, initialRef.current, validateRef.current);
+    const saved = readScoped(key, scope, initialRef.current, validateRef.current);
     hydrated.current = true;
+    justLoaded.current = true;
     setValue(saved);
-  }, [key]);
+  }, [key, scope]);
 
   useEffect(() => {
     if (!hydrated.current) return;
-    writePersisted(key, value);
-  }, [key, value]);
+    if (justLoaded.current) { justLoaded.current = false; return; }
+    writePersisted(scopedKey(key, scope), value);
+  }, [key, scope, value]);
 
   return [value, setValue];
 }

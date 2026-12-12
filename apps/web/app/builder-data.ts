@@ -265,6 +265,8 @@ export type Workspace = {
   points?: Record<string, number>;
   /** Shards and sublimations per equipment slot (1–15). */
   enchantments?: Record<number, PieceEnchantment>;
+  /** Free notes of the build (rotation, when to use it), up to 2000 characters. */
+  notes?: string;
   /** Local change history for this build (initial OCR baseline → upgrades). */
   history?: import('./build-history-logic.ts').BuildSnapshot[];
   records: Movement[];
@@ -275,7 +277,7 @@ export type Workspace = {
   catalog: Catalog | null;
 };
 
-export type BuildPlan = Pick<Workspace, 'title' | 'characterId' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'sex' | 'elements' | 'deck' | 'points' | 'enchantments' | 'history'>;
+export type BuildPlan = Pick<Workspace, 'title' | 'characterId' | 'level' | 'ap' | 'mp' | 'critical' | 'resistance' | 'budget' | 'aptitudes' | 'pins' | 'excluded' | 'equipped' | 'savedProposal' | 'job' | 'roles' | 'sex' | 'elements' | 'deck' | 'points' | 'enchantments' | 'history' | 'notes'>;
 
 /** What a set does in a group. */
 export const playRoles = ['dmg_melee', 'dmg_distance', 'tank', 'support', 'heal', 'placement'] as const;

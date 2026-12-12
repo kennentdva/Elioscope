@@ -38,16 +38,21 @@ async function loadQuests(): Promise<Quest[]> {
 
 let namesPromise: Promise<QuestTexts | null> | null = null;
 
+/** Spanish names of quests and achievements from the player's install (desktop only), read once. */
+export function gameQuestTexts(): Promise<QuestTexts | null> {
+  const bridge = getTauriBridge();
+  if (!bridge) return Promise.resolve(null);
+  namesPromise ??= bridge.core.invoke<QuestTexts>('game_quest_texts').catch(() => null);
+  return namesPromise;
+}
+
 function useQuests(): { quests: Quest[] | null; failed: boolean } {
   const [state, setState] = useState<{ quests: Quest[] | null; failed: boolean }>({ quests: null, failed: false });
   const [names, setNames] = useState<QuestTexts | null>(null);
   useEffect(() => {
     // Spanish names from the player's own Wakfu install (desktop only); never stored by Elioscope.
-    const bridge = getTauriBridge();
-    if (!bridge) return;
     let live = true;
-    namesPromise ??= bridge.core.invoke<QuestTexts>('game_quest_texts').catch(() => null);
-    void namesPromise.then(map => { if (live) setNames(map); });
+    void gameQuestTexts().then(map => { if (live) setNames(map); });
     return () => { live = false; };
   }, []);
   useEffect(() => {

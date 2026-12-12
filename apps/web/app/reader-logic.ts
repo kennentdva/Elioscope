@@ -128,6 +128,21 @@ export function spellLayout(lines: string[]): SpellLayout {
   return layout;
 }
 
+/**
+ * Base damage of a spell from the effect lines of its box: the first «Daños: N» that does not
+ * hang from a condition («Si el objetivo…:», «Cuando…:»). A heading like «Fuego (Niv. 2):» ends
+ * the condition. Undefined when the spell only hurts under a condition: better empty than wrong.
+ */
+export function spellBaseDamage(effects: string[]): number | undefined {
+  let conditional = false;
+  for (const line of effects) {
+    if (/:$/.test(line)) { conditional = /^(si|cuando|al|en caso|mientras)\b/i.test(line); continue; }
+    const damage = /^daños:\s*(\d{1,3}(?:[.\s]\d{3})*|\d+)\b/i.exec(line);
+    if (damage && !conditional) return Number(damage[1].replace(/[.\s]/g, ''));
+  }
+  return undefined;
+}
+
 /* ---------- Items: the game's box of a piece, with its shards ---------- */
 
 export type KnownItem = { item_id: number; name: string; level: number; quality?: number; slot_ids: number[] };

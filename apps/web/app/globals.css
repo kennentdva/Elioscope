@@ -67,6 +67,19 @@ input, select { border: 1px solid var(--line); color: var(--text); background: v
 input::placeholder { color: var(--muted); }
 .field input, .field select, .catalog-filter select { width: 100%; min-height: 39px; padding: 8px 10px; }
 .market-sublimation-hint { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: .78rem; color: var(--gold, #d8b45a); }
+.forge-item-score { display: flex; gap: 10px; font-size: .72rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.forge-item-score > span { display: inline-flex; align-items: center; gap: 3px; }
+.forge-item-score [data-negative="true"] { color: var(--danger, #ff7a6b); }
+.undo-buttons { display: inline-flex; gap: 2px; }
+.workbench-notes textarea { width: 100%; resize: vertical; min-height: 72px; }
+.acquisition-planner { margin-top: 12px; padding: 10px 12px; }
+.acquisition-planner summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+.acquisition-body { display: grid; gap: 10px; margin-top: 10px; }
+.acquisition-group h3 { margin: 4px 0; font-size: .9rem; }
+.acquisition-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.acquisition-group li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: .84rem; }
+.acquisition-group li small { color: var(--ink-soft); }
+.acquisition-group .build-origin-icon .item-frame { width: 28px; height: 28px; }
 .turn-sim { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--deep); }
 .turn-sim summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
 .turn-sim-options { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; }

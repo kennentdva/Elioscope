@@ -39,7 +39,7 @@ import {
   equipWith,
   equipmentEnchantmentsAfterChange,
 } from './builder-logic.ts';
-import { exampleCatalog, initialWorkspace } from './builder-data.ts';
+import { exampleCatalog, initialWorkspace, legacyBuildId } from './builder-data.ts';
 
 test('changing gear keeps enchantments only on the same piece and slot', () => {
   const sockets = { sockets: [{ color: 1 as const }] };
@@ -644,4 +644,13 @@ test('opening a build does not carry the previous build\'s character, sex or his
   assert.equal(openBuild(workspace, 'nueva', 'Nueva').characterId, 'pj1', 'a new build is for the character being played');
   const back = deleteBuild(openBuild(workspace, 'b'), 'b');
   assert.equal(back?.characterId, 'pj1', 'deleting the open build opens the next with its own character');
+});
+
+test('each build keeps its own notes, and a build without notes does not show the previous one\'s', () => {
+  const first = { ...normalizeWorkspace(initialWorkspace), notes: 'Rotación: Fulgor y luego Golpe' };
+  const second = openBuild(first, 'second');
+  assert.equal(second.notes, undefined, 'a new build starts without notes');
+  const back = openBuild(second, legacyBuildId);
+  assert.equal(back.notes, 'Rotación: Fulgor y luego Golpe');
+  assert.equal(normalizeWorkspace({ ...initialWorkspace, notes: 'x'.repeat(5000) }).notes?.length, 2000, 'notes are capped');
 });

@@ -17,7 +17,9 @@ Actualizado el 2026-12-10 tras publicar `v0.1.27` y completar las mejoras grande
 - **Panel de escritorio:** solo se recoge con Alt+Tab o Win+Tab, no con un clic en Wakfu.
 
 ## 3. Ideas y mejoras
-- **Hecho (2026-12-11, sin publicar):** pegar lista de piezas (sirve para Zenith sin usar su API), «Mi turno» en la Baraja, aviso de sublimación en ofertas, Guía › Logros y modo de emergencia con `wakfu_chat.log`.
-- **Probar en vivo:** el modo de emergencia solo se puede comprobar cuando Wakfu deje de escribir `wakfu.log`; la lista de piezas, pegando una build real copiada de Zenith.
-- **Logros en español:** los nombres salen de la wiki en inglés; falta buscar su texto en `i18n_es.jar` como se hace con las misiones.
+- **Publicado en 0.1.34:** reto del combate en grande, deshacer/rehacer, notas, exportar imagen, cifras por pieza, planificador de varias builds, logros en español, «Mi turno» automático y filtros por build.
+- **Probar en vivo el reto:** solo se pudo calibrar con una captura a mitad de combate (sin texto del reto). Si al empezar un combate no sale, mirar qué lee el OCR en ese momento y ajustar `find_challenge` (`combat/challenge.rs`).
+- **Probar en vivo:** modo de emergencia, lista de piezas copiada de Zenith y daño leído por el lector.
+- **Zenith:** importar enlaces directos solo si sus autores dan permiso. No saltarse su bloqueo.
+- **Wakfuli tiene además:** builds públicas con buscador, Plandex (planos) y cofres de cuenta. Pendiente de decidir.
 - Publicar nueva versión: solo cuando el dueño lo pida (`AGENTS.md` §6).

@@ -36,6 +36,8 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   }
   /* The root sits at the right edge and scales from its top-right corner,
      so a scale below or above 100% never pushes content out of the window. */
+  /* A box's own `display: flex/grid` would beat the hidden attribute and leave it empty on screen. */
+  [hidden] { display: none !important; }
   body.ingame { display: flex; justify-content: flex-end; align-items: flex-start; }
   #root {
     position: relative;
@@ -334,6 +336,19 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   /* Wakfu stopped writing wakfu.log (failed rotation): the numbers below are incomplete. */
   .stall { width: var(--panel-w); padding: 4px 8px; border-radius: 6px; background: rgba(150, 30, 20, .88); color: #ffe2dc; font-size: 11px; line-height: 1.3; }
   .stall[hidden] { display: none; }
+  /* The fight's challenge: big for a few seconds when it is read, then one line under the bar. */
+  .challenge { width: var(--panel-w); padding: 4px 8px; border-radius: 6px; background: rgba(12, 18, 22, .9); border: 1px solid #f1d88f; color: #f6efd8; font-size: calc(11px * var(--font-scale)); line-height: 1.3; }
+  .challenge[hidden] { display: none; }
+  .challenge b { color: #f1d88f; }
+  .challenge .ch-goal { display: block; color: #e8f1f4; }
+  .challenge .ch-rules { display: none; }
+  .challenge.big { padding: 12px 14px; border-width: 2px; text-align: center; box-shadow: 0 0 24px rgba(241, 216, 143, .45); animation: challenge-in .35s cubic-bezier(.2, .9, .3, 1.3); }
+  .challenge.big .ch-kicker { display: block; font-size: calc(11px * var(--font-scale)); letter-spacing: .12em; text-transform: uppercase; color: #c9b98a; }
+  .challenge.big b { display: block; font-size: calc(26px * var(--font-scale)); line-height: 1.1; margin: 2px 0 6px; }
+  .challenge.big .ch-goal { font-size: calc(15px * var(--font-scale)); font-weight: 700; }
+  .challenge.big .ch-rules { display: block; margin-top: 4px; color: #a9bcc4; font-size: calc(11px * var(--font-scale)); }
+  .challenge:not(.big) .ch-kicker::after { content: ': '; }
+  @keyframes challenge-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
   .states { display: flex; flex-direction: column; gap: 3px; width: var(--panel-w); opacity: var(--hud-opacity); }
   .states[hidden] { display: none; }
   .st-line { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
@@ -582,7 +597,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   body.no-anim *, body.no-anim *::after { animation: none !important; transition: none !important; }
   body.no-anim .crit-pop { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
-    .toast, .k1-counter.hit, .k1-counter.hit .k1-val, .k1-counter.crit-hit,
+    .challenge.big, .toast, .k1-counter.hit, .k1-counter.hit .k1-val, .k1-counter.crit-hit,
     .sp.pulse, .cast-tile.fresh, .cast-tile.fresh.crit::after,
     .plan-strip .cast-tile.done::after, .plan-strip .cast-tile.next, .m-row.hit { animation: none !important; }
     .m-fill, .cast-tile { transition: none !important; }
@@ -615,6 +630,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
 <body>
 <div id="root">
   <div id="toast" class="toast" role="status" hidden></div>
+  <div id="challenge" class="challenge" role="status" aria-live="assertive" hidden></div>
   <div id="bar" class="bar">
     <span id="drag" class="drag" title="Arrastrar HUD">⋮⋮</span>
     <span class="sep"></span>
@@ -711,6 +727,10 @@ pub const HUD_HTML: &str = r#"<!doctype html>
   const farmEl = document.getElementById('farm');
   const toastEl = document.getElementById('toast');
   let lastToastText = null;
+  // Challenge already announced big (its `at`), and when the big title ends.
+  let challengeAt = null;
+  let challengeBigUntil = 0;
+  const CHALLENGE_BIG_MS = 3000;
   const btnMode = document.getElementById('btn-mode');
   const btnPreset = document.getElementById('btn-preset');
   const btnRecap = document.getElementById('btn-recap');
@@ -942,6 +962,26 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     farmEl.replaceChildren(...rows);
   }
 
+  // Names and goals come from the game's texts: always textContent.
+  function renderChallenge(fight) {
+    const box = document.getElementById('challenge');
+    const ch = latestSnapshot && latestSnapshot.challenge;
+    const live = Boolean(ch && ch.name && fight && fight.live && fight.id === ch.fightId);
+    box.hidden = !live;
+    if (!live) return;
+    if (ch.at !== challengeAt) {
+      challengeAt = ch.at;
+      challengeBigUntil = Date.now() + CHALLENGE_BIG_MS;
+      box.replaceChildren(el('span', 'ch-kicker', 'Reto'), el('b', '', ch.name), el('span', 'ch-goal', ch.goal || ''));
+      if (ch.rules) box.append(el('span', 'ch-rules', ch.rules));
+      box.classList.add('big');
+      // Back to one line when the big title has been seen, even if nothing else changes.
+      setTimeout(() => { if (Date.now() >= challengeBigUntil) { box.classList.remove('big'); } }, CHALLENGE_BIG_MS + 50);
+    } else if (Date.now() >= challengeBigUntil) {
+      box.classList.remove('big');
+    }
+  }
+
   function render() {
     const farm = latestSnapshot && latestSnapshot.farm;
     const liveFight = latestSnapshot && latestSnapshot.fight && latestSnapshot.fight.live;
@@ -1011,6 +1051,7 @@ pub const HUD_HTML: &str = r#"<!doctype html>
     const activeFighter = fighters.find((f) => f.name === activeName) || sorted[0] || null;
     const turnActive = Boolean(latestSnapshot && latestSnapshot.turnActive);
     document.getElementById('stall').hidden = !(latestSnapshot && latestSnapshot.logStalled);
+    renderChallenge(fight);
 
     // K1 counter (coherent with Turn vs Fight mode, never dropping to ugly 0 during mob turn)
     const attributed = !fight

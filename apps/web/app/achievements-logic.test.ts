@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { achievementKey, achievementView, groupLabel, normalizeAchievements } from './achievements-logic.ts';
+import { achievementKey, achievementView, groupLabel, localizeAchievements, normalizeAchievements } from './achievements-logic.ts';
 
 // Rows as the wiki's Cargo API returns them (fictitious names).
 const rows = [
@@ -40,4 +40,15 @@ test('a search looks in every group, also in objectives and rewards', () => {
   assert.equal(achievementView(list, { query: 'gemlin' }).count, 1);
   assert.equal(groupLabel('Ultimate Bosses'), 'Jefes finales');
   assert.equal(groupLabel('Unknown'), 'Unknown');
+});
+
+test('achievements take the Spanish name, description and rewards of the install, and are found by them', () => {
+  const [ach] = normalizeAchievements([{ title: { page: 'Taking Flight', name: 'Taking Flight', achievementGroup: 'Discovery', achievementSubgroup: 'Astrub', objectives: 'Fly', rewards: 'Emote Bow' } }]);
+  const texts = { quests: { 'taking flight': 'Alzar el vuelo' }, descriptions: { 'taking flight': 'Vuela sobre Astrub.' }, rewards: {}, emotes: { bow: 'Reverencia' } };
+  const [local] = localizeAchievements([ach], texts);
+  assert.equal(local.local, 'Alzar el vuelo');
+  assert.equal(local.description, 'Vuela sobre Astrub.');
+  assert.deepEqual(local.localRewards, ['Gesto: Reverencia']);
+  assert.equal(achievementView([local], { query: 'alzar' }).count, 1);
+  assert.deepEqual(localizeAchievements([ach], null), [ach], 'without an install they stay in English');
 });

@@ -30,9 +30,15 @@ import {
   SlidersHorizontal,
   Swords,
   Wallet,
+  Redo2,
+  Undo2,
   X,
   Zap,
 } from 'lucide-react';
+import { applyBuildState, buildState, emptyUndo, recordChange, redoStep, undoStep, type UndoStack } from './build-undo-logic';
+import { buildImagePieces } from './build-image-logic';
+import { shareBuildImage } from './build-image';
+import { AcquisitionPlanner } from './acquisition-planner';
 import { Orb, RadialMenu, type ShellMode, type ShellSection } from './orb-shell';
 import { appendBreaks, appendDevotion, appendFights, clearHistory, deleteSalida, tellLevel, fightKey, isJournalable, journalNeeds, learnRosters, nameSalida } from './journal-logic';
 import { allRows, deleteFightDetails, deleteFightDetailsBetween, fightArchiveKeys, fightArchiveUsage, loadFightDetails, saveFightDetails } from './fight-archive';
@@ -50,6 +56,7 @@ import {
   type ProfessionsIndex,
   loadMarketItems,
   legacyBuildId,
+  playRoleNames,
   readWorkspace,
   changeWorkspace,
   slotNames,
@@ -213,6 +220,8 @@ export default function Builder() {
   const [switchingBuild, setSwitchingBuild] = useState(false);
   const [buildCode, setBuildCode] = useState('');
   const [copiedBuildCode, setCopiedBuildCode] = useState('');
+  // Ctrl+Z / Ctrl+Y of the open build, kept in memory (see `build-undo-logic`).
+  const [undo, setUndo] = useState<UndoStack>(emptyUndo);
   const [pendingSharedBuild, setPendingSharedBuild] = useState<{ code: string; parsed: BuildCode } | null>(null);
   const [comparisonId, setComparisonId] = useState('');
   const [craftHandoff, setCraftHandoff] = useState<{ title: string; items: MissingBuildItem[] }>();
@@ -874,6 +883,7 @@ export default function Builder() {
   const verifiedIds = useMemo(() => new Set((workspace.catalog?.candidates ?? []).map(c => c.item_id)), [workspace.catalog]);
   const qualities = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.quality] as const)), [equipmentIndex]);
   const characteristicsById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.characteristics] as const)), [equipmentIndex]);
+  const slotById = useMemo(() => new Map((equipmentIndex?.items ?? []).map(item => [item.item_id, item.slot_ids[0] ?? 0] as const)), [equipmentIndex]);
   const itemsMetaById = useMemo(() => new Map<number, Pick<IndexItem, 'level' | 'rarity' | 'no_shards'>>([
     ...catalog.candidates.map(c => [c.item_id, { level: c.option.required_level, rarity: c.rarity ?? 'ordinary' }] as const),
     ...(equipmentIndex?.items ?? []).map(item => [item.item_id, { level: item.level, rarity: item.rarity, no_shards: item.no_shards }] as const),
@@ -944,8 +954,11 @@ export default function Builder() {
     return () => { subscribed = false; };
   }, [workspace.records, activeBuildId]);
 
-  /** `quiet`: background saves (the Diario) keep the optimizer result and the message. */
-  function persist(change: (current: Workspace) => Workspace, quiet = false) {
+  /**
+   * `quiet`: background saves (the Diario) keep the optimizer result and the message.
+   * `undoable`: false for undo/redo themselves, which move the stack on their own.
+   */
+  function persist(change: (current: Workspace) => Workspace, quiet = false, undoable = true) {
     revision.current++;
     if (!quiet) {
       setResult(null);
@@ -953,7 +966,15 @@ export default function Builder() {
     }
     const commit = pendingWrite.current.then(async () => {
       if (!ready) throw new Error('El almacenamiento local no está disponible. Recarga Elioscope para reintentar.');
-      const next = await changeWorkspace(stored => change(normalizeWorkspace(stored)));
+      let before: Workspace | null = null;
+      const next = await changeWorkspace(stored => {
+        before = normalizeWorkspace(stored);
+        return change(before);
+      });
+      // Only changes of the open build are steps; opening another build starts a new history.
+      const previous = before as Workspace | null;
+      if (previous && (previous.activeBuildId ?? legacyBuildId) !== (next.activeBuildId ?? legacyBuildId)) setUndo(emptyUndo);
+      else if (previous && undoable) setUndo(stack => recordChange(stack, buildState(previous), buildState(next), Date.now()));
       revision.current++;
       if (!quiet) setResult(null);
       setWorkspace(next);
@@ -970,6 +991,49 @@ export default function Builder() {
       }
       return change(current);
     });
+  }
+
+  // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo the build while it is open. In a text field the
+  // keys keep their usual meaning (undo typing).
+  const stepBuildRef = useRef<(direction: 'undo' | 'redo') => void>(() => {});
+  stepBuildRef.current = stepBuild;
+  useEffect(() => {
+    if (tab !== 'builder' || !buildOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) { event.preventDefault(); stepBuildRef.current('undo'); }
+      else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); stepBuildRef.current('redo'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tab, buildOpen]);
+
+  function stepBuild(direction: 'undo' | 'redo') {
+    const step = (direction === 'undo' ? undoStep : redoStep)(undo, buildState(workspace));
+    if (!step) return;
+    setUndo(step.stack);
+    void persist(current => applyBuildState(current, step.state), false, false)
+      .then(() => setMessage(direction === 'undo' ? 'Cambio deshecho (Ctrl+Y lo rehace).' : 'Cambio rehecho.'))
+      .catch(error => setMessage(errorText(error)));
+  }
+
+  async function exportBuildImage() {
+    const sheet = sheetForEquipment(equipped);
+    const subs = new Map((equipmentIndex?.sublimations ?? []).map(sub => [sub.id, sub.name] as const));
+    const stat = (key: string) => fmt(Math.round(sheet.values[key] ?? 0));
+    const result = await shareBuildImage({
+      title: workspace.title,
+      subtitle: [workspace.job ? BREED_NAMES[workspace.job] : null, `Nivel ${workspace.level}`, ...(workspace.roles ?? []).map(role => playRoleNames[role])].filter(Boolean).join(' · '),
+      stats: [['PdV', stat('hp')], ['PA', stat('ap')], ['PM', stat('mp')], ['PW', stat('wp')],
+        ['Dominio total', fmt(Math.round(totalMastery(sheet)))], ['Resistencia media', `${Math.round(sheet.resistancePercent.reduce((a, b) => a + b, 0) / Math.max(1, sheet.resistancePercent.length))} %`],
+        ['Golpe crítico', `${stat('critical')} %`], ['Alcance', stat('range')]],
+      pieces: buildImagePieces(equipped, id => ({ name: name(id), level: itemsMetaById.get(id)?.level, quality: qualities.get(id) }),
+        slot => { const id = workspace.enchantments?.[slot]?.sublimation; return id ? subs.get(id) ?? null : null; }),
+    });
+    setMessage(result === 'copied' ? 'Imagen de la build copiada: pégala en Discord o donde quieras.' : 'Imagen de la build descargada.');
   }
 
   function update(change: (current: Workspace) => Workspace) {
@@ -2002,11 +2066,21 @@ export default function Builder() {
             }}
             onCreate={setup => void selectBuild(crypto.randomUUID(), setup.title, { level: setup.level, job: setup.job, roles: setup.roles, sex: setup.sex, characterId: setup.characterId })
               .then(() => { setForgeView('optimizer'); setBuildOpen(true); })} />
+          <AcquisitionPlanner name={name} ctx={originContext}
+            builds={buildCards.map(build => ({ id: build.id, title: build.title,
+              equipped: (build.id === activeBuildId ? workspace.equipped : workspace.savedBuilds?.[build.id]?.equipped) ?? {} }))}
+            icon={id => <span className="item-frame" style={qualityStyle(qualities.get(id))}><EquipmentIcon itemId={id} slot={slotById.get(id) ?? 0} graphic={graphics.get(id)} /></span>} />
         </>)}
         {tab === 'builder' && buildOpen && (
           <div className="forge-bar">
             <button type="button" className="button ghost compact builds-back" onClick={() => setBuildOpen(false)}
               title="Volver a la lista de builds">‹ Builds</button>
+            <div className="undo-buttons" role="group" aria-label="Deshacer cambios de la build">
+              <button type="button" className="icon-button" disabled={!undo.past.length || switchingBuild} onClick={() => stepBuild('undo')}
+                title="Deshacer el último cambio de la build (Ctrl+Z)" aria-label="Deshacer cambio de la build"><Undo2 size={16} /></button>
+              <button type="button" className="icon-button" disabled={!undo.future.length || switchingBuild} onClick={() => stepBuild('redo')}
+                title="Rehacer (Ctrl+Y)" aria-label="Rehacer cambio de la build"><Redo2 size={16} /></button>
+            </div>
             <div className="forge-title">
               <span className="version" title="Versión del catálogo de Wakfu">WAKFU <span /> {workspace.catalog?.version ?? equipmentIndex?.version ?? 'Catálogo local'}</span>
               <h1>Constructor</h1>
@@ -2108,7 +2182,7 @@ export default function Builder() {
                 </li>)}
               </ul>
             </section>}
-            <EquipmentForge rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
+            <EquipmentForge buildId={activeBuildId} rows={visible} slot={slot} onSlot={filterSlot} search={search} onSearch={setSearch}
               marketOf={marketOf}
               blockedBy={blockedSlotsMap(equipped, equipmentIndex, workspace.catalog)}
               wantedSockets={wornSlot => workspace.enchantments?.[wornSlot]?.sockets.map(socket => socket.color) ?? (isSocketableSlot(wornSlot) ? [4, 4, 4, 4] : [])}
@@ -2254,7 +2328,7 @@ export default function Builder() {
             })()} />}
               spellsView={forgeView === 'spells' && <ForgeSpells key={activeBuildId} ready={ready} job={workspace.job} deck={workspace.deck}
                 onJob={job => setBuildIdentity(job, [])} onDeck={deck => update(value => ({ ...value, deck: normalizeBuildDeck(deck, value.job) }))}
-                sheet={sheetForEquipment(equipped)} level={workspace.level} />}
+                sheet={sheetForEquipment(equipped)} level={workspace.level} fights={nativeCombat?.fights} character={activeChar?.name} />}
               communityView={<section className="panel workbench-community" aria-label="Comunidad">
                 <h2>Comunidad</h2>
                 <CommunityBox level={workspace.level} job={workspace.job} roles={workspace.roles} onIdentity={setBuildIdentity}
@@ -2269,12 +2343,21 @@ export default function Builder() {
               summaryView={<div className="workbench-summary">
               <div className="workbench-summary-grid">
               <div className="workbench-summary-col">
+              <section className="panel workbench-notes" aria-label="Notas">
+                <h2>Notas</h2>
+                <label className="field compact-field"><span className="sr-only">Notas de la build</span>
+                  <textarea rows={4} maxLength={2000} value={workspace.notes ?? ''} disabled={!ready || switchingBuild}
+                    placeholder="Rotación, cuándo usar esta build, qué cambiar al subir de nivel…"
+                    onChange={event => { const notes = event.target.value; update(value => ({ ...value, notes: notes.trim() ? notes : undefined })); }} /></label>
+              </section>
               <section className="panel workbench-share" aria-label="Compartir conjunto y planificar faltantes">
                 <h2>Compartir y fabricar</h2>
                 <div className="actions">
                   <button type="button" className="button primary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => void copySetLink()}>Copiar enlace</button>
                   <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => void copySetCode()}>Copiar código del set</button>
                   <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild} onClick={() => sendMissingToProfessions(equipped, workspace.title)}>Enviar faltantes a Oficios</button>
+                  <button type="button" className="button secondary compact" disabled={!ready || !Object.keys(equipped).length || switchingBuild}
+                    onClick={() => void exportBuildImage().catch(error => setMessage(errorText(error)))}>Exportar como imagen</button>
                 </div>
                 {copiedBuildCode && <label className="field compact-field"><span>Último código o enlace generado</span><input readOnly aria-label="Código para compartir" value={copiedBuildCode} onFocus={event => event.currentTarget.select()} /></label>}
                 <form className="actions" onSubmit={pasteSetCode}>

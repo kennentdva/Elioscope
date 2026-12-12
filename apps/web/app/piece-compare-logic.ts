@@ -239,3 +239,15 @@ export function comparePieceAgainstCurrent(
 
   return { verdict, headline, reason, masteryLabel, diff };
 }
+
+/**
+ * Elemental resistance of a piece summed over the four elements (fire, water, earth, air), as
+ * the sheet's «Resistencia total»: elemental counts four times, «N elementos» N times.
+ * Critical and rear resistance are not elemental and are left out.
+ */
+export function pieceResistanceTotal(characteristics: Characteristics | undefined): number {
+  if (!characteristics) return 0;
+  const single = (characteristics.res_fire ?? 0) + (characteristics.res_water ?? 0) + (characteristics.res_earth ?? 0) + (characteristics.res_air ?? 0);
+  const random = (characteristics.random_resistances ?? []).reduce((sum, entry) => sum + entry.value * entry.elements, 0);
+  return (characteristics.res_elemental ?? 0) * 4 + single + random;
+}

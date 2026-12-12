@@ -1,14 +1,15 @@
 'use client';
 
-import { Swords } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { History, Swords } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { loadEngine } from './builder-data';
 import { fmt } from './builder-logic';
 import type { CharacterSheet } from './character-sheet-logic';
 import { computeAttackMetrics } from './combat-logic';
 import { usePersistedState } from './persisted-state';
-import { spellLayout, type StoredRead } from './reader-logic';
-import { turnResult, type TurnCast } from './turn-sim-logic';
+import type { NativeFight } from './combat-native';
+import { spellBaseDamage, spellLayout, type StoredRead } from './reader-logic';
+import { turnResult, typicalCasts, type TurnCast } from './turn-sim-logic';
 
 type DeckSpell = { spell: number; name: string; element: number };
 
@@ -24,20 +25,26 @@ const positive = (text: string, max: number) => {
  * Baraja › «Mi turno»: how many times each active spell is cast this turn, and the damage that
  * turn is expected to do with this build. Base damage is shared with the one-spell calculator.
  */
-export function TurnSim({ spells, reads, sheet }: { spells: DeckSpell[]; reads: StoredRead; sheet: CharacterSheet }) {
+export function TurnSim({ spells, reads, sheet, fights = [], character }: {
+  spells: DeckSpell[]; reads: StoredRead; sheet: CharacterSheet; fights?: NativeFight[]; character?: string;
+}) {
   const [engine, setEngine] = useState<Awaited<ReturnType<typeof loadEngine>> | null>(null);
   useEffect(() => { let live = true; loadEngine().then(value => { if (live) setEngine(value); }).catch(() => {}); return () => { live = false; }; }, []);
   const [casts, setCasts] = usePersistedState<Record<string, number>>('turn.casts', {});
   const [resistance, setResistance] = usePersistedState('turn.resistance', 40);
   const [rear, setRear] = usePersistedState('turn.rear', false);
   const [distance, setDistance] = usePersistedState('turn.distance', false);
-  // Base damage and AP cost per spell, typed by the player (AP falls back to what the reader read).
+  // Base damage and AP cost per spell: what the player typed, else what the reader read in the game.
   const [drafts, setDrafts] = useState<Record<number, { base: string; ap: string }>>({});
   useEffect(() => {
     setDrafts(Object.fromEntries(spells.map(({ spell }) => {
       const read = reads[spell];
-      const readAp = read ? spellLayout(read.lines).ap : undefined;
-      return [spell, { base: stored(baseKey(spell)), ap: stored(apKey(spell)) || (readAp !== undefined ? String(readAp) : '') }];
+      const layout = read ? spellLayout(read.lines) : undefined;
+      const readBase = layout ? spellBaseDamage(layout.effects) : undefined;
+      return [spell, {
+        base: stored(baseKey(spell)) || (readBase !== undefined ? String(readBase) : ''),
+        ap: stored(apKey(spell)) || (layout?.ap !== undefined ? String(layout.ap) : ''),
+      }];
     })));
   }, [spells, reads]);
   const setDraft = (spell: number, field: 'base' | 'ap', value: string) => {
@@ -69,6 +76,8 @@ export function TurnSim({ spells, reads, sheet }: { spells: DeckSpell[]; reads: 
       critical: base === null ? null : hit(base, element, true),
     };
   });
+  const typical = useMemo(() => typicalCasts(fights, spells.map(entry => entry.name), character), [fights, spells, character]);
+  const useTypical = () => setCasts(Object.fromEntries(spells.map(({ spell, name }) => [spell, typical.casts[name] ?? 0])));
   const apBudget = sheet.values.ap ?? 0;
   const result = turnResult(rows, apBudget, sheet.values.critical ?? 0);
 
@@ -81,6 +90,12 @@ export function TurnSim({ spells, reads, sheet }: { spells: DeckSpell[]; reads: 
           <input type="number" min={-100} max={90} value={resistance} onChange={event => setResistance(Math.max(-100, Math.min(90, Number(event.target.value) || 0)))} /></label>
         <label className="check"><input type="checkbox" checked={distance} onChange={event => setDistance(event.target.checked)} /> A distancia</label>
         <label className="check"><input type="checkbox" checked={rear} onChange={event => setRear(event.target.checked)} /> Por la espalda</label>
+        {typical.turns > 0 && Object.keys(typical.casts).length > 0 && (
+          <button type="button" className="button ghost compact" onClick={useTypical}
+            title={`Media de los ${typical.turns} turnos de ${character || 'tu personaje'} en los combates guardados`}>
+            <History size={13} aria-hidden="true" /> Como en mis combates ({typical.turns} turnos)
+          </button>
+        )}
       </div>
       <table className="turn-sim-table">
         <thead><tr><th>Hechizo</th><th>Daño base</th><th>PA</th><th>Veces</th><th>Golpe</th></tr></thead>
@@ -103,7 +118,7 @@ export function TurnSim({ spells, reads, sheet }: { spells: DeckSpell[]; reads: 
         <b>{fmt(result.expected)}</b> de daño esperado ({fmt(result.floor)} sin críticos · {fmt(result.ceiling)} todo crítico)
         · <b>{result.ap}</b> de {apBudget} PA{result.overBudget > 0 && <span className="sheet-warning"> · te faltan {result.overBudget} PA</span>}
       </p>
-      {result.missing.length > 0 && <p className="hint">Falta el daño base o los PA de: {result.missing.join(', ')}. Míralos en el hechizo en Wakfu.</p>}
+      {result.missing.length > 0 && <p className="hint">Falta el daño base o los PA de: {result.missing.join(', ')}. Míralos en el hechizo en Wakfu o pasa el ratón por él con el modo lector encendido.</p>}
       <small className="hint">Golpe normal / crítico contra {resistance} % de resistencia, con {sheet.values.critical ?? 0} % de crítico. Sin efectos condicionales, estados ni bonus de combo.</small>
     </details>
   );

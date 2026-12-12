@@ -169,6 +169,42 @@ try { $image = Get-MarketBitmap; try { $read = Read-MarketBitmap $image | Conver
     parse_wakfu_capture(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// Text lines of the whole Wakfu window, read from outside (PrintWindow + Windows OCR, as the
+/// market reader). Used to find the fight's challenge; nothing is sent to the game.
+#[cfg(windows)]
+pub(crate) async fn read_wakfu_lines() -> Result<Vec<String>, String> {
+    use std::{os::windows::process::CommandExt, process::Command, time::Duration};
+    let system = std::env::var_os("SystemRoot").ok_or("Windows no está disponible.")?;
+    let executable =
+        std::path::PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script = concat!(
+        include_str!("market-ocr.ps1"),
+        "
+try { $image = Get-MarketBitmap; try { Read-MarketBitmap $image } finally { $image.Dispose() } } catch { [Console]::Error.WriteLine($_.Exception.GetBaseException().Message); exit 1 }"
+    );
+    let mut command = Command::new(executable);
+    command
+        .creation_flags(0x08000000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    let output = tokio::time::timeout(
+        Duration::from_secs(15),
+        tokio::process::Command::from(command).kill_on_drop(true).output(),
+    )
+    .await
+    .map_err(|_| "timeout".to_string())?
+    .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().chars().take(200).collect());
+    }
+    let capture = parse_ocr_capture(&String::from_utf8_lossy(&output.stdout))?;
+    Ok(capture.lines.into_iter().map(|line| line.text).collect())
+}
+
+#[cfg(not(windows))]
+pub(crate) async fn read_wakfu_lines() -> Result<Vec<String>, String> {
+    Err("solo Windows".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{parse_ocr_capture, parse_wakfu_capture};

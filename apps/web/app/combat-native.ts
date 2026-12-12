@@ -24,6 +24,8 @@ export interface NativeCombatSettings {
   /** Farming session in the HUD outside fights. */
   farmHud?: boolean;
   autoDungeonBadge?: boolean;
+  /** Read the fight's challenge from the screen at the start and show it big in the HUD. */
+  challengeBanner?: boolean;
   /** Let Discord, OBS and screenshots see the HUD. Off by default. */
   hudInCaptures?: boolean;
   onlyAllies: boolean;

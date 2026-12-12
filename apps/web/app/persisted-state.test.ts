@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readPersisted, writePersisted } from './persisted-state.ts';
+import { readPersisted, readScoped, writePersisted } from './persisted-state.ts';
 
 function mockStorage() {
   const map = new Map<string, string>();
@@ -39,4 +39,15 @@ test('readPersisted falls back cleanly on corrupt JSON or mismatched type', () =
 
   map.set('elioscope.ui.wrong', JSON.stringify(42));
   assert.deepEqual(readPersisted<string[]>('wrong', ['a']), ['a']);
+});
+
+test('a value saved per build falls back to the old shared one, and builds do not see each other\'s', () => {
+  mockStorage();
+  writePersisted('eq.sort', 'fire');
+  assert.equal(readScoped('eq.sort', 'build-a', 'level'), 'fire', 'a build with nothing of its own keeps what the player had');
+  writePersisted('eq.sort.build-a', 'water');
+  assert.equal(readScoped('eq.sort', 'build-a', 'level'), 'water');
+  assert.equal(readScoped('eq.sort', 'build-b', 'level'), 'fire');
+  assert.equal(readScoped('eq.missing', 'build-b', 'level'), 'level');
+  assert.equal(readScoped('eq.sort', undefined, 'level'), 'fire', 'without a build, the shared value');
 });

@@ -5,9 +5,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { getTauriBridge } from './combat-native';
 import { WakfuIcon } from './wakfu-icons';
 import {
-  achievementGroupLabels, achievementKey, achievementView, groupLabel, normalizeAchievements, type Achievement,
+  achievementGroupLabels, achievementKey, achievementView, groupLabel, localizeAchievements, normalizeAchievements, shownName, type Achievement,
 } from './achievements-logic';
-import { WIKI_CREDIT, WIKI_SITE, wikiUrl } from './quests-logic';
+import { WIKI_CREDIT, WIKI_SITE, wikiUrl, type QuestTexts } from './quests-logic';
+import { gameQuestTexts } from './quests';
 import { usePersistedState } from './persisted-state';
 
 const API = `${WIKI_SITE}/api.php`;
@@ -55,6 +56,12 @@ export function AchievementGuide({ characterId }: { characterId?: string }) {
     achievementsPromise.then(achievements => { if (live) setState({ achievements, failed: false }); }, () => { if (live) setState({ achievements: [], failed: true }); });
     return () => { live = false; };
   }, []);
+  const [names, setNames] = useState<QuestTexts | null>(null);
+  useEffect(() => {
+    let live = true;
+    void gameQuestTexts().then(map => { if (live) setNames(map); });
+    return () => { live = false; };
+  }, []);
   const [query, setQuery] = usePersistedState('achievements.query', '');
   const [groups, setGroups] = usePersistedState<string[]>('achievements.groups', ['Discovery']);
   const [showDone, setShowDone] = usePersistedState('achievements.showDone', false);
@@ -69,7 +76,8 @@ export function AchievementGuide({ characterId }: { characterId?: string }) {
     setDone(next);
     try { localStorage.setItem(doneKey(characterId), JSON.stringify([...next])); } catch { /* only this session */ }
   };
-  const { achievements, failed } = state;
+  const { failed } = state;
+  const achievements = useMemo(() => (state.achievements ? localizeAchievements(state.achievements, names) : null), [state.achievements, names]);
   const view = useMemo(() => achievementView(achievements ?? [], { query, groups, done, showDone }), [achievements, query, groups, done, showDone]);
 
   return (
@@ -111,18 +119,18 @@ export function AchievementGuide({ characterId }: { characterId?: string }) {
                 return (
                   <li key={achievementKey(achievement)} className={isDone ? 'done' : undefined}>
                     <button type="button" className="quest-check" aria-pressed={isDone} onClick={() => toggle(achievement)}
-                      aria-label={isDone ? `Desmarcar «${achievement.name}»` : `Marcar «${achievement.name}» como hecho`}>
+                      aria-label={isDone ? `Desmarcar «${shownName(achievement)}»` : `Marcar «${shownName(achievement)}» como hecho`}>
                       {isDone && <Check size={12} />}
                     </button>
-                    <span className="quest-name">
-                      {achievement.name}
-                      {achievement.objectives.length > 0 && <em className="quest-desc">{achievement.objectives.join(' · ')}</em>}
+                    <span className="quest-name" title={achievement.local ? achievement.name : undefined}>
+                      {shownName(achievement)}
+                      {(achievement.description || achievement.objectives.length > 0) && <em className="quest-desc">{achievement.description ?? achievement.objectives.join(' · ')}</em>}
                     </span>
                     <span className="quest-reward">
                       {achievement.xp > 0 && <b><WakfuIcon icon="xp" size={13} /> {fmt.format(achievement.xp)} XP</b>}
                       {achievement.kamas > 0 && <b>{fmt.format(achievement.kamas)} ₭</b>}
-                      {achievement.rewards.length > 0 && <small>{achievement.rewards.join(' · ')}</small>}
-                      <button type="button" className="quest-wiki" onClick={() => openOutside(wikiUrl(achievement.page))} aria-label={`Ver «${achievement.name}» en la wiki`}>
+                      {achievement.rewards.length > 0 && <small>{(achievement.localRewards ?? achievement.rewards).join(' · ')}</small>}
+                      <button type="button" className="quest-wiki" onClick={() => openOutside(wikiUrl(achievement.page))} aria-label={`Ver «${shownName(achievement)}» en la wiki`}>
                         <ExternalLink size={13} /> Wiki
                       </button>
                     </span>
@@ -136,7 +144,7 @@ export function AchievementGuide({ characterId }: { characterId?: string }) {
       </div>
 
       <p className="quest-credit">
-        Logros de {WIKI_CREDIT}. Los nombres están en inglés, como en la wiki. Las marcas de «hecho» se guardan localmente en este equipo, por personaje.
+        Logros de {WIKI_CREDIT}. Con Wakfu instalado, los nombres salen en español de tu propio juego; si no, en inglés, como en la wiki. Las marcas de «hecho» se guardan localmente en este equipo, por personaje.
       </p>
     </section>
   );

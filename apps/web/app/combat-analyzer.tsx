@@ -902,6 +902,14 @@ export function CombatAnalyzer({
                 <label className="rc-toggle">
                   <input
                     type="checkbox"
+                    checked={settings.challengeBanner !== false}
+                    onChange={e => updateSettings({ challengeBanner: e.target.checked })}
+                  />
+                  <span>Mostrar en grande el reto del combate al empezar (lo lee de la pantalla, como una captura)</span>
+                </label>
+                <label className="rc-toggle">
+                  <input
+                    type="checkbox"
                     checked={settings.hudInCaptures === true}
                     onChange={e => updateSettings({ hudInCaptures: e.target.checked })}
                   />

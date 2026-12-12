@@ -1,5 +1,8 @@
 // Guía › Logros: the game's achievements from the Wakfu Wiki (wakfu.wiki.gg, CC BY-SA 4.0),
-// read from its public Cargo table `Achievements` when used. Names come in English, as the wiki has them.
+// read from its public Cargo table `Achievements` when used. Names come in English, as the wiki has them;
+// with an install, its Spanish texts replace them (achievements share `content.62` with quests).
+
+import { localizeReward, type QuestTexts } from './quests-logic.ts';
 
 export type Achievement = {
   /** Wiki page of the achievement. */
@@ -12,7 +15,35 @@ export type Achievement = {
   rewards: string[];
   xp: number;
   kamas: number;
+  /** Name in the app's language, from the player's install. */
+  local?: string;
+  /** The game's own description, from the install. */
+  description?: string;
+  localRewards?: string[];
 };
+
+const own = <T>(dict: Record<string, T>, key: string): T | undefined => (Object.hasOwn(dict, key) ? dict[key] : undefined);
+
+/** Adds the install's Spanish texts; unknown achievements stay in English. */
+export function localizeAchievements(achievements: Achievement[], texts: QuestTexts | null | undefined): Achievement[] {
+  if (!texts || !Object.keys(texts.quests).length) return achievements;
+  const descriptions = texts.descriptions ?? {};
+  return achievements.map(achievement => {
+    const key = achievement.name.toLowerCase();
+    const local = own(texts.quests, key);
+    const description = own(descriptions, key);
+    const localRewards = achievement.rewards.map(reward => localizeReward(reward, texts));
+    return {
+      ...achievement,
+      ...(local && local !== achievement.name ? { local } : {}),
+      ...(description ? { description } : {}),
+      ...(localRewards.some((reward, i) => reward !== achievement.rewards[i]) ? { localRewards } : {}),
+    };
+  });
+}
+
+/** The name to show: Spanish when the install has it. */
+export const shownName = (achievement: Achievement) => achievement.local ?? achievement.name;
 
 export const achievementGroupLabels: Record<string, string> = {
   Discovery: 'Descubrimiento', 'Dungeons I': 'Mazmorras I', 'Dungeons II': 'Mazmorras II', 'Dungeons III': 'Mazmorras III',
@@ -74,7 +105,7 @@ export function achievementView(achievements: Achievement[], options: {
   const shown = (query ? achievements : inGroups).filter(achievement => {
     if (!options.showDone && done.has(achievementKey(achievement))) return false;
     if (!query) return true;
-    return [achievement.name, achievement.subgroup, ...achievement.objectives, ...achievement.rewards].some(value => fold(value).includes(query));
+    return [achievement.name, achievement.local ?? '', achievement.description ?? '', achievement.subgroup, ...achievement.objectives, ...achievement.rewards, ...(achievement.localRewards ?? [])].some(value => fold(value).includes(query));
   });
   const bySubgroup = new Map<string, Achievement[]>();
   for (const achievement of shown) {
@@ -84,7 +115,7 @@ export function achievementView(achievements: Achievement[], options: {
   const subgroups = [...bySubgroup.entries()]
     .map(([subgroup, items]) => ({
       subgroup,
-      achievements: [...items].sort((a, b) => a.name.localeCompare(b.name)),
+      achievements: [...items].sort((a, b) => shownName(a).localeCompare(shownName(b), 'es')),
       done: items.filter(achievement => done.has(achievementKey(achievement))).length,
     }))
     .sort((a, b) => a.subgroup.localeCompare(b.subgroup));

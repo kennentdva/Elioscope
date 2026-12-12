@@ -2,6 +2,7 @@
 //! Coordinates real-time local log tailing, saved fights,
 //! hybrid Cloud/Local icon cache, OBS Browser Source server, and transparent click-through HUD.
 
+pub mod challenge;
 pub mod enemy_card;
 pub mod farm_session;
 pub mod fight_recap;
@@ -626,7 +627,24 @@ pub struct CombatState {
     enemy_card: Mutex<Value>,
     /// Reader-mode notice shown over Wakfu for a few seconds: (text, recognized, since).
     toast: Mutex<Option<(String, bool, Instant)>>,
+    /// The fight's challenge, read from the screen when the fight starts (see `challenge.rs`).
+    challenge: Mutex<ChallengeSlot>,
 }
+
+#[derive(Default)]
+struct ChallengeSlot {
+    /// Fight whose challenge was looked for (once per fight).
+    fight: Option<u64>,
+    /// `{fightId, name, goal, rules, at}` once found; the HUD shows it big for a few seconds.
+    shown: Value,
+    /// The install's challenge texts, read once.
+    texts: Option<Arc<Vec<challenge::ChallengeText>>>,
+}
+
+/// Screen reads at the start of a fight: the challenge shows with its goal at the start and in
+/// the icon's tooltip, so a few reads over ~20 s also catch a player who hovers it.
+const CHALLENGE_READS: u32 = 10;
+const CHALLENGE_READ_EVERY: Duration = Duration::from_secs(2);
 
 /// How long a reader notice stays over the game.
 const TOAST_FOR: Duration = Duration::from_millis(3500);
@@ -667,6 +685,7 @@ impl CombatState {
             started: AtomicBool::new(false),
             enemy_card: Mutex::new(Value::Null),
             toast: Mutex::new(None),
+            challenge: Mutex::new(ChallengeSlot::default()),
         }
     }
 
@@ -772,6 +791,7 @@ impl CombatState {
             "obsClients": self.hub.obs_client_count(),
             "iconStatus": self.icons.status(&cfg.icon_mode, &self.pack_progress),
             "enemyCard": self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            "challenge": self.challenge.lock().unwrap_or_else(PoisonError::into_inner).shown.clone(),
         })
     }
 
@@ -940,6 +960,7 @@ impl CombatState {
         drop(core);
         let card = self.enemy_card.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let toast = self.toast_json();
+        let challenge = self.challenge.lock().unwrap_or_else(PoisonError::into_inner).shown.clone();
 
         self.hub.broadcast_snapshot(&json!({
             "fight": latest,
@@ -956,6 +977,7 @@ impl CombatState {
             "enemyCard": card,
             "farm": farm,
             "toast": toast,
+            "challenge": challenge,
         }));
     }
 
@@ -1099,6 +1121,8 @@ impl CombatState {
                 let mut clear_casts = false;
                 // (fight, delay ms): dungeon badge reads to run outside the lock.
                 let mut badge_reads: Vec<(u64, u64)>;
+                // Fight whose challenge should be looked for, outside the lock.
+                let mut challenge_fight: Option<u64> = None;
                 let now = Instant::now();
                 // Folder discovery touches the registry and AppData; keep it outside the lock.
                 // Once an active log folder is streaming, poll every 30 s instead of every 2 s.
@@ -1250,6 +1274,12 @@ impl CombatState {
                     }
                     should_emit |= core.reader_status() != status_before;
                     badge_reads = core.badge_reads_due();
+                    if !core.paused && core.settings.challenge_banner() {
+                        challenge_fight = core.tracker.recorder.current_fight_id();
+                    }
+                }
+                if let Some(fight_id) = challenge_fight {
+                    app_for_tail.state::<CombatState>().start_challenge_scan(&app_for_tail, fight_id);
                 }
                 for (fight_id, delay_ms) in badge_reads.drain(..) {
                     spawn_badge_read(app_for_tail.clone(), fight_id, delay_ms);
@@ -1274,6 +1304,72 @@ impl CombatState {
 
 /// Reads Wakfu's dungeon badge from outside (screen capture + OCR) and stores it
 /// on the fight. Failures (no window, minimised) just leave the fight unmarked.
+impl CombatState {
+    /// Looks for the challenge of `fight_id` once: reads the screen a few times early in the
+    /// fight and stops when it is found, the fight changes or the option is turned off.
+    fn start_challenge_scan(&self, app: &AppHandle, fight_id: u64) {
+        {
+            let mut slot = self.challenge.lock().unwrap_or_else(PoisonError::into_inner);
+            if slot.fight == Some(fight_id) {
+                return;
+            }
+            slot.fight = Some(fight_id);
+            slot.shown = Value::Null;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<CombatState>();
+            let texts = state.challenge_texts().await;
+            if texts.is_empty() {
+                return;
+            }
+            for attempt in 0..CHALLENGE_READS {
+                tokio::time::sleep(if attempt == 0 { Duration::from_millis(1500) } else { CHALLENGE_READ_EVERY }).await;
+                let still = {
+                    let core = state.core.lock().unwrap_or_else(PoisonError::into_inner);
+                    !core.paused && core.settings.challenge_banner() && core.tracker.recorder.current_fight_id() == Some(fight_id)
+                };
+                if !still || state.challenge.lock().unwrap_or_else(PoisonError::into_inner).fight != Some(fight_id) {
+                    return;
+                }
+                let Ok(lines) = crate::ocr::read_wakfu_lines().await else { continue };
+                let Some(found) = challenge::find_challenge(&lines, &texts) else { continue };
+                {
+                    let mut slot = state.challenge.lock().unwrap_or_else(PoisonError::into_inner);
+                    if slot.fight != Some(fight_id) {
+                        return;
+                    }
+                    slot.shown = json!({
+                        "fightId": fight_id,
+                        "name": found.name,
+                        "goal": found.goal,
+                        "rules": found.rules,
+                        "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+                    });
+                }
+                state.push_overlay_snapshot();
+                let _ = app.emit("combat:update", state.full_state_json());
+                return;
+            }
+        });
+    }
+
+    async fn challenge_texts(&self) -> Arc<Vec<challenge::ChallengeText>> {
+        if let Some(texts) = self.challenge.lock().unwrap_or_else(PoisonError::into_inner).texts.clone() {
+            return texts;
+        }
+        let Some(install) = self.icons.game_install() else { return Arc::new(Vec::new()) };
+        let texts = Arc::new(
+            tauri::async_runtime::spawn_blocking(move || game_assets::challenge_texts(&install, "es")).await.unwrap_or_default(),
+        );
+        // Kept only when found: the install may show up later.
+        if !texts.is_empty() {
+            self.challenge.lock().unwrap_or_else(PoisonError::into_inner).texts = Some(Arc::clone(&texts));
+        }
+        texts
+    }
+}
+
 fn spawn_badge_read(app: AppHandle, fight_id: u64, delay_ms: u64) {
     tauri::async_runtime::spawn(async move {
         if delay_ms > 0 {

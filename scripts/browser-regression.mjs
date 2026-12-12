@@ -532,3 +532,107 @@ test('a list of piece names (as copied from Zenith) becomes a new build with tho
   assert.equal(equipped[1], bow.item_id, 'the two-handed bow takes the main hand');
   assert.equal(equipped[2], undefined);
 }));
+
+test('the Constructor order and filters are kept per build', { timeout: 60_000 }, () => withPage(async page => {
+  await seedLegacy(page);
+  await tab(page, 'Constructor');
+  await tab(page, 'Equipo');
+  const sort = () => page.getByLabel('Ordenar resultados');
+  if (!(await sort().isVisible())) await page.getByRole('button', { name: /^Filtros/ }).click();
+  await sort().selectOption('name');
+  // A second build, made from a piece list: it starts with its own order, not the first build's.
+  await tab(page, 'Resumen');
+  await page.getByLabel('Pegar código o lista de piezas').fill(helmet.name);
+  await button(page, 'Importar como conjunto nuevo').click();
+  await text(page, '1 piezas reconocidas por su nombre');
+  await tab(page, 'Equipo');
+  assert.equal(await sort().inputValue(), 'level');
+  await button(page, '‹ Builds').click();
+  await page.locator('.build-card[data-build="current-build"]').click();
+  await tab(page, 'Equipo');
+  assert.equal(await sort().inputValue(), 'name', 'the first build keeps its order');
+}));
+
+// The HUD lives inside the desktop (hud_assets.rs): read its page from there and feed it a
+// fictitious fight through a fake /events.
+test('desktop HUD: the fight\'s challenge shows big, then as one line, and hidden boxes stay hidden', { timeout: 30_000 }, async () => {
+  const source = readFileSync(new URL('../apps/desktop/src-tauri/src/combat/hud_assets.rs', import.meta.url), 'utf8');
+  const hud = /<!DOCTYPE html>[\s\S]*?<\/html>/i.exec(source)?.[0];
+  assert.ok(hud, 'HUD page found in hud_assets.rs');
+  const context = await browser.newContext({ viewport: { width: 420, height: 420 } });
+  try {
+    await context.route('**/*', route => route.request().url() === `${origin}/hud?ingame=1`
+      ? route.fulfill({ contentType: 'text/html', body: hud }) : route.fulfill({ status: 404, body: '' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.EventSource = class {
+        constructor() {
+          setTimeout(() => {
+            const send = (type, data) => (this.listeners?.[type] ?? []).forEach(listener => listener({ data: JSON.stringify(data) }));
+            send('config', { hudEnabled: true, hudLayout: 'compact', hudPreset: 'comfortable', counterMode: 'turn' });
+            send('snapshot', {
+              fight: { id: 7, live: true, fighters: [{ name: 'Kensra', isAlly: true, damage: 1200, lastTurnDamage: 300, elements: [], lastTurnElements: [], turns: [] }] },
+              turnOwner: 'Kensra', turnActive: true, recentCasts: [], reader: { status: 'receiving' }, logStalled: false, enemyCard: null, farm: null, toast: null,
+              challenge: { fightId: 7, name: 'Nómada', goal: 'Terminar el turno habiendo gastado todos los PM', at: 1 },
+            });
+          }, 50);
+        }
+        addEventListener(type, listener) { (this.listeners ??= {})[type] = [...(this.listeners[type] ?? []), listener]; }
+        close() {}
+      };
+    });
+    await page.goto(`${origin}/hud?ingame=1`);
+    const box = page.locator('#challenge');
+    await box.getByText('Nómada').waitFor();
+    assert.equal(await box.evaluate(node => node.classList.contains('big')), true, 'big when it is read');
+    await page.waitForFunction(() => !document.getElementById('challenge').classList.contains('big'), null, { timeout: 5000 });
+    assert.match(await box.innerText(), /Terminar el turno habiendo gastado todos los PM/);
+    const shownHidden = await page.evaluate(() => [...document.querySelectorAll('[hidden]')].filter(node => node.getBoundingClientRect().height > 0).map(node => node.id || node.className));
+    assert.deepEqual(shownHidden, [], 'a hidden box must not show (the empty reader notice did)');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Constructor: undo and redo, notes per build, image export, piece numbers and what is missing for several builds', { timeout: 80_000 }, () => withPage(async page => {
+  await seedLegacy(page);
+  await tab(page, 'Constructor');
+  const original = (await storedWorkspace(page)).title;
+  const title = page.getByLabel('Nombre', { exact: true });
+  await title.fill('Probando deshacer');
+  await page.waitForFunction(async () => document.querySelector('[aria-label="Deshacer cambio de la build"]:not([disabled])') !== null);
+  await page.getByRole('button', { name: 'Deshacer cambio de la build' }).click();
+  await text(page, 'Cambio deshecho');
+  assert.equal(await title.inputValue(), original);
+  await page.getByRole('button', { name: 'Rehacer cambio de la build' }).click();
+  await text(page, 'Cambio rehecho.');
+  assert.equal((await storedWorkspace(page)).title, 'Probando deshacer');
+  // Ctrl+Z outside a text field undoes the build too.
+  await page.locator('h1', { hasText: 'Constructor' }).click();
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Nombre"], input[maxlength="60"]')?.value !== 'Probando deshacer');
+
+  await tab(page, 'Equipo');
+  await page.locator('.forge-item-score').first().waitFor();
+
+  await tab(page, 'Resumen');
+  await page.getByLabel('Notas de la build').fill('Rotación de prueba');
+  await page.waitForFunction(async () => (await new Promise(resolve => {
+    const open = indexedDB.open('elioscope-builder', 1);
+    open.onsuccess = () => { const get = open.result.transaction('workspace').objectStore('workspace').get('current'); get.onsuccess = () => { open.result.close(); resolve(get.result?.notes); }; };
+  })) === 'Rotación de prueba');
+  await button(page, 'Exportar como imagen').click();
+  await page.getByText(/Imagen de la build (copiada|descargada)/).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await tab(page, 'Constructor');
+  await tab(page, 'Resumen');
+  assert.equal(await page.getByLabel('Notas de la build').inputValue(), 'Rotación de prueba');
+
+  await button(page, '‹ Builds').click();
+  await page.getByText('Qué me falta para varias builds').click();
+  await page.getByRole('group', { name: 'Builds a reunir' }).getByRole('button').first().click();
+  await page.getByText(/Te faltan \d+ piezas|Ya tienes todas las piezas/).waitFor();
+}));

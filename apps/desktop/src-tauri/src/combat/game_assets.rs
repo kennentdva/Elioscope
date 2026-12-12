@@ -504,6 +504,12 @@ fn name_map(en: &str, target: &str, kind: u32) -> HashMap<String, String> {
     map.into_iter().map(|(name, (_, local))| (name, local)).collect()
 }
 
+/// The fight challenges of the player's install in `lang` (`content.140`–`142`). Read at use,
+/// never bundled; empty without an install.
+pub fn challenge_texts(install: &Path, lang: &str) -> Vec<super::challenge::ChallengeText> {
+    game_texts(&install.join("contents"), lang).map(|text| super::challenge::challenge_rows(&text)).unwrap_or_default()
+}
+
 /// The game's tips (`content.156.<id>`) in `lang`, as written (markup included), by id.
 /// Guía › Qué hago shows them; the web filters and formats them. Read at use, never bundled.
 pub fn game_tips(install: &Path, lang: &str) -> Vec<(i64, String)> {

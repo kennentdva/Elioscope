@@ -2,6 +2,19 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.34
+
+- **Reto del combate en grande:** al empezar un combate, Elioscope lee el reto de la pantalla (solo una captura, nada se envía a Wakfu) y el HUD lo muestra en grande unos 3 s con lo que hay que hacer; después queda en una línea. Se puede apagar en Combate › Ajustes.
+- **Deshacer y rehacer la build** con Ctrl+Z y Ctrl+Y o con los botones junto a «‹ Builds».
+- **Notas por build** en el Resumen.
+- **Exportar la build como imagen** para pegarla en Discord.
+- **Cifras en cada pieza:** dominio ofensivo y resistencia elemental total en la lista del Constructor.
+- **Qué me falta para varias builds:** las piezas de las builds que elijas, juntas, agrupadas por cómo conseguirlas.
+- **Logros en español** con el juego instalado.
+- **Mi turno** rellena el daño base con el modo lector y propone las veces de cada hechizo según tus combates.
+- **Filtros del Constructor por build** (orden, suma de dominios, stats y tipo de pieza).
+- **Arreglo:** el HUD ya no muestra una barra verde vacía encima (el aviso del lector oculto seguía visible).
+
 ## 0.1.33
 
 - **Pegar lista de piezas:** el Constructor reconoce nombres de piezas copiados de Zenith o de cualquier web y crea la build con ellas.

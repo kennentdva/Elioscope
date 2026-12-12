@@ -186,6 +186,7 @@ function normalizeBuildPlan(data: Record<string, unknown>): BuildPlan {
     : rawAptitudes;
   return {
     title: typeof data.title === 'string' ? data.title.slice(0, 60) : initialWorkspace.title,
+    ...(typeof data.notes === 'string' && data.notes.trim() ? { notes: data.notes.slice(0, 2000) } : {}),
     ...(typeof data.characterId === 'string' && data.characterId ? { characterId: data.characterId.slice(0, 40) } : {}),
     level,
     ap: clampInt(data.ap, initialWorkspace.ap, 0, 99),
@@ -362,8 +363,8 @@ export function deleteBuild(workspace: Workspace, id: string): Workspace | null 
  * Fields a plan may leave out (`normalizeBuildPlan` only writes them when set): spread on their
  * own, the open build would keep the previous build's character, sex and history.
  */
-function planOnlyFields(plan: BuildPlan): Pick<BuildPlan, 'roles' | 'characterId' | 'sex' | 'history'> {
-  return { roles: plan.roles, characterId: plan.characterId, sex: plan.sex, history: plan.history };
+function planOnlyFields(plan: BuildPlan): Pick<BuildPlan, 'roles' | 'characterId' | 'sex' | 'history' | 'notes'> {
+  return { roles: plan.roles, characterId: plan.characterId, sex: plan.sex, history: plan.history, notes: plan.notes };
 }
 
 export function openBuild(workspace: Workspace, id: string, newTitle?: string): Workspace {

@@ -15,6 +15,7 @@ import { computeAttackMetrics } from './combat-logic';
 import { BREED_NAMES, wakfuClassKey, WakfuCharacteristicIcon, WakfuElementIcon } from './wakfu-icons';
 import { ReaderToggle } from './reader-toggle';
 import { TurnSim } from './turn-sim';
+import type { NativeFight } from './combat-native';
 import { spellLayout, storedSpellReads, type StoredRead } from './reader-logic';
 
 type SpellIndex = { classes: Record<string, Record<string, string>> };
@@ -33,8 +34,12 @@ function SpellIcon({ id, name = '' }: { id: number; name?: string }) {
     src={`https://static.ankama.com/wakfu/portal/game/spell/${id}.png`} />;
 }
 
-export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready, level = 200 }: {
+export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready, level = 200, fights = [], character }: {
   level?: number;
+  /** Fights saved by the desktop, for «Mi turno» (how often each spell is cast). */
+  fights?: NativeFight[];
+  /** In-game name of the build's character. */
+  character?: string;
   job?: number;
   deck?: BuildDeck;
   onJob: (job?: number) => void;
@@ -200,7 +205,7 @@ export function ForgeSpells({ job, deck = blankDeck, onJob, onDeck, sheet, ready
           <div className="deck-slots" data-kind="spells">{slots('spells', activeSlots)}</div>
           <h3>Pasivos <small>{deck.passives.length}/6</small></h3>
           <div className="deck-slots" data-kind="passives">{slots('passives', 6)}</div>
-          <TurnSim spells={turnSpells} reads={reads} sheet={sheet} />
+          <TurnSim spells={turnSpells} reads={reads} sheet={sheet} fights={fights} character={character} />
           <div className="deck-detail" aria-live="polite">
             {active !== undefined ? <>
               <strong>{nameOf(active)}</strong>

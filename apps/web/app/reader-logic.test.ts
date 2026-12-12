@@ -184,7 +184,7 @@ test('equipping a read keeps what the read did not see', () => {
   assert.deepEqual(readEnchantment(undefined, { sockets: [] }), { sockets: [] });
 });
 
-import { spellLayout } from './reader-logic.ts';
+import { spellBaseDamage, spellLayout } from './reader-logic.ts';
 
 test('a read spell is laid out like the game box, wrapped lines joined', () => {
   // «Ejecución» as the reader saved it on 2026-12-09.
@@ -257,4 +257,12 @@ test('the elements of «Dominio/Resistencia de N elementos» come with the read 
   assert.deepEqual(read?.masteryElements, [2, 3]);
   assert.deepEqual(read?.resistanceElements, [2, 1], 'the base line, not the orange shard one');
   assert.deepEqual(readEnchantment(undefined, read!).resistanceElements, [1, 2]);
+});
+
+test('the base damage of a spell is its first unconditional «Daños» line', () => {
+  assert.equal(spellBaseDamage(['Fuego (Niv. 2):', 'Daños: 1.234', 'Si el objetivo está en llamas:', 'Daños: 99']), 1234);
+  assert.equal(spellBaseDamage(['Ejecución (Niv. 1):', '-50 resistencia elemental', 'Si el tymador mata al objetivo durante su turno:', 'Daños: 69']), undefined,
+    'damage that only happens on a kill is not the base');
+  assert.equal(spellBaseDamage(['Si está a distancia:', 'Daños: 10', 'Otro efecto (Niv. 1):', 'Daños: 45']), 45, 'a new heading ends the condition');
+  assert.equal(spellBaseDamage(['Cura: 40']), undefined);
 });

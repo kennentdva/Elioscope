@@ -38,6 +38,8 @@ pub struct CombatSettings {
     pub auto_enemy_card: bool,
     /// Read the dungeon and stasis indicator at fight boundaries.
     pub auto_dungeon_badge: bool,
+    /// Read the fight's challenge from the screen when a fight starts and show it big in the HUD.
+    pub challenge_banner: bool,
     /// Keep the HUD up outside fights with the farming session (kamas and XP per hour).
     pub farm_hud: bool,
     /// Let screen captures and streams (Discord, OBS window capture, Snipping
@@ -121,6 +123,7 @@ impl Default for CombatSettings {
             hud_animations: true,
             auto_enemy_card: true,
             auto_dungeon_badge: true,
+            challenge_banner: true,
             farm_hud: false,
             hud_in_captures: true,
             captures_default_applied: true,
@@ -194,6 +197,10 @@ impl SettingsStore {
 
     pub fn get(&self) -> CombatSettings {
         self.settings.clone()
+    }
+
+    pub fn challenge_banner(&self) -> bool {
+        self.settings.challenge_banner
     }
 
     pub fn auto_dungeon_badge(&self) -> bool {

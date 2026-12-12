@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { characterSheet } from './character-sheet-logic.ts';
-import { combinedMasterySum, comparePieceAgainstCurrent, inferBuildMasteries, pieceMasteryTotal, pieceOffensiveMastery } from './piece-compare-logic.ts';
+import { combinedMasterySum, comparePieceAgainstCurrent, inferBuildMasteries, pieceMasteryTotal, pieceOffensiveMastery, pieceResistanceTotal } from './piece-compare-logic.ts';
 import { doubleShardsForSlot } from './enchantments-logic.ts';
 
 test('doubleShardsForSlot lists exact x2 shards for belt and empty for non-socketable slots', () => {
@@ -84,4 +84,11 @@ test('comparePieceAgainstCurrent gives better, worse and trade verdicts accurate
   assert.equal(mixed.verdict, 'trade');
   assert.equal(mixed.diff.ap, -1);
   assert.equal(mixed.diff.mastery, 170);
+});
+
+test('a piece\'s resistance total adds the four elements, as the character sheet does', () => {
+  assert.equal(pieceResistanceTotal({ res_elemental: 40, res_fire: 10, random_resistances: [{ value: 30, elements: 2 }] }), 40 * 4 + 10 + 30 * 2);
+  assert.equal(pieceResistanceTotal({ res_critical: 50, res_rear: 20 }), 0, 'critical and rear resistance are not elemental');
+  assert.equal(pieceResistanceTotal({ res_elemental: -20 }), -80, 'a malus counts against');
+  assert.equal(pieceResistanceTotal(undefined), 0);
 });

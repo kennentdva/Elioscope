@@ -59,3 +59,32 @@ export function turnResult(casts: TurnCast[], apBudget: number, criticalPercent:
     missing,
   };
 }
+
+type FightTurns = { fighters: { name: string; isAlly: boolean; local: boolean; turns: { spells: { name: string }[] }[] }[] };
+
+/**
+ * How many times this character usually casts each deck spell in a turn, from the fights the
+ * desktop saved: the average over turns where it cast something (dead or passed turns would pull
+ * it to zero), rounded. With a name, that character's fights; without one, the player's own (local).
+ * Matched by spell name, as the log gives it.
+ */
+export function typicalCasts(fights: readonly FightTurns[], spellNames: readonly string[], character: string | undefined): { turns: number; casts: Record<string, number> } {
+  const wanted = new Set(spellNames);
+  const who = character?.trim().toLowerCase();
+  const counts = new Map<string, number>();
+  let turns = 0;
+  for (const fight of fights) for (const fighter of fight.fighters) {
+    if (!fighter.isAlly || (who ? fighter.name.toLowerCase() !== who : !fighter.local)) continue;
+    for (const turn of fighter.turns) {
+      if (!turn.spells.length) continue;
+      turns++;
+      for (const { name } of turn.spells) if (wanted.has(name)) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  const casts: Record<string, number> = {};
+  if (turns) for (const [name, count] of counts) {
+    const average = Math.round(count / turns);
+    if (average > 0) casts[name] = average;
+  }
+  return { turns, casts };
+}
