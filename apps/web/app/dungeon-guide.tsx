@@ -3,9 +3,9 @@
 import { BookOpen, ExternalLink, NotebookPen } from 'lucide-react';
 import type { DungeonEntry } from './builder-data';
 import { dungeonNotes } from './dungeon-notes-logic';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getTauriBridge } from './combat-native';
-import { dungeonForFight, dungeonGuideUrl, dungeonLabel, dungeonToOpenAlone, findDungeon, GUIDE_CREDIT, searchDungeons, type DungeonInfo } from './dungeon-guide-logic';
+import { dungeonForFight, dungeonGuideUrl, dungeonLabel, findDungeon, GUIDE_CREDIT, searchDungeons, type DungeonInfo } from './dungeon-guide-logic';
 import { dungeonTactics } from './dungeon-tactics';
 
 export type FightFoes = { badge?: string | null; enemies: string[] };
@@ -48,44 +48,6 @@ export async function openDungeonGuide(dungeon: DungeonInfo, focus = true): Prom
   } catch (error) {
     return typeof error === 'string' ? error : 'No se pudo abrir la guía.';
   }
-}
-
-const autoKey = 'elioscope.guide-auto';
-export function guideOpensAlone(): boolean {
-  try { return localStorage.getItem(autoKey) !== '0'; } catch { return true; }
-}
-
-/** How long a guide Elioscope opened by itself stays after the fight: the walk to the next room. */
-export const GUIDE_AUTO_CLOSE_MS = 90_000;
-
-/**
- * A fight in a dungeon named by its badge opens the guide by itself, unless the player turned it
- * off. Opened that way, it closes itself when no fight follows within GUIDE_AUTO_CLOSE_MS and
- * opens again in the next room; once the player closes it, it stays closed for that dungeon.
- */
-export function useGuideAutoOpen(fight: FightFoes | undefined, live: boolean) {
-  const dungeons = useDungeons();
-  const shut = useRef(new Set<number>());
-  const shown = useRef<number | null>(null);
-  const dungeon = live && fight && dungeons ? dungeonToOpenAlone(dungeons, fight) : undefined;
-  useEffect(() => {
-    if (!dungeon || dungeonTactics(dungeon) || shut.current.has(dungeon.id) || shown.current === dungeon.id || !getTauriBridge() || !guideOpensAlone()) return;
-    shown.current = dungeon.id;
-    void openDungeonGuide(dungeon, false);
-  }, [dungeon]);
-  useEffect(() => {
-    const bridge = getTauriBridge();
-    if (live || shown.current === null || !bridge) return;
-    const timer = window.setTimeout(() => {
-      const id = shown.current;
-      shown.current = null;
-      void bridge.core.invoke<boolean>('close_dungeon_window').then(wasOpen => {
-        // Already closed: the player did it, so this dungeon's guide no longer opens alone.
-        if (!wasOpen && id !== null) shut.current.add(id);
-      }).catch(() => {});
-    }, GUIDE_AUTO_CLOSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [live]);
 }
 
 /** «Lo que aprendiste aquí»: the player's own fights in this dungeon, from the Diario. */
@@ -131,19 +93,6 @@ function DungeonTacticsCard({ dungeon, open, compact }: { dungeon: DungeonInfo; 
   </section>;
 }
 
-function AutoToggle() {
-  const [on, setOn] = useState(true);
-  useEffect(() => setOn(guideOpensAlone()), []);
-  return (
-    <label className="check dungeon-guide-auto">
-      <input type="checkbox" checked={on} onChange={event => {
-        setOn(event.target.checked);
-        try { localStorage.setItem(autoKey, event.target.checked ? '1' : '0'); } catch { /* only now */ }
-      }} /> Abrirla sola al empezar un combate en una mazmorra
-    </label>
-  );
-}
-
 /** Guía › Mazmorras: find any dungeon and open its guide. Starts on the fight's or the Diario's. */
 export function DungeonGuide({ recent, fight, journal = [] }: { recent?: string; fight?: FightFoes; journal?: DungeonEntry[] }) {
   const dungeons = useDungeons();
@@ -184,7 +133,6 @@ export function DungeonGuide({ recent, fight, journal = [] }: { recent?: string;
       {problem && <p className="dungeon-guide-problem" role="alert">{problem}</p>}
       {dungeon && <DungeonTacticsCard dungeon={dungeon} open={() => void openDungeonGuide(dungeon).then(setProblem)} />}
       {dungeon && dungeons && <DungeonNotesCard dungeon={dungeon} dungeons={dungeons} journal={journal} />}
-      <AutoToggle />
       <Credit />
     </section>
   );

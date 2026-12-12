@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dungeonForFight, dungeonGuideUrl, dungeonToOpenAlone, dungeonLabel, findDungeon, searchDungeons, guideAnchor, guideRange, type DungeonInfo } from './dungeon-guide-logic.ts';
+import { dungeonForFight, dungeonGuideUrl, dungeonLabel, findDungeon, searchDungeons, guideAnchor, guideRange, type DungeonInfo } from './dungeon-guide-logic.ts';
 import { dungeonTactics } from './dungeon-tactics.ts';
 
 // Shaped like the community CDN's dungeons.json: [fr, en, es, pt].
@@ -49,9 +49,6 @@ test('the fight tells its dungeon: badge first, then the monsters\' family', () 
   assert.equal(dungeonForFight(list, { enemies: ['Jalató Real', 'Jalató'] })?.id, 51, 'the plain dungeon over its «neo» copy');
   assert.equal(dungeonForFight(list, { badge: 'Antro de Maxilubo', enemies: ['Kaníbola lug'] })?.id, 3, 'the badge wins');
   assert.equal(dungeonForFight(list, { enemies: ['Pío azul'] }), undefined, 'no family in a dungeon name: nothing guessed');
-  assert.equal(dungeonToOpenAlone(list, { badge: 'Antro de Maxilubo' })?.id, 3, 'the badge opens the guide by itself');
-  assert.equal(dungeonToOpenAlone(list, { badge: null }), undefined, 'monsters alone (a Jalató in the fields) never open it by itself');
-  assert.equal(dungeonToOpenAlone(list, { badge: 'Texto ilegible' }), undefined, 'an unreadable badge opens nothing');
 });
 
 test('the dungeon search reads names in any language and a level', () => {

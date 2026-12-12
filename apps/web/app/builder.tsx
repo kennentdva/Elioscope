@@ -129,7 +129,7 @@ import { countEnchantedSlots, isSocketableSlot, resolveRandomElements, usualElem
 import { EnchantmentsPanel, SocketShape } from './enchantments-panel';
 import { EquipmentForge, qualityStyle, type ForgeView } from './equipment-forge';
 import { ComboEditor } from './combo-editor';
-import { FightDungeonGuide, openDungeonGuide, useDungeons, useGuideAutoOpen } from './dungeon-guide';
+import { FightDungeonGuide, openDungeonGuide, useDungeons } from './dungeon-guide';
 import { dungeonTactics } from './dungeon-tactics';
 import { dungeonForFight, findDungeon } from './dungeon-guide-logic';
 import { GuidePanel } from './guide-panel';
@@ -1584,7 +1584,6 @@ export default function Builder() {
     ?? [...(nativeCombat?.fights ?? [])].sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
       .find(fight => fight.endedAt && Date.now() - fight.endedAt < 15 * 60_000);
   const fightFoes = liveFight ? { badge: liveFight.dungeon?.name, enemies: liveFight.enemies.map(enemy => enemy.name) } : undefined;
-  useGuideAutoOpen(fightFoes, Boolean(liveFight?.live));
   const dungeons = useDungeons();
   const recentDungeon = [...workspace.journal].sort((a, b) => b.occurred_at - a.occurred_at).find(entry => entry.dungeon)?.dungeon;
   // «Estás jugando con X»: one of the player's characters alone in the fight, not the active one.

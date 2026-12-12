@@ -2409,7 +2409,6 @@ button.jw-slot { cursor: pointer; }
 .dungeon-guide-list button span { flex: 1; min-width: 0; }
 .dungeon-guide-list button small { color: var(--ink-soft); font-weight: 500; }
 .dungeon-guide-empty { color: var(--ink-soft); font: italic .84rem var(--title); }
-.dungeon-guide-auto { color: var(--ink-strong); font: 500 .82rem var(--body); }
 .dungeon-guide-problem { margin: 0; color: #9a2c12; font: 600 .82rem var(--body); }
 
 /* Combate › Combos: the spell order of a turn, lit in the HUD. */

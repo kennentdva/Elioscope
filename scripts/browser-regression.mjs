@@ -343,7 +343,8 @@ test('Community previews a set before opt-in and cancelling leaves outbound shar
 test('desktop: the HUD guide button and the Combate tab with a fight in progress render without errors', { timeout: 40_000 }, () => withPage(async page => {
   await page.route('https://vertylo.github.io/wakassets/jsons/dungeons.json', route => route.fulfill({
     headers: { 'access-control-allow-origin': '*' },
-    json: [{ id: 104, level: 171, name: ['Donjon des Tropikes', 'tropickle dungeon', 'mazmorra de los tropikos', 'calabouco dos tropikos'] }],
+    json: [{ id: 104, level: 171, name: ['Donjon des Tropikes', 'tropickle dungeon', 'mazmorra de los tropikos', 'calabouco dos tropikos'] },
+      { id: 905, level: 50, name: ['Donjon des Essais', 'trial dungeon', 'mazmorra de los ensayos', 'masmorra dos ensaios'] }],
   }));
   const fighter = (name, isAlly, spells) => ({
     name, isAlly, local: isAlly, breedId: isAlly ? 9 : 2000, classKey: null, classIcon: null, damage: 100, healing: 0, armor: 0, taken: 0,
@@ -366,7 +367,7 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
     window.__fire = (name, payload) => (listeners[name] || []).forEach(listener => listener({ payload }));
     window.__listening = name => (listeners[name] || []).length;
     window.__TAURI__ = {
-      core: { invoke: async command => (command.startsWith('combat_') && command !== 'combat_portrait_base' ? JSON.parse(json)
+      core: { invoke: async command => ((window.__invoked ||= []).push(command), command.startsWith('combat_') && command !== 'combat_portrait_base' ? JSON.parse(json)
         : command === 'launch_get' ? {}
         : command === 'game_tips' ? [[1, 'Cada oficio tiene una <text color="importantTextColor">máquina de prueba</text>.\\nEstán marcadas en el mapa con un martillo de prueba.']]
         : null) },
@@ -395,6 +396,15 @@ test('desktop: the HUD guide button and the Combate tab with a fight in progress
   }, JSON.stringify(state));
   await text(page, 'Combos');
   await tactics.getByText('Ataca antes de que vuelva a jugar').waitFor();
+  // A live fight in a dungeon named by its badge, one without tactics of its own: the guide
+  // window is never opened by itself (0.1.35 opened it on every such fight).
+  await page.evaluate(json => {
+    const next = JSON.parse(json);
+    next.fights[0].dungeon = { inDungeon: true, stasis: null, name: 'Mazmorra de los ensayos' };
+    window.__fire('combat:update', next);
+  }, JSON.stringify(state));
+  await page.waitForTimeout(1500);
+  assert.equal(await page.evaluate(() => window.__invoked.includes('open_dungeon_window')), false);
   // Guía › Qué hago shows one of the game's tips, read from the install (here a fictitious one).
   await page.getByRole('tab', { name: 'Guía', exact: true }).click();
   // The HUD's 📖 left the book on Mazmorras: turn the pages to «Qué hago».

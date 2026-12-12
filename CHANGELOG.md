@@ -2,6 +2,10 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.36
+
+- **La guía de mazmorras ya no se abre sola** al entrar en combate. Se abre con el botón de la guía del HUD o desde Guía › Mazmorras.
+
 ## 0.1.35
 
 - **Iconos en la web:** cada oficio con la imagen de lo que recolecta o fabrica (en vez de la misma medalla de bronce) y cada clase con su cara a color (en vez del emblema gris). La app de escritorio sigue usando los de tu instalación.
