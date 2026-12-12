@@ -90,6 +90,15 @@ export function dungeonForFight(dungeons: readonly DungeonInfo[], fight: { badge
     .sort((a, b) => b.hits - a.hits || variant(a.dungeon) - variant(b.dungeon) || a.dungeon.level - b.dungeon.level)[0]?.dungeon;
 }
 
+/**
+ * The dungeon whose guide may open by itself: only one named by the dungeon badge read from the
+ * screen. A monster family alone also roams outside (a Jalató in the fields is no reason to open
+ * «Mazmorra de los Jalatós»), so a guess by monsters waits for the player's own click.
+ */
+export function dungeonToOpenAlone(dungeons: readonly DungeonInfo[], fight: { badge?: string | null }): DungeonInfo | undefined {
+  return fight.badge ? findDungeon(dungeons, fight.badge) : undefined;
+}
+
 /** Search box of the «Mazmorras» chapter: any language, accents ignored, level as a number. */
 export function searchDungeons(dungeons: readonly DungeonInfo[], query: string): DungeonInfo[] {
   const wanted = fold(query);

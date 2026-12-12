@@ -17,8 +17,7 @@ import {
   parseResourcePaste,
   planCraftWithEngine,
   recommendLevelingRoute,
-  searchProfessionItems,
-} from './professions-logic.ts';
+  searchProfessionItems, JOB_PICTURE_GFX, PROFESSIONS } from './professions-logic.ts';
 
 const fixtureIndex: ProfessionsIndex = {
   version: '1.94.3.65',
@@ -221,4 +220,11 @@ test('craft XP bonuses multiply each other like the game tools measure them', ()
   assert.equal(Math.round(300 * craftXpMultiplier({ guild: 20, booster: true, potion: false, extra: 0 })), 540);
   assert.deepEqual(normalizeCraftBonuses({ guild: 99, booster: 'yes', potion: true, extra: -4 }), { guild: 20, booster: false, potion: true, extra: 0 });
   assert.equal(normalizeCraftBonuses(null), undefined);
+});
+
+test('every job has its own picture on the web, each a different item of the index', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/engine/professions-index.json', import.meta.url), 'utf8')) as { items: { gfx_id: number }[] };
+  const known = new Set(index.items.map(item => item.gfx_id));
+  for (const job of PROFESSIONS) assert.ok(known.has(JOB_PICTURE_GFX[job.id]), `${job.name} has a picture from the item index`);
+  assert.equal(new Set(Object.values(JOB_PICTURE_GFX)).size, PROFESSIONS.length, 'no two jobs share a picture');
 });

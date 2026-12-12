@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { getTauriBridge } from './combat-native';
 import { Coins, Gem, Package } from 'lucide-react';
 import { lootKind } from './journal-logic';
+import { JOB_PICTURE_GFX } from './professions-logic';
 
 /** Generic icon for loot whose original icon Ankama does not publish (tokens, shards, chests). */
 export function LootFallbackIcon({ name, size = 16 }: { name: string; size?: number }) {
@@ -231,7 +232,8 @@ export function WakfuBreedIcon({
 
 /**
  * Round class face from the player's own Wakfu install (male or female), served by the desktop
- * app; never bundled. Without the desktop app or the install it falls back to the class emblem.
+ * app; never bundled. On the web, the face of the class illustration from the community CDN;
+ * the grey class emblem only if both fail.
  */
 export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
   breedId: number;
@@ -239,12 +241,25 @@ export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
   base?: string | null;
   size?: number;
 }) {
-  const [failed, setFailed] = useState(false);
-  if (!base || failed) return <WakfuBreedIcon breedId={breedId} size={size} />;
+  // 0: the player's install (desktop), 1: the class illustration's face (CDN), 2: the emblem.
+  const [stage, setStage] = useState(base ? 0 : 1);
+  const now = base ? stage : Math.max(stage, 1);
+  if (now >= 2) return <WakfuBreedIcon breedId={breedId} size={size} />;
   const name = BREED_NAMES[breedId] ?? `Clase ${breedId}`;
+  const code = breedId * 10 + sex;
+  if (now === 1) {
+    // The illustration is a 542×594 full figure: show its top middle, the face, in a circle.
+    return (
+      <span className="wakfu-class-portrait wakfu-class-face" title={name} style={{ width: size, height: size }}>
+        <img src={`${WAKASSETS}/breedsIllusrations/${code}.png`} alt={name} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          style={{ width: size * 2, marginLeft: -size / 2, marginTop: -size * 0.044 }}
+          onError={() => setStage(2)} />
+      </span>
+    );
+  }
   return (
     <img
-      src={`${base}/icons/portrait/${breedId * 10 + sex}.png`}
+      src={`${base}/icons/portrait/${code}.png`}
       alt={name}
       title={name}
       width={size}
@@ -252,7 +267,7 @@ export function WakfuClassPortrait({ breedId, sex = 0, base, size = 44 }: {
       className="wakfu-class-portrait"
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setStage(1)}
     />
   );
 }
@@ -275,18 +290,27 @@ export function useLocalIconBase(): string | null | undefined {
 
 /**
  * The job's coloured picture as in the game's Oficios list (Peletero's fleece, Minero's rock…),
- * cut from the player's own Wakfu install by the desktop app; never bundled. Without it, the
- * job badge from the community CDN. Hidden if both fail.
+ * cut from the player's own Wakfu install by the desktop app; never bundled. Without it (the
+ * web), the official picture of what the job gathers or makes (`JOB_PICTURE_GFX`), then the
+ * job's bronze medal. Hidden if all fail.
  */
 export function WakfuJobIcon({ jobId, size = 20, title }: { jobId: number; size?: number; title?: string }) {
   const base = useLocalIconBase();
-  const [localFailed, setLocalFailed] = useState(false);
+  const [stage, setStage] = useState(0);
   if (base === undefined) return <span className="wakfu-icon job-icon" style={{ display: 'inline-block', width: size, height: size }} aria-hidden="true" />;
-  const local = base && !localFailed;
+  const gfx = JOB_PICTURE_GFX[jobId];
+  // The game's own picture (desktop), then what the job gathers or makes, then the bronze medal.
+  const sources = [
+    base ? `${base}/icons/job/${jobId}.png` : null,
+    gfx ? `${WAKASSETS}/items/${gfx}.png` : null,
+    gfx ? `https://static.ankama.com/wakfu/portal/game/item/115/${gfx}.png` : null,
+    `${WAKASSETS}/jobs/${jobId}.png`,
+  ].filter((src): src is string => Boolean(src));
+  if (stage >= sources.length) return null;
   return (
     <img
-      key={local ? 'local' : 'cdn'}
-      src={local ? `${base}/icons/job/${jobId}.png` : `${WAKASSETS}/jobs/${jobId}.png`}
+      key={sources[stage]}
+      src={sources[stage]}
       alt={title ?? ''}
       title={title}
       width={size}
@@ -295,7 +319,7 @@ export function WakfuJobIcon({ jobId, size = 20, title }: { jobId: number; size?
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={event => { if (local) setLocalFailed(true); else event.currentTarget.style.display = 'none'; }}
+      onError={() => setStage(stage + 1)}
     />
   );
 }

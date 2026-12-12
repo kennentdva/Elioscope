@@ -498,12 +498,17 @@ export const excludableMasteries = [
 ] as const;
 export type ExcludableMastery = typeof excludableMasteries[number][0];
 
-/** How much of a statistic a piece adds; for elemental mastery, the best single element. */
+/**
+ * How much of a statistic a piece adds; for elemental mastery, the best single element.
+ * Resistance counts all four elements together: «+50 in 3 elements» (150) is worth more than
+ * «+50 in 1 element» (50), because defence needs every element, unlike damage.
+ */
 export function equipmentStatValue(row: SetEquipmentRow, stat: typeof equipmentStatFilters[number][0]): number {
   const c = row.characteristics;
   if (stat === 'any') return 0;
   if (stat === 'ap' || stat === 'mp' || stat === 'critical') return row.stats[stat];
-  if (stat === 'resistance') return Math.max(...row.stats.resistance, ...(c?.random_resistances ?? []).map(entry => entry.value), 0);
+  if (stat === 'resistance') return row.stats.resistance.reduce((sum, value) => sum + value, 0)
+    + (c?.random_resistances ?? []).reduce((sum, entry) => sum + entry.value * entry.elements, 0);
   if (stat === 'mastery_elemental') {
     const fixed = (c?.mastery_elemental ?? 0) + Math.max(c?.mastery_fire ?? 0, c?.mastery_water ?? 0, c?.mastery_earth ?? 0, c?.mastery_air ?? 0);
     return fixed + Math.max(0, ...(c?.random_masteries ?? []).map(entry => entry.value));

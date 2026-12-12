@@ -67,6 +67,8 @@ input, select { border: 1px solid var(--line); color: var(--text); background: v
 input::placeholder { color: var(--muted); }
 .field input, .field select, .catalog-filter select { width: 100%; min-height: 39px; padding: 8px 10px; }
 .market-sublimation-hint { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: .78rem; color: var(--gold, #d8b45a); }
+.wakfu-class-face { display: inline-block; flex: none; overflow: hidden; border-radius: 50%; background: #3c3228; vertical-align: middle; }
+.wakfu-class-face img { display: block; height: auto; max-width: none; }
 .forge-item-score { display: flex; gap: 10px; font-size: .72rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .forge-item-score > span { display: inline-flex; align-items: center; gap: 3px; }
 .forge-item-score [data-negative="true"] { color: var(--danger, #ff7a6b); }

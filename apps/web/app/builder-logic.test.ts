@@ -110,6 +110,18 @@ test('equipment sorts by the amount of a statistic and leaves out unwanted maste
   assert.deepEqual(filterSetEquipment(rows, { ...noEquipmentFilters, exclude: ['mastery_melee'] }).map(row => row.id), [2, 3]);
 });
 
+test('resistance sorts by the total over the four elements, so «in 3 elements» beats «in 1 element»', () => {
+  const baseline = { slot: 3, name: 'Pieza', level: 150, reviewed: false };
+  const rows = [
+    { ...baseline, id: 1, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] }, characteristics: { random_resistances: [{ value: 50, elements: 1 }] } },
+    { ...baseline, id: 2, stats: { ap: 0, mp: 0, critical: 0, resistance: [0, 0, 0, 0] }, characteristics: { random_resistances: [{ value: 50, elements: 3 }] } },
+    { ...baseline, id: 3, stats: { ap: 0, mp: 0, critical: 0, resistance: [30, 30, 30, 30] }, characteristics: { res_elemental: 30 } },
+    { ...baseline, id: 4, stats: { ap: 0, mp: 0, critical: 0, resistance: [80, 0, 0, 0] }, characteristics: { res_fire: 80 } },
+  ];
+  assert.deepEqual(rows.map(row => equipmentStatValue(row, 'resistance')), [50, 150, 120, 80]);
+  assert.deepEqual(sortByStat(rows, 'resistance').map(row => row.id), [2, 3, 4, 1]);
+});
+
 test('the Constructor can select real indexed gear above level 20 without adding it to the solver', async () => {
   const index = JSON.parse(await readFile(new URL('../public/engine/catalog-index.json', import.meta.url), 'utf8'));
   const real = index.items.find((item: { level: number; name: string }) => item.level === 170 && /Achuchona/.test(item.name));

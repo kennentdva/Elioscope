@@ -2,6 +2,12 @@
 
 Las notas de cada versión anterior están en [Publicaciones](https://github.com/kennentdva/Elioscope/releases).
 
+## 0.1.35
+
+- **Iconos en la web:** cada oficio con la imagen de lo que recolecta o fabrica (en vez de la misma medalla de bronce) y cada clase con su cara a color (en vez del emblema gris). La app de escritorio sigue usando los de tu instalación.
+- **Guía de mazmorras:** solo se abre sola cuando la insignia de la mazmorra se lee en pantalla (antes se abría por cualquier monstruo parecido, también fuera de mazmorras, y a veces con la mazmorra equivocada). Si la abrió Elioscope, se cierra sola 90 s después del combate; si la cierras tú, no vuelve a abrirse en esa mazmorra.
+- **Resistencia en N elementos:** el filtro y el orden por resistencia cuentan el total de los 4 elementos, así «+50 en 3 elementos» (150) va por delante de «+50 en 1 elemento» (50).
+
 ## 0.1.34
 
 - **Reto del combate en grande:** al empezar un combate, Elioscope lee el reto de la pantalla (solo una captura, nada se envía a Wakfu) y el HUD lo muestra en grande unos 3 s con lo que hay que hacer; después queda en una línea. Se puede apagar en Combate › Ajustes.

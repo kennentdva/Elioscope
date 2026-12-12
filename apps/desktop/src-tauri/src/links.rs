@@ -64,6 +64,16 @@ pub async fn open_dungeon_window(app: AppHandle, url: String, focus: bool) -> Re
     Ok(())
 }
 
+/// Closes the guide window when Elioscope opened it by itself and the fight is over. Answers
+/// whether it was still open: `false` means the player already closed it, so it is not reopened.
+#[tauri::command]
+pub fn close_dungeon_window(app: AppHandle) -> bool {
+    match app.get_webview_window(GUIDE_WINDOW) {
+        Some(window) => window.close().is_ok(),
+        None => false,
+    }
+}
+
 /// Right side of its screen, where it covers the least of the fight; moved back only when it is
 /// off every screen (a minimized window's -32000 spot), so a place the player chose stays.
 fn place_on_screen(window: &tauri::WebviewWindow) {

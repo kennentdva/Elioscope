@@ -23,6 +23,28 @@ export const PROFESSIONS: readonly ProfessionInfo[] = [
   { id: 83, name: 'Maestro de armas', kind: 'craft' },
 ];
 
+/**
+ * The picture that stands for each job where the game's own (cut from the player's gui.jar by the
+ * desktop app) cannot be: the official item picture of what the job gathers or makes, from the
+ * item CDN. The public job icons are all the same bronze medal, so a list of them reads as empty.
+ */
+export const JOB_PICTURE_GFX: Readonly<Record<number, number>> = {
+  64: 3101752, // Paja de trigo
+  71: 2751723, // Madera de fresno
+  72: 31311451, // Flor de irys
+  73: 3011846, // Mineral de hierro
+  74: 3052246, // Lana de jalató
+  75: 3088106, // Pez miaumiau
+  40: 2998212, // Pan de cementeno
+  76: 2669251, // Cerveza de Amakna
+  77: 1365309, // Coraza de jalató
+  78: 57618781, // Gema tosca
+  79: 13226396, // Capa de sakuya
+  80: 5682248, // Cuero tosco
+  81: 57811940, // Escuadrita tosca
+  83: 1129430, // Dagas de maderucha
+};
+
 const professionMap = new Map(PROFESSIONS.map(job => [job.id, job]));
 
 export function professionName(jobId: number): string {
